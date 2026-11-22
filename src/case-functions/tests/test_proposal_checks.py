@@ -629,10 +629,21 @@ class WhenAWayCostsAsMuchOrMore(unittest.TestCase):
         found = checked(reduce(others=[large, small]), price=price)
         self.assertEqual(([item["title"] for item in found.ways["r1"]["others"]], found.dropped), (["Use the Small tier"], Counter({("other", "dearer"): 1})))
         self.assertGreater(found.ways["r1"]["others"][0]["lowUsd"], 0)
-        # 0.29 is below the list price of the line (0.30), so it saves like for like, and above what the bill pays (0.28): at list prices alone it costs more, and either end is enough
+
+    def test_a_price_below_the_list_price_like_for_like_and_not_below_what_the_bill_pays_is_unsure_and_the_way_is_kept_with_no_figure(self):
+        # The bill pays 0.28 an hour for a line that lists at 0.30, and the new line lists at 0.29: 0.9667 of the old list price and 1.0357 times what the bill pays. Meternaut cannot tell whether the bill's rate
+        # carries over to the new line, so the way is neither a saving nor a cost. This test pinned `dearer` and the drop for it ("either end is enough"), which said that a way that saves like for like costs more:
+        # only a line that is not below the old one like for like is `dearer` now (cases/pricing.py `_switch`), and `check` drops no other key.
+        box = with_list(invented(1))
+        price = lambda option: pricing.price(option, ["r1"], box, COSTS, None, meter_word)
         box.prices, box.offers = {**LIST, "p3": Listed("Example Compute", "Basic Tier", "Medium", "Mid Hours", "1 Hour", 0.29, "swedencentral", 1)}, {"m1": {"p1", "p2", "p3"}}
         middle = via("Use the Medium tier", "m1", "p3")
-        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "dearer"})
+        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "unsure"})
+        found = checked(reduce(others=[middle]), price=price)
+        (kept,) = found.ways["r1"]["others"]
+        self.assertEqual((kept["title"], "lowUsd" in kept, found.dropped), ("Use the Medium tier", False, Counter()))
+        box.prices["p3"] = Listed("Example Compute", "Basic Tier", "Medium", "Mid Hours", "1 Hour", 0.30, "swedencentral", 1)
+        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "dearer"}, "at the old list price like for like it is no saving, and that is `dearer`")
         self.assertEqual(checked(reduce(others=[middle]), price=price).dropped, Counter({("other", "dearer"): 1}))
 
 

@@ -2397,6 +2397,65 @@ class TheWayThatSavesNothing(unittest.TestCase):
         self.assertEqual((got["ways"], "dropped" in got), (1, False))
 
 
+class ThePrintedNetOfASwitch(unittest.TestCase):
+    """A switch in which one charge costs more on its new price (cases/pricing.py: what it adds is taken off the saving of the others). An invented firewall is billed for its deployment (24 hours a day at 1.25) and
+    for the data that it processes (6.25 GB a day at 0.016): 903 a month. The Basic tier lists the deployment at 0.395, so 615.60 are saved, and the data at 0.065, which is 4.0625 times what it costs now: 9.19 a month
+    more. The saving that the block prints is 606.41, and not the 615.60 that the charge that got cheaper gives alone."""
+
+    ROW = invented([meter("Standard Deployment", 24, 1.25), meter("Standard Data Processed", 6.25, 0.016, "1 GB")],
+                   [listed("Standard", "Standard Deployment", 1.25), listed("Standard", "Standard Data Processed", 0.016, "1 GB"), listed("Basic", "Basic Deployment", 0.395), listed("Basic", "Basic Data Processed", 0.065, "1 GB")])
+    CHEAPER = {"handle": "r1", "meters": ["m1"], "remains": {"form": "alternative", "price": "p1"}}  # the deployment at 0.395 an hour
+    DEARER = {"handle": "r1", "meters": ["m2"], "remains": {"form": "alternative", "price": "p4"}}  # the data at 0.065 a GB
+    ALL_OK = "one meter ok, price ok, tiers ok, service ok, unit ok, name ok"
+
+    def setUp(self):
+        self.calls = traced(self.ROW, ("describe", {"handle": "r1"}), ("cost_meters", {"handle": "r1"}), ("price_alternatives", {"meter": "m1"}), ("price_alternatives", {"meter": "m2"}))
+        self.pricing = evals.app_code()[0]
+
+    def block(self, change):
+        finding = {"handles": ["r1"], "basis": "oversized", "proposal": "change", "metric_evidence": [], "change": change, "confidence": 0.8, "summary": "x"}
+        prefix = f"{self.ROW['id']}: "
+        return [line[len(prefix):] for line in evals.answer_lines(self.ROW, said(finding), self.calls, evals.shown_properties(self.calls), evals.shown_bill(self.calls))]
+
+    def test_the_change_prints_the_saving_that_is_left_after_the_charge_that_costs_more_and_how_much_that_charge_adds_and_the_effect_is_not_priced_alone(self):
+        block = self.block({"action": "switch", "effects": [self.CHEAPER, self.DEARER], "how": "x"})
+        self.assertIn("- change: action switch, saves 606.41 USD a month (1 charge costs 9.19 USD a month more, counted), form alternative, 2 meters", block)
+        self.assertEqual([line for line in block if line.startswith("- change effect")], [
+            f"- change effect 1: r1, meter m1, form alternative p1; offered for m1 yes; price list read for m1, m2; {self.ALL_OK}; priced alone",
+            f"- change effect 2: r1, meter m2, form alternative p4; offered for m2 yes; price list read for m1, m2; {self.ALL_OK}; not priced alone, key dearer"])
+        self.assertFalse(any("615.6" in line or "not counted" in line for line in block), "the saving that left the dearer charge out, and a charge that could not be counted, are gone")
+
+    def test_an_other_way_that_switches_both_charges_prints_the_same_net_and_says_that_it_is_an_estimate_as_the_app_does_for_a_mix_of_rules(self):
+        way = {"title": "Use the Basic tier", "gives_up": "Fewer features.", "in_place": False, "change": {"action": "switch", "effects": [self.CHEAPER, self.DEARER]}}
+        block = self.block({"action": "reduce", "effects": [{"handle": "r1", "meters": ["m2"], "remains": {"form": "assumed", "low": 0.5, "high": 0.5}}], "how": "x", "others": [way]})
+        self.assertIn("- other way 1 (kept): title Use the Basic tier, in_place false, action switch, price handle p1, saves 606.41 USD a month (estimate, 1 charge costs 9.19 USD a month more, counted), gives up Fewer features.",
+                      block)
+
+    def test_a_switch_with_no_charge_that_costs_more_prints_what_it_printed_and_a_switch_of_only_that_charge_is_not_priced_and_says_why(self):
+        self.assertIn("- change: action switch, saves 615.6 USD a month, form alternative, 1 meter", self.block({"action": "switch", "effects": [self.CHEAPER], "how": "x"}))
+        block = self.block({"action": "switch", "effects": [self.DEARER], "how": "x"})
+        self.assertIn("- change: action switch, not priced, form alternative, 1 meter", block)
+        self.assertIn("- change not priced: " + self.pricing.WHY["dearer"], block)
+        self.assertIn("- change not priced, app key: dearer", block)
+
+    def test_a_new_line_below_the_old_list_price_and_not_below_what_the_bill_pays_is_not_priced_alone_and_the_key_says_unsure(self):
+        row = invented([meter("Standard Deployment", 24, 1.0)], [listed("Standard", "Standard Deployment", 1.25), listed("Basic", "Basic Deployment", 1.125)])  # the bill pays 0.8 of the list price
+        calls = traced(row, ("describe", {"handle": "r1"}), ("cost_meters", {"handle": "r1"}), ("price_alternatives", {"meter": "m1"}))
+        finding = {"handles": ["r1"], "basis": "oversized", "proposal": "change", "metric_evidence": [], "confidence": 0.8, "summary": "x",
+                   "change": {"action": "switch", "effects": [{"handle": "r1", "meters": ["m1"], "remains": {"form": "alternative", "price": "p1"}}], "how": "x"}}
+        prefix = f"{row['id']}: "
+        block = [line[len(prefix):] for line in evals.answer_lines(row, said(finding), calls, evals.shown_properties(calls), evals.shown_bill(calls))]
+        self.assertIn("- change: action switch, not priced, form alternative, 1 meter", block)
+        self.assertIn("- change not priced: " + self.pricing.WHY["unsure"], block)
+        self.assertIn("- change not priced, app key: unsure", block)
+        self.assertTrue(any(line.endswith("; not priced alone, key unsure") for line in block), "the effect says the key that the app gives it")
+
+    def test_the_words_of_a_figure_say_how_many_charges_cost_more_in_the_singular_and_in_the_plural_after_the_charges_that_were_not_counted(self):
+        self.assertEqual(evals._saves({"low": 606.41, "high": 606.41, "dearer": 1, "more": 9.19}), "saves 606.41 USD a month (1 charge costs 9.19 USD a month more, counted)")
+        self.assertEqual(evals._saves({"low": 561.41, "high": 600, "estimate": True, "skipped": 1, "dearer": 2, "more": 54.19}),
+                         "saves 561.41 to 600 USD a month (estimate, 1 charge not counted, 2 charges cost 54.19 USD a month more in all, counted)")
+        self.assertEqual(evals._saves({"low": 615.6, "high": 615.6}), "saves 615.6 USD a month", "a figure with no charge that costs more says nothing of it")
+
 class TheFloorOfASetting(unittest.TestCase):
     """`expect.set_floor` (the row `bastion-four-units-floor-in-docs`): the lowest new number that is true on the real platform for the setting that a row expects, which no limit of the row shows. The app keeps any
     smaller number where no limits are shown, so the grader finds the setting only at the floor or above it, and says so when the app kept one below. A row with no floor is graded as it always was."""

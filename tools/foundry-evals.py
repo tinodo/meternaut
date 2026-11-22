@@ -1191,16 +1191,18 @@ def _why(pricing, priced, handle: str) -> str:
 
 
 def _figure(pricing, change, priced, handle: str, cost: float) -> dict:
-    """What the app shows as the saving of a change for one resource (cases/pricing.py `saved`, of the digest that the case keeps): its low and its high end in US dollars a month, and how many of the charges
-    that the AI named it could not count (`skipped`), or the app's own words for why code could not price it."""
+    """What the app shows as the saving of a change for one resource (cases/pricing.py `saved`, of the digest that the case keeps): its low and its high end in US dollars a month, which are net of the charges
+    that cost more on their new price, how many of the charges that the AI named it could not count (`skipped`) and how many cost more and by how much (`dearer`, `more`), or the app's own words for why code
+    could not price it."""
     found = pricing.saved({pricing.KEY: pricing.digest(change, priced, handle)}, cost)
     return {"low": found.low, "high": found.high, **_left_out(priced, handle)} if found is not None else {"why": _why(pricing, priced, handle)}
 
 
 def _left_out(priced, handle: str) -> dict:
-    """How many of the charges that the AI named for a resource the app could not count, as a key that a figure adds only when it is more than none."""
+    """How many of the charges that the AI named for a resource the app could not count, and how many it counted against the saving because they cost more on their new price and what they add a month, as keys
+    that a figure adds only when there is such a charge."""
     row = priced.rows.get(handle)
-    return {"skipped": row.skipped} if row is not None and row.skipped else {}
+    return {**({"skipped": row.skipped} if row is not None and row.skipped else {}), **({"dearer": row.dearer, "more": row.more} if row is not None and row.dearer else {})}
 
 
 def _fates(proposals, change, finding: dict, evidence: dict, price) -> dict[str, list[str]]:
@@ -1231,8 +1233,8 @@ def read_answer(row: dict, findings: list, shown: "dict[str, set[str]] | None" =
     own words for what it drops. A row that gives no `meters` has no bill, so no price is worked out, a way that is kept has no figure and none is dropped for costing more. A row that does is priced as investigate.py
     prices a finding: the app's own `price` over the meters and the list prices that the tools of the replay showed (`bill`, shown_bill: without it all of them count), and a way that this price shows to cost as
     much or more than the charge is dropped (`dearer`), so it is no part of `ways`, `others_priced` or `others_keys`. Each kept finding then has `saves`, the figure of its change for each
-    of its resources, and, when it keeps other ways, `others_priced`, the figure of each in order: a figure is {"low", "high"} in US dollars a month (an other way adds `estimate` when its saving rests on a share
-    that the AI states) or {"why"}, the app's own words for why it has none. `priced` is the figure of the first setting that is kept and of each other way that is kept. `to` is the new number of each setting
+    of its resources, and, when it keeps other ways, `others_priced`, the figure of each in order: a figure is {"low", "high"} in US dollars a month, net of the charges that cost more on their new price (an other way adds
+    `estimate` when its saving rests on a share that the AI states, `skipped` when charges were left out and `dearer` and `more` when charges are counted against the saving) or {"why"}, the app's own words for why it has none. `priced` is the figure of the first setting that is kept and of each other way that is kept. `to` is the new number of each setting
     that is kept, by (handle, property). `market` and `costs` are what the app's `price` was given, and each kept finding of a row that gives a bill also has `blocked` (the resources whose figure is held back for
     a number outside the documented range), `keys` (the app's key for each resource of its change that has no figure) and `others_keys` (the same for each other way that it keeps, None for one that has a figure)."""
     pricing, proposals = app_code()
@@ -1398,11 +1400,13 @@ def _capped(lines: list[str], marker: str) -> list[str]:
 
 
 def _saves(figure: dict) -> str:
-    """What code would show for a saving, in words and typed values: its low end in US dollars a month, and its high end when that is more (`estimate` says that it rests on a share that the AI states, and
-    `skipped` how many charges that the AI named were left out of it), or `not priced`."""
+    """What code would show for a saving, in words and typed values: its low end in US dollars a month, and its high end when that is more (`estimate` says that it rests on a share that the AI states,
+    `skipped` how many charges that the AI named were left out of it, and `dearer` how many charges cost more on their new price and `more` what they add a month: the saving is net of them), or `not priced`."""
     if "why" in figure:
         return "not priced"
-    notes = [*(["estimate"] if figure.get("estimate") else []), *([f"{_n(figure['skipped'], 'charge')} not counted"] if figure.get("skipped") else [])]
+    dear = figure.get("dearer")
+    notes = [*(["estimate"] if figure.get("estimate") else []), *([f"{_n(figure['skipped'], 'charge')} not counted"] if figure.get("skipped") else []),
+             *([f"{_n(dear, 'charge')} cost{'s' if dear == 1 else ''} {_said(figure['more'])} USD a month more{'' if dear == 1 else ' in all'}, counted"] if dear else [])]
     return f"saves {_said(figure['low'])}" + (f" to {_said(figure['high'])}" if figure["high"] > figure["low"] else "") + " USD a month" + (f" ({', '.join(notes)})" if notes else "")
 
 
@@ -1482,7 +1486,7 @@ def _alternative_words(pricing, market, effect) -> str:
     """Six of the tests that cases/pricing.py `_switch` makes of an alternative, each as ok or differs (one meter, a price above nothing, one step, the service and the unit against the meter's own words, and a plain
     name that is not the bill's own), and what the tool for alternatives showed: whether the price handle was among those that it showed for each meter of the effect (yes, no, or no such call when it was not asked
     about that meter nor about a meter that shares its list: _offered) and the meters that it was asked about. The other tests of `_switch` (the list price of the meter's own line, a cost per unit, an alternative
-    that costs as much or more) show only as the app's key, which is printed after. The tests are the app's, written again for what they print."""
+    that is below the old list price and not below what the bill pays, `unsure`, and one that costs as much or more) show only as the app's key, which is printed after. The tests are the app's, written again for what they print."""
     offer = effect.remains.get("price")
     named = [f"{_handle_word(name, 'meter', {})} " + _offered(market, name, offer) for name in effect.meters]
     asked = sorted(name for name in market.asked if isinstance(name, str) and HANDLE_SHAPES["meter"].fullmatch(name))
@@ -1526,7 +1530,8 @@ def _effect_lines(pricing, market, costs: dict, known: dict, where: str, option,
     """One short line for each effect of a change, in typed words only, under a line that says the action of the change (one of the app's own, cases/pricing.py ACTIONS) and how many effects it has: the resource, the
     meters, the form that the answer picked and the numbers or the price handle that it took, whether the app allows that form for the action, for an alternative what the tool for alternatives showed of it
     (_alternative_words), and what the app's own `price` makes of that effect ALONE: priced alone, or not priced alone with its key (a key of cases/pricing.py WHY), or not read when its resource is not one of
-    the finding's. The app counts a bill line once for the whole change, so when a meter is named by more than one effect a last line says so (_shared_meters). A handle that has not the shape of one, a form that is
+    the finding's. The app counts a bill line once for the whole change, so when a meter is named by more than one effect a last line says so (_shared_meters). An effect that costs more on its new price is never
+    priced alone, for its own net is below nothing (the key dearer), though the change counts it against the saving of the others: the line of the change says how many and by how much (_saves). A handle that has not the shape of one, a form that is
     not on the app's list and any other text of the answer is a word of the tool's own, never printed. At most EFFECTS_LISTED effects are listed."""
     if option is None:
         return []
