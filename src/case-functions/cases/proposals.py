@@ -9,7 +9,7 @@ The shape, under facts[KEY]:
   {"set":    [{"path": "<a key path exactly as the tools returned it>", "from": <its value as the tools returned it>, "to": <the value to set>}],            at most MAX_SETTINGS
    "others": [{"title": "<plain words>", "givesUp": "<plain words>", "action": "<an action of cases/pricing.py>", "inPlace": <true, false or absent>,
                "lowUsd": <a number>, "highUsd": <a number>, "estimate": <true or absent>}]}                                                               at most MAX_OTHERS
-An estimate is a way whose saving rests on a share that the AI states and nothing checks (the form `assumed`): the pages say so. `countlike` is the one gate on which property may be lowered.
+An estimate is a way whose saving rests, in a part of it, on a share that the AI states and nothing checks (the form `assumed`): the pages say so. `countlike` is the one gate on which property may be lowered.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ WHY = {
             "lowest": "a new value below {}, the lowest that Microsoft's reference page gives for the setting",
             "highest": "a new value above {}, the highest that Microsoft's reference page gives for the setting"},
     "other": {"group": "a finding of several resources", "shape": "not an entry of the form", "title": "a title that is not plain words", "action": "no action that code can read",
-              "duplicate": "a repeat of the change or of a way", "dearer": "the new price is not below what the charge costs now", "limit": "over the limit"},
+              "duplicate": "a repeat of the change or of a way", "dearer": "the new price costs as much as the charges that it replaces, or more", "limit": "over the limit"},
 }
 # Why Meternaut cannot make a change that a finding proposes. The family `change-setting` stores one key in the preconditions of the request that it makes instead (`cannotChange`), and the pages,
 # cards and letters say its sentence. The sentences are whole, plain and about this one request.
@@ -261,7 +261,8 @@ def _other(item: object, taken: list, titles: set) -> tuple[dict, pricing.Change
 
 
 def no_saving(priced: pricing.Priced, handle: str) -> bool:
-    """Whether code priced a way for a resource and found that it saves nothing: the new price is not below what the charge costs now (the reason `dearer` of cases/pricing.py WHY)."""
+    """Whether code priced a way for a resource and found that it saves nothing even at best: the new prices cost as much as the charges that they replace, or more (the reason `dearer` of cases/pricing.py
+    WHY). A way whose saving may be nothing at the low end only is `unsure`, and no such way."""
     return priced.why.get(handle) == "dearer"
 
 
@@ -305,7 +306,7 @@ def check(change: pricing.Change | None, proposal: str, handles: Sequence[str], 
                 continue
             row = priced.rows.get(handles[0])
             if row is not None:
-                entry |= {"lowUsd": row.low, "highUsd": row.high, **({"estimate": True} if row.form in ("assumed", "mixed") else {})}  # these forms rest on a share that only the AI states
+                entry |= {"lowUsd": row.low, "highUsd": row.high, **({"estimate": True} if row.guessed else {})}  # a part of it rests on a share that only the AI states
             kept.append(entry)
             taken.append((option.action, option.effects))
             titles.add(entry["title"].casefold())

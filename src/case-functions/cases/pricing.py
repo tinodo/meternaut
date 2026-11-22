@@ -23,10 +23,11 @@ of its charges on a price of the list and the others gone has the form `mixed`: 
 
 A charge of a switch whose new price costs more than the charge now (a share of 1 or more like for like) is counted against the saving, not left out: what it adds a month is taken off the saving of the other
 charges of the same resource, at the higher rate and the larger share for the low end and at the lower rate and the smaller share for the high end. The digest says how many such charges there are
-(`dearer`), what they add (`moreUsd`) and, when there is one, the name that the bill gives it (`dearName`), and the words of the figure say so. A switch whose low end is not above nothing once they are taken
-off has no figure. The reason is `dearer` when every charge that it names was priced, so that its charges cost as much as now or more is a fact; a charge that could not be priced is not one that costs more,
-and then the reason is its own, which a resource whose charges fail for several gives as the first of WHY, whatever the order of its effects. A new line that is below the old list price like for like and not
-below what the bill pays is `unsure`: the bill pays less than list, nothing says that the new line gets the same rate, and the charge is neither a saving nor a cost.
+(`dearer`), what they add (`moreUsd`) and, when there is one, the name that the bill gives it (`dearName`), and the words of the figure say so. A figure is kept only when its low end, to the cent, is above
+nothing once they are taken off. Without one the reason is `dearer` when even the high end is not above nothing and every charge that the way names was priced, so that its charges cost as much as now or more
+at best is a fact; it is `unsure` when the high end is above nothing and the low end is not (the saving may be nothing or less), and when a share is at the cap (`DEAREST`), for the extra cost then has no
+upper bound. A charge that could not be priced is not one that costs more, and then the reason is its own, which a resource whose charges fail for several gives as the first of WHY, whatever the order of
+its effects. A new line that is below the old list price like for like and not below what the bill pays is `unsure` too: the bill pays less than list, and nothing says that the new line gets the same rate.
 
 A ratio on a property is right only when the meter follows that property, which code cannot know: a meter that bills the units above those that are included is not halved when the units are. The
 quantity of a meter is what the bill measures, so it is checked against the meter itself. The quantity of an alternative is the same quantity at the same monthly rate as the cost that it replaces, so the
@@ -63,7 +64,7 @@ UNEVEN = 1.0  # a meter whose daily cost spreads by more than its mean is uneven
 MATERIAL = 0.1  # an uneven meter makes a figure rough only when it carries at least this share of what the figure rests on
 ALIKE = 0.05  # two rates that differ by no more than this share of the larger are the same one
 DIFFER = 0.25  # two rates that differ by more than this share of the larger are far apart: the figure is then a Scenario whatever its form, because the bill alone does not say what it will be
-DEAREST = 1e6  # the most that a share of a switch can be: a price a million times what the bill pays is a mistake of a price or a quantity, and read so it only makes the way dearer
+DEAREST = 1e6  # the most that a share of a switch can be: a price a million times what the bill pays is a mistake of a price or a quantity. A share at the cap says only that the extra cost is at least that much, so it has no upper bound, and the way has no figure (`unsure`, or `dearer` when even the high end saves nothing)
 EXPECTED, SCENARIO = "Expected", "Scenario"
 METER = re.compile(r"m[0-9]{1,4}")
 NAME = re.compile(rf"[A-Za-z][A-Za-z0-9 ._/-]{{0,{MAX_CITED_NAME - 1}}}")  # the name of a property or a measurement as a tool returned it: a plain word, which a sentence may hold
@@ -80,8 +81,8 @@ WHY = {
     "alternative": "No saving was worked out. Meternaut did not find the alternative that the AI named as a price for this charge in this run, or its price changes with the quantity, or Meternaut cannot name it in plain words.",
     "units": "No saving was worked out, because the units differ, so the alternative cannot be priced against this charge.",
     "listed": "No saving was worked out, because Meternaut does not know the list price of the current meter, so it cannot compare the alternative with it like for like.",
-    "unsure": "No saving was worked out, because the bill pays less than the list price for this charge: the new price is below the old list price but not below what the bill pays, and Meternaut cannot tell whether the same discount applies to it.",
-    "dearer": "No saving was worked out, because after the switch the charges that the AI named would cost as much as they do now, or more, at what the bill pays or at list prices.",
+    "unsure": "No saving was worked out, because the bill and the price list do not show whether the new prices save: at best they save, and at worst they cost as much as the charges do now, or more.",
+    "dearer": "No saving was worked out, because after the switch the charges that the AI named would cost as much as they do now, or more, even at best.",
     "quantity": "No saving was worked out, because this charge has no cost per unit to price the alternative by.",
     "nothing": f"No saving was worked out, because the charges that the AI named cost nothing in the last {WEEK} days.",
 }
@@ -130,6 +131,7 @@ class Row(NamedTuple):
     more: float | None = None  # for a switch, what the charges that cost more on their new price add a month, at the higher rate and the larger share: the figure is net of it
     dearer: int | None = None  # how many charges cost more on their new price
     dear_name: str | None = None  # the name that the bill gives the charge, when one costs more and the name is plain
+    guessed: bool = False  # something in the figure rests on a share that only the AI states (a part of the form assumed, `none` in a switch included): an other way with it is an estimate
 
     @property
     def level(self) -> str:
@@ -307,7 +309,8 @@ def _switch(effect: Effect, offer: str, used: Sequence[tuple[str, Rates, Meter]]
     price: the share is one number for every rate. Like for like, the alternative costs its list price over the list price of the meter's own line (`retail`: the rate that the bill pays against list is
     carried over, whether it is above 1 or below); at list prices alone it costs its list price over `paid`. A new line that is below the old list price like for like and not below what the bill pays is `unsure`:
     the bill pays less than list, and nothing in it says that the new line gets the same rate. Any other share of 1 or more is a charge that costs more: it is returned as it is, and `_row` takes it off the
-    saving of the others. A meter whose own list price is not known is not priced. A request must name its target: the meter name of the alternative's line, or else its SKU, that is plain and is not the
+    saving of the others. A share is held at `DEAREST`, so that a price or a quantity that is a mistake cannot overflow a sum: `_row` reads a share at the cap as an extra cost with no upper bound. A meter whose own
+    list price is not known is not priced. A request must name its target: the meter name of the alternative's line, or else its SKU, that is plain and is not the
     name that the bill already has; a switch whose alternative cannot be named is not priced, unless it costs more, which needs no name."""
     if len(effect.meters) != 1:
         return "remains"
@@ -414,8 +417,11 @@ def _row(handle: str, parts: list[Part], cost: float | None, failed: int, own: t
     since = math.fsum(part.week if part.since is None else part.since for part in parts) if any(part.since is not None for part in parts) else None
     steady = math.fsum(part.steady for part in parts)
     life = min((part.life for part in parts if part.life is not None), default=None)
-    if low <= 0 and any(part.form == "alternative" and part.most >= 1 for part in parts):
-        return "dearer"  # what the charges that cost more add takes off all that the others save: only a low end above nothing is a figure that saved() keeps
+    if any(part.form == "alternative" and part.most >= 1 for part in parts):  # a charge that costs more takes off all that the others save at the low end, and may at the high end
+        if round(high, 2) <= 0:
+            return "dearer"  # even at best the charges cost as much as now or more
+        if round(low, 2) <= 0 or any(part.most >= DEAREST for part in parts):
+            return "unsure"  # the saving may be nothing or less: a figure that rounds to nothing is no figure, and a share at the cap has no upper bound on what it adds
     if high <= 0 or math.fsum(part.low for part in parts) <= 0:
         return "nothing"
     if own is not None:  # never above what the resource costs a month on the same rates
@@ -440,7 +446,8 @@ def _row(handle: str, parts: list[Part], cost: float | None, failed: int, own: t
                sum(part.uneven for part in parts), round(steady, 2) if steady < min(week, week if since is None else since) - 0.005 else None, tuple(alt for part in parts for alt in part.alts),
                round(math.fsum(part.low * part.most for part in parts), 2) if alike and form == "alternative" else None,
                (sum(len(part.names) for part in parts if part.form == "assumed" and part.most == 0) or None) if form == "mixed" else None,
-               round(math.fsum(part.high * (part.most - 1) for part in dear), 2) if dear else None, len(dear) or None, dear[0].said.get("now") if len(dear) == 1 else None)
+               round(math.fsum(part.high * (part.most - 1) for part in dear), 2) if dear else None, len(dear) or None, dear[0].said.get("now") if len(dear) == 1 else None,
+               any(part.form == "assumed" for part in parts))
 
 
 def _held(toolbox: object, name: str) -> Mapping:
@@ -486,7 +493,7 @@ def price(change: Change | None, handles: Collection[str], toolbox: object, cost
                 parts.setdefault(effect.handle, []).append(got)
     for handle in dict.fromkeys([*parts, *failed]):
         row = _row(handle, parts[handle], costs.get(handle), len(failed.get(handle, ())), _own(owned.get(handle, ()))) if handle in parts else None
-        if row is None or row == "dearer" and any(word != "nothing" for word in failed.get(handle, ())):  # a way with a charge that could not be priced is not shown to cost as much as now or more; a charge that costs nothing, or that an earlier effect counted, cannot save
+        if row is None or row in ("dearer", "unsure") and any(word != "nothing" for word in failed.get(handle, ())):  # a way with a charge that could not be priced is not shown to cost as much as now or more, nor to be unsure of it; a charge that costs nothing, or that an earlier effect counted, cannot save
             row = min(failed[handle], key=lambda word: REASONS.get(word, len(REASONS)))
         if isinstance(row, str):
             out.why[handle] = row
@@ -569,6 +576,7 @@ class Saved(NamedTuple):
     bill: float  # what the bill lines that the figure rests on cost: a month at the lower of their two rates, or in the last 30 days for a figure made before the rates
     lines: int
     per: str = f"in the last {MONTH} days"  # the period of `bill`
+    dearer: int = 0  # how many of the charges cost more on their new price: the figure is net of them
 
 
 def _count(number: int, noun: str) -> str:
@@ -747,7 +755,7 @@ def saved(facts: object, cost: float | None = None, noun: str = "resource") -> S
         return None
     base = round(min(bases) if rated else bill, 2)
     return Saved(round(low, 2), round(high, 2), EXPECTED if form == "none" and _firm(found) else SCENARIO, _basis(found, str(form), low, high, base, noun), base, _whole(found.get("lines")) or 0,
-                 "a month" if rated else f"in the last {MONTH} days")
+                 "a month" if rated else f"in the last {MONTH} days", dear or 0)
 
 
 def ends(facts: object) -> tuple[str, str]:

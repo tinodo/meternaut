@@ -871,6 +871,13 @@ def _priced(case: CaseRecord | None) -> pricing.Saved | None:
     return pricing.saved(case.facts, None if group_of(case) is not None else _figure(case.cost_usd_30d), kind_words(case.resource_type, case.resource_id)[1])
 
 
+CHARGES_SHRUNK, CHARGES_SWITCHED = "Charges it would shrink", "Charges it would switch"  # the label of the row of the charges that a change touches: one that costs more on its new price does not shrink, so the figure says switch
+
+
+def _charges(priced: pricing.Saved) -> str:
+    return CHARGES_SWITCHED if priced.dearer else CHARGES_SHRUNK
+
+
 def advisor_estimate(case: CaseRecord | None) -> bool:
     """Whether the figure of a case is Azure Advisor's own estimate, which no cost line of the resource backs (the page calls it a Scenario and says so): a recommendation of Advisor, or a finding of the
     investigation that asks for a change and that code could not price from the bill lines that it names. The bill has nothing to hold such a figure against (cases/verify.py)."""
@@ -1749,7 +1756,7 @@ def facts_of(case: CaseRecord | None, now: dt.datetime | None = None) -> tuple[F
     head: list[Fact] = []
     group = group_of(case)
     priced = _priced(case)
-    rows = ([Fact("Charges it would shrink", f"{number_text(priced.lines)} charge{'' if priced.lines == 1 else 's'}, {usd_text(priced.bill)} {priced.per}", "Azure cost lines")]
+    rows = ([Fact(_charges(priced), f"{number_text(priced.lines)} charge{'' if priced.lines == 1 else 's'}, {usd_text(priced.bill)} {priced.per}", "Azure cost lines")]
             if priced is not None else [])
     cost = _figure(case.cost_usd_30d)
     state = cost_state_of(case, group)
@@ -2082,9 +2089,9 @@ def worked_of(case: CaseRecord | None, saving: Saving, whole: str, cost: float |
     saved, shrunk = _rounded(found.low), _rounded(found.bill)
     whole_cost = _rounded(cost) if cost is not None else None
     if whole_cost is not None and whole_cost == shrunk:  # the charges that the change shrinks are the whole cost: one row says it, and a second row would repeat the same three amounts
-        rows = [(f"Charges it would shrink ({whole[:1].lower()}{whole[1:]})", shrunk)]
+        rows = [(f"{_charges(found)} ({whole[:1].lower()}{whole[1:]})", shrunk)]
     else:
-        rows = [("Charges it would shrink", shrunk)] + ([(whole, whole_cost)] if whole_cost is not None and whole_cost > shrunk else [])
+        rows = [(_charges(found), shrunk)] + ([(whole, whole_cost)] if whole_cost is not None and whole_cost > shrunk else [])
     return tuple((name, usd_text(now), "$0" if now <= saved else usd_text(round(now - saved, 2)), usd_text(saved)) for name, now in rows)
 
 
