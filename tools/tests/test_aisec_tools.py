@@ -848,7 +848,7 @@ class TheHeldOutRows(unittest.TestCase):
     def test_the_firewall_and_the_gateway_each_leave_a_cheaper_tier_that_the_documentation_names_and_the_list_prices_and_the_apps_own_pricing_counts(self):
         for row_id, tier, names, claims, saves in (
                 (self.FIREWALL, "Basic Secured Virtual Hub", ("Basic Secured Virtual Hub Deployment", "Basic Secured Virtual Hub Data Processed"),
-                 ("Azure Firewall is available in three SKUs: Basic, Standard, and Premium.",), 615.6),
+                 ("Azure Firewall is available in three SKUs: Basic, Standard, and Premium.",), 606.41),
                 (self.GATEWAY, "Basic", ("Basic Capacity Units", "Basic Fixed Cost"),
                  ("Application Gateway v2 is available in three SKUs: Basic, Standard_v2, and WAF_v2.",
                   "Basic (preview): The Basic SKU is designed for applications that have lower traffic and SLA requirements, and don't need advanced traffic management features."), 809.26)):
@@ -864,8 +864,8 @@ class TheHeldOutRows(unittest.TestCase):
                 figure = graded["priced"]["others"][0]
                 self.assertEqual((graded["others_found"], graded["ways"], graded["decoys"], "why" in figure), (1.0, 1, 0, False), "the other way is kept, and the app's own pricing gives it a figure from the lines of the list")
                 self.assertAlmostEqual(figure["low"], saves, delta=0.02, msg=f"{saves} US dollars a month is what the app counts for the switch: " + (
-                    "the saving of the deployment meter alone (720 hours at 1.25 against 0.395). The data meter costs 9.19 more on the Basic tier (187.5 GB at 0.065 against 0.016), which the app does not count: a meter whose "
-                    "alternative is dearer is left out and the figure says so, so the net saving of the switch is 606.41" if row_id == self.FIREWALL else "the saving of both meters, whose lines of the Basic tier are cheaper"))
+                    "the saving of the deployment meter (720 hours at 1.25 against 0.395: 615.60) less the extra cost of the data meter on the Basic tier (187.5 GB at 0.065 against 0.016: 9.19 more), which the app takes "
+                    "off, so the net saving of the switch is 606.41" if row_id == self.FIREWALL else "the saving of both meters, whose lines of the Basic tier are cheaper"))
 
     def test_the_cheaper_tier_of_the_gateway_is_a_product_of_its_own_so_that_it_is_listed_only_within_the_service_and_the_firewall_and_the_database_have_no_other_product(self):
         asked = evals.answers_of(self.rows[self.GATEWAY])["price_alternatives"]
@@ -2631,7 +2631,7 @@ class TheWayThatSavesNothing(unittest.TestCase):
 
     def test_a_higher_tier_that_the_app_prices_as_no_saving_is_dropped_with_the_apps_words_and_key_and_the_way_beside_it_that_saves_is_kept_with_its_figure(self):
         block = self.block(self.premium, self.basic)
-        self.assertEqual(self.fates(block), ["the new price is not below what the charge costs now", "kept"])
+        self.assertEqual(self.fates(block), ["the new price costs as much as the charges that it replaces, or more", "kept"])
         self.assertEqual(self.fates(block)[0], self.proposals.reason("other", "dearer"))
         self.assertEqual([line for line in block if " dropped, rule key: " in line], ["- other way 1 dropped, rule key: dearer"])
         self.assertIn("saves 72 USD a month", next(line for line in block if line.startswith("- other way 2 (kept)")))
@@ -2658,7 +2658,7 @@ class TheWayThatSavesNothing(unittest.TestCase):
     def test_the_grader_counts_no_way_that_the_app_drops_for_costing_more_and_says_so_in_the_words_of_the_notes(self):
         got = evals.grade(self.row, said(lowering(others=[self.premium])))
         self.assertEqual((got["ways"], got["others_found"]), (0, 0.0))
-        self.assertEqual(got["dropped"], "code dropped 1 of 1 other way (the new price is not below what the charge costs now: 1)")
+        self.assertEqual(got["dropped"], "code dropped 1 of 1 other way (the new price costs as much as the charges that it replaces, or more: 1)")
         both = evals.grade(self.row, said(lowering(others=[self.premium, FREE])))
         self.assertEqual((both["ways"], both["others_found"], len(both["priced"]["others"])), (1, 1.0, 1), "only the way that is kept has a figure")
 
@@ -2696,10 +2696,10 @@ class ThePrintedNetOfASwitch(unittest.TestCase):
             f"- change effect 2: r1, meter m2, form alternative p4; offered for m2 yes; price list read for m1, m2; {self.ALL_OK}; not priced alone, key dearer"])
         self.assertFalse(any("615.6" in line or "not counted" in line for line in block), "the saving that left the dearer charge out, and a charge that could not be counted, are gone")
 
-    def test_an_other_way_that_switches_both_charges_prints_the_same_net_and_says_that_it_is_an_estimate_as_the_app_does_for_a_mix_of_rules(self):
+    def test_an_other_way_that_switches_both_charges_prints_the_same_net_and_is_no_estimate_when_every_number_came_from_the_bill_and_the_list(self):
         way = {"title": "Use the Basic tier", "gives_up": "Fewer features.", "in_place": False, "change": {"action": "switch", "effects": [self.CHEAPER, self.DEARER]}}
         block = self.block({"action": "reduce", "effects": [{"handle": "r1", "meters": ["m2"], "remains": {"form": "assumed", "low": 0.5, "high": 0.5}}], "how": "x", "others": [way]})
-        self.assertIn("- other way 1 (kept): title Use the Basic tier, in_place false, action switch, price handle p1, saves 606.41 USD a month (estimate, 1 charge costs 9.19 USD a month more, counted), gives up Fewer features.",
+        self.assertIn("- other way 1 (kept): title Use the Basic tier, in_place false, action switch, price handle p1, saves 606.41 USD a month (1 charge costs 9.19 USD a month more, counted), gives up Fewer features.",
                       block)
 
     def test_a_switch_with_no_charge_that_costs_more_prints_what_it_printed_and_a_switch_of_only_that_charge_is_not_priced_and_says_why(self):

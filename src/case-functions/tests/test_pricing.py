@@ -855,7 +855,7 @@ class TheAlternative(unittest.TestCase):
             with self.subTest(retail=retail):  # p11 lists at 0.08
                 found = self.priced(switch("p11"), box=self.box(retail=retail))
                 if retail == 0.08:
-                    self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}), "the same price as the line of the meter, while the bill pays 1.25 of list: nothing is saved, and one share of 0.08 / 0.10 would have said 12")
+                    self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}), "the same price as the line of the meter, while the bill pays 1.25 of list: like for like nothing is saved, and at what the bill pays 20 percent is, so the sign is not known: unsure, with no figure (one share of 0.08 / 0.10 would have said 12)")
                 else:
                     self.assertGreater(found.rows["r1"].low, 0.0)
 
@@ -1578,22 +1578,23 @@ class TheNetOfASwitch(unittest.TestCase):
         data = Meter("r1", None, FIREWALL_DATA, 318.75, 5.1, {START + dt.timedelta(days=n): 0.1 if n < 23 else 0.4 for n in range(30)}, None, START, 30)
         row = self.go(("m1", "p1"), ("m2", "p2"), meters={"m1": self.meters()["m1"], "m2": data})[1].rows["r1"]
         self.assertEqual((row.low, row.high, row.more, row.dearer), (578.85, 606.41, 36.75, 1))
-        # With 6.25 times the data (0.10 a GB) and a deployment that saves 36, the low end is 36 less 63 and the high end 36 less 15.75: the saving could be either side of nothing, and the low end counts.
+        # With 6.25 times the data (0.10 a GB) and a deployment that saves 36, the low end is 36 less 63 and the high end 36 less 15.75: the saving could be either side of nothing, so there is no figure, and the key
+        # is `unsure`: it is `dearer` only when even the high end is not above nothing.
         found = self.go(("m1", "p4"), ("m2", "p7"), meters={"m1": self.meters()["m1"], "m2": data})[1]
-        self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}), "a low end that is not above nothing is no figure, whatever the high end is")
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}), "a low end that is not above nothing is no figure, whatever the high end is; a high end above nothing makes it unsure and not dearer")
 
     def test_a_charge_that_costs_more_at_one_end_of_the_range_only_is_counted_at_that_end_and_gives_back_at_the_other(self):
         # The bill pays 1.5 an hour for the uplink, and the list says 1.25: the new price 1.375 is 1.1 times the list price and 0.9167 of what the bill pays. Like for like it is not below the old one: it costs more.
         row = self.go(("m1", "p1"), ("m5", "p11"))[1].rows["r1"]  # 615.60 saved, and from 90 saved (at list prices alone) to 108 more (like for like)
         self.assertEqual((row.low, row.high, row.bill, row.more, row.dearer, row.dear_name), (507.6, 705.6, 1980.0, 108.0, 1, "Standard Uplink"))
-        self.assertEqual(self.go(("m5", "p11"))[1].why, {"r1": "dearer"}, "alone it loses 108 like for like and saves 90 at list prices alone: not below the old line like for like, so no figure and dearer")
+        self.assertEqual(self.go(("m5", "p11"))[1].why, {"r1": "unsure"}, "alone it loses 108 like for like and saves 90 at list prices alone: the sign of the net is not known, so no figure and unsure (dearer is for a net that is not above nothing even at best)")
 
     def test_a_new_line_below_the_old_list_price_and_not_below_what_the_bill_pays_is_unsure_and_never_a_negative_saving(self):
         # The bill pays 1.0 an hour for the gateway and the list says 1.25: the new line lists at 1.125, which is 0.9 of the old list price and 1.125 times what the bill pays. Meternaut cannot tell whether the
         # bill's rate of 0.8 of list carries over to the new line: it is unsure, and it is neither a saving nor a cost.
         found = self.go(("m4", "p8"))[1]
         self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}))
-        self.assertTrue(pricing.WHY["unsure"].startswith("No saving was worked out, because the bill pays less than the list price for this charge"))
+        self.assertTrue(pricing.WHY["unsure"].startswith("No saving was worked out, because the bill and the price list do not show whether the new prices save"))
         for pairs in ((("m1", "p1"), ("m4", "p8")), (("m4", "p8"), ("m1", "p1"))):
             with self.subTest(pairs=pairs):  # beside a charge that saves it is not counted, and the figure says so: it is the saving of the charges that were counted
                 change, found, _ = self.go(*pairs)
@@ -1603,10 +1604,10 @@ class TheNetOfASwitch(unittest.TestCase):
 
     def test_the_two_ends_of_a_switch_decide_by_the_list_price_of_the_old_line_like_for_like_and_by_what_the_bill_pays(self):
         # The bill pays 1.0 an hour (m4: the list says 1.25, so it pays 0.8 of list) or 1.5 (m5: it pays 1.2 of list). Like for like the new line costs its list price over 1.25, and at list prices alone over what the
-        # bill pays. Priced when both are below 1. Unsure when only the first is: the bill pays less than list and the new line is not below what it pays. Dearer when the first is not, also when the bill pays
-        # more than list and the second is below 1: a new line that is not below the old one like for like is no saving.
+        # bill pays. Priced when both are below 1. Unsure when only one of the two is: the sign of the saving is not known, whichever of the two it is (the bill pays less than list and the new line is not below what it
+        # pays, or the new line is not below the old one like for like and is below what the bill pays). Dearer when neither is below 1: even at best nothing is saved.
         cases = (("m4", 0.9, "priced"), ("m4", 1.0, "unsure"), ("m4", 1.125, "unsure"), ("m4", 1.25, "dearer"), ("m4", 1.5, "dearer"),
-                 ("m5", 1.0, "priced"), ("m5", 1.2, "priced"), ("m5", 1.25, "dearer"), ("m5", 1.375, "dearer"), ("m5", 1.5, "dearer"))
+                 ("m5", 1.0, "priced"), ("m5", 1.2, "priced"), ("m5", 1.25, "unsure"), ("m5", 1.375, "unsure"), ("m5", 1.5, "dearer"))
         for name, usd, expected in cases:
             with self.subTest(meter=name, list_price=usd):
                 found = self.go((name, "p8"), prices={"p8": dataclasses.replace(SMALLER["p8"], usd=usd)})[1]
@@ -1690,7 +1691,10 @@ class TheNetOfASwitch(unittest.TestCase):
                     self.assertTrue(all(math.isfinite(number) for number in digest["price"].values() if isinstance(number, float)), digest)
                     self.assertIsNotNone(pricing.saved({pricing.KEY: digest}), digest)
                 else:
-                    self.assertEqual(digest["missing"], "dearer", "a charge that costs a million times more is no way to save")
+                    # The two measures of the extra cost can disagree: a million times more like for like and four times what the bill pays leaves the sign of the net unknown, so it is `unsure`; when both say
+                    # that it costs more than the saving, whichever number they give, it is `dearer`.
+                    unsure_here = label in ("a list price of the meter's own line that makes the share infinite", "a quantity that makes the price paid tiny", "both")
+                    self.assertEqual(digest["missing"], "unsure" if unsure_here else "dearer", "a charge that costs more than the saving at both ends is dearer; one whose two ends disagree is unsure")
         for retail in (None, 0.0, -1.25, float("nan"), float("inf")):
             with self.subTest(retail=retail):
                 self.assertEqual(self.go(("m1", "p1"), ("m2", "p2"), retail={"m1": retail, "m2": retail})[1].why, {"r1": "listed"})

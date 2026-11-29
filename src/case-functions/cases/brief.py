@@ -152,6 +152,7 @@ TAKEN_BACK = {"rules": "Meternaut took this request back because its rules chang
               "group": "Meternaut took this request back. It was one of several requests about single resources, and one request for the whole group waits now.",
               "nothing": "Meternaut took this request back, because the finding does not say what to look at.",
               "gone": "Meternaut took this request back, because the resource is not in Azure any more. There is nothing left to decide.",
+              "own": "Meternaut took this request back, because the resource is one of Meternaut's own parts. Meternaut does not ask about itself.",
               "upgraded": "Meternaut took this request back, because it can make this change itself now. A new request asks you to approve the change.",
               "changed": "Meternaut took this request back, because it no longer matches the finding or the resource, which changed after the request was made.",
               "verified": "The cost of this has gone down since the request was made, as it suggested. Meternaut closed the request.",
@@ -2156,6 +2157,39 @@ def others_line(brief: Brief) -> str:
     """The sentences of a card and of a letter about the other ways to save that the finding proposes: how many the AI named, how each figure was made, and that the page shows them."""
     on = f"these {group_things(brief.group)}" if brief.group is not None else f"this {brief.where.noun}"
     return ways_sentences(brief.others, on, False)
+
+
+def way_note(other: proposals.Other) -> str:
+    """What is missing from the figure of one way, as a whole sentence of its own (under the figure in its cell on the page): why it has no figure, or how many of the things that the AI named its figure
+    does not count. Nothing for a way whose figure counts them all, and for a way that was kept before code kept these."""
+    from . import proposals
+
+    if other.low is None:
+        return proposals.not_priced(other.why)
+    return proposals.left_out(other.skipped) if other.skipped else ""
+
+
+def ways_notes(others: Sequence[proposals.Other]) -> str:
+    """What a card and a letter, which have no table, say under the line about the ways of what the cells of the page say of each: why the ways that are not priced have no figure (when every one of them has a
+    reason that code kept: once when they share it, and that they differ when they do not, which the page says for each) and how many of the things that the AI named the figures leave out. Nothing when
+    there is nothing to say."""
+    from . import proposals
+
+    many = len(others)
+    unpriced = [other for other in others if other.low is None]
+    said: list[str] = []
+    if unpriced and all(other.why in proposals.NOT_PRICED for other in unpriced):
+        reasons = list(dict.fromkeys(other.why for other in unpriced))
+        if many == 1:
+            subject, verb = "It", "is not priced"
+        else:
+            subject = "They" if len(unpriced) == many else "The one that is not priced" if len(unpriced) == 1 else "The ones that are not priced"
+            verb = "has no figure" if len(unpriced) == 1 else "have no figure"
+        said.append(f"{subject} {verb} " + (f"because {proposals.NOT_PRICED[reasons[0]]}" if len(reasons) == 1 else "for different reasons, and the page says each") + ".")
+    left = [other for other in others if other.low is not None and other.skipped]
+    if left:
+        said.append(proposals.left_out(sum(other.skipped for other in left), ("its figure" if many == 1 else "one of the figures") if len(left) == 1 else f"{_count_word(len(left))} of the figures"))
+    return " ".join(said)
 
 
 # -- the whole -----------------------------------------------------------------------------------------------------------------------------
