@@ -10,7 +10,7 @@ The shape, under facts[KEY]:
    "others": [{"title": "<plain words>", "givesUp": "<plain words>", "action": "<an action of cases/pricing.py>", "inPlace": <true, false or absent>,
                "lowUsd": <a number>, "highUsd": <a number>, "estimate": <true or absent>, "skipped": <a whole number above 0 or absent>,
                "why": "<a word of NOT_PRICED, for a way of one effect that has no figure, or absent>"}]}                                                              at most MAX_OTHERS
-An estimate is a way whose saving rests on a share that the AI states and nothing checks (the form `assumed`): the pages say so. `skipped` is how many of the things that the AI named a figure does not
+An estimate is a way whose saving rests, in a part of it, on a share that the AI states and nothing checks (the form `assumed`): the pages say so. `skipped` is how many of the things that the AI named a figure does not
 count (a charge, or a change that names several and could not be counted whole), and `why` is the word of cases/pricing.py WHY that code stopped at for a way of one effect that has no figure: a number and a closed word
 that code made, never a word of the AI's. `countlike` is the one gate on which property may be lowered.
 """
@@ -43,7 +43,7 @@ WHY = {
             "lowest": "a new value below {}, the lowest that Microsoft's reference page gives for the setting",
             "highest": "a new value above {}, the highest that Microsoft's reference page gives for the setting"},
     "other": {"group": "a finding of several resources", "shape": "not an entry of the form", "title": "a title that is not plain words", "action": "no action that code can read",
-              "duplicate": "a repeat of the change or of a way", "dearer": "the new price is not below what the charge costs now", "limit": "over the limit"},
+              "duplicate": "a repeat of the change or of a way", "dearer": "the new price costs as much as the charges that it replaces, or more", "limit": "over the limit"},
 }
 # Why Meternaut cannot make a change that a finding proposes. The family `change-setting` stores one key in the preconditions of the request that it makes instead (`cannotChange`), and the pages,
 # cards and letters say its sentence. The sentences are whole, plain and about this one request.
@@ -77,6 +77,7 @@ NOT_PRICED = {
     "lines": "Meternaut could not use the charges that the AI named: a charge was not found for this resource, or its cost cannot be read over enough days",
     "nothing": "Meternaut works out a saving of nothing from the charges that the AI named and what the AI said would remain of them",
     "credit": "once what the resource gets back on its bill is taken off, the cost that Meternaut can read for it is nothing or less at the low end",
+    "unsure": "the prices that Meternaut reads do not show that the alternative costs less than the charges that it replaces: it may cost as much or more",
     "range": "the new number that the AI proposes is outside the range that Microsoft's reference page gives for the property that it sets",
     "currency": "the cost of this resource is not in US dollars",
 }
@@ -305,7 +306,8 @@ def _other(item: object, taken: list, titles: set) -> tuple[dict, pricing.Change
 
 
 def no_saving(priced: pricing.Priced, handle: str) -> bool:
-    """Whether code priced a way for a resource and found that it saves nothing: the new price is not below what the charge costs now (the reason `dearer` of cases/pricing.py WHY)."""
+    """Whether code priced a way for a resource and found that it saves nothing even at best: the new prices cost as much as the charges that they replace, or more (the reason `dearer` of cases/pricing.py
+    WHY). A way whose saving may be nothing at the low end only is `unsure`, and no such way."""
     return priced.why.get(handle) == "dearer"
 
 
@@ -350,7 +352,7 @@ def check(change: pricing.Change | None, proposal: str, handles: Sequence[str], 
                 continue
             row = priced.rows.get(handles[0])
             if row is not None:
-                entry |= {"lowUsd": row.low, "highUsd": row.high, **({"estimate": True} if row.form in ("assumed", "mixed") else {})}  # these forms rest on a share that only the AI states
+                entry |= {"lowUsd": row.low, "highUsd": row.high, **({"estimate": True} if row.guessed else {})}  # a part of it rests on a share that only the AI states
                 if row.skipped > 0:
                     entry["skipped"] = row.skipped  # how many of the things that the AI named the figure does not count
             elif (why := priced.why.get(handles[0])) in NOT_PRICED and len(option.effects) == 1:

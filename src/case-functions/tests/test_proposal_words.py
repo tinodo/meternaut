@@ -99,6 +99,7 @@ SENTENCES = {
     "lines": "Meternaut could not use the charges that the AI named: a charge was not found for this resource, or its cost cannot be read over enough days.",
     "nothing": "Meternaut works out a saving of nothing from the charges that the AI named and what the AI said would remain of them.",
     "credit": "Once what the resource gets back on its bill is taken off, the cost that Meternaut can read for it is nothing or less at the low end.",
+    "unsure": "The prices that Meternaut reads do not show that the alternative costs less than the charges that it replaces: it may cost as much or more.",
     "range": "The new number that the AI proposes is outside the range that Microsoft's reference page gives for the property that it sets.",
     "currency": "The cost of this resource is not in US dollars.",
 }

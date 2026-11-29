@@ -82,9 +82,10 @@ def priced_by_the_bill(box=None):
     return lambda option: pricing.price(option, ["r1"], box, COSTS, None, meter_word)
 
 
-def priced_as(form: str):
-    """A price that gives the resource one figure of this form of change, 20 to 40 dollars a month: the shape of a row of the bill with invented numbers."""
-    row = pricing.Row("r1", 20.0, 40.0, 200.0, 1, form, {}, None, 0, ("m1",), 200.0, None, None, 0, None)
+def priced_as(form: str, guessed: bool | None = None):
+    """A price that gives the resource one figure of this form of change, 20 to 40 dollars a month: the shape of a row of the bill with invented numbers. `guessed` says whether a part of the figure rests on a
+    share that only the AI states: by default it does for the forms `assumed` and `mixed`."""
+    row = pricing.Row("r1", 20.0, 40.0, 200.0, 1, form, {}, None, 0, ("m1",), 200.0, None, None, 0, None, guessed=(form in ("assumed", "mixed")) if guessed is None else guessed)
     return lambda option: pricing.Priced(option.action, {"r1": row})
 
 
@@ -502,12 +503,13 @@ class WhatCodeKeepsOfTheOtherWays(unittest.TestCase):
                 self.assertEqual([item["title"] for item in found.ways.get("r1", {}).get("others", [])], [title] if kept else [])
                 self.assertEqual(found.dropped, Counter() if kept else Counter({("other", "title"): 1}))
 
-    def test_a_way_is_an_estimate_when_its_share_that_remains_is_the_ais_word_and_it_keeps_its_figure_whatever_the_form(self):
-        for form in ("assumed", "mixed", "none", "quantity", "ratio", "share_of_days", "alternative"):
-            with self.subTest(form):
-                found = checked(reduce(others=[LITE]), price=priced_as(form))
+    def test_a_way_is_an_estimate_when_a_part_of_its_figure_rests_on_a_share_that_the_ai_states_and_it_keeps_its_figure_whatever_the_form(self):
+        # The row says it (`guessed`): a way of the form `mixed` is an estimate only when one of its parts rests on a share that only the AI states, not for every mix of rules.
+        for form, guessed, says in (("assumed", True, True), ("mixed", True, True), ("mixed", False, False), ("none", False, False), ("quantity", False, False), ("ratio", False, False),
+                                    ("share_of_days", False, False), ("alternative", False, False)):
+            with self.subTest(form=form, guessed=guessed):
+                found = checked(reduce(others=[LITE]), price=priced_as(form, guessed))
                 (way,) = found.ways["r1"]["others"]
-                says = form in ("assumed", "mixed")
                 self.assertEqual((way["lowUsd"], way["highUsd"]), (20.0, 40.0), "a figure is kept for every form, an estimate or not")
                 self.assertEqual(("estimate" in way, way.get("estimate")), (says, True if says else None))
                 (read,) = proposals.others({proposals.KEY: found.ways["r1"]})
@@ -561,7 +563,7 @@ class WhatCodeKeepsOfTheOtherWays(unittest.TestCase):
 
 
 class WhenAWayCostsAsMuchOrMore(unittest.TestCase):
-    """A way that code priced and found to be no saving (the new price is not below what the charge costs now: the word `dearer` of cases/pricing.py WHY) is dropped by its own rule. A way that code could
+    """A way that code priced and found to be no saving (the new price costs as much as the charges that it replaces, or more: the word `dearer` of cases/pricing.py WHY) is dropped by its own rule. A way that code could
     not price for any other reason is kept with no figure, as it always was. The prices of the first tests are made by hand, and the last tests run a whole investigation over an invented price list."""
 
     LARGE, SMALL = via("Use the Large tier", "m2"), via("Use the Small tier", "m3")
@@ -572,12 +574,12 @@ class WhenAWayCostsAsMuchOrMore(unittest.TestCase):
         (kept,) = found.ways["r1"]["others"]
         self.assertEqual((kept["title"], kept["lowUsd"], kept["highUsd"]), ("Use the Small tier", 20.0, 40.0))
         self.assertEqual((found.dropped, found.said), (Counter({("other", "dearer"): 1}), (0, 2)))
-        self.assertEqual(proposals.note_of(found), "code dropped 1 of 2 other ways (the new price is not below what the charge costs now: 1)")
+        self.assertEqual(proposals.note_of(found), "code dropped 1 of 2 other ways (the new price costs as much as the charges that it replaces, or more: 1)")
         alone = checked(reduce(others=[self.LARGE]), price=price)
         self.assertEqual((alone.ways, alone.dropped, alone.said), ({}, Counter({("other", "dearer"): 1}), (0, 1)), "nothing of the way is kept, not even a title")
 
     def test_the_words_of_the_rule_are_one_plain_clause_that_the_notes_and_the_replay_both_say(self):
-        words = "the new price is not below what the charge costs now"
+        words = "the new price costs as much as the charges that it replaces, or more"
         self.assertEqual((proposals.WHY["other"]["dearer"], proposals.reason("other", "dearer")), (words, words))
         self.assertEqual(proposals.note_of(checked(reduce(others=[self.LARGE]), price=stopped_at({"m2": "dearer"}))), f"code dropped 1 of 1 other way ({words}: 1)")
 
@@ -632,10 +634,21 @@ class WhenAWayCostsAsMuchOrMore(unittest.TestCase):
         found = checked(reduce(others=[large, small]), price=price)
         self.assertEqual(([item["title"] for item in found.ways["r1"]["others"]], found.dropped), (["Use the Small tier"], Counter({("other", "dearer"): 1})))
         self.assertGreater(found.ways["r1"]["others"][0]["lowUsd"], 0)
-        # 0.29 is below the list price of the line (0.30), so it saves like for like, and above what the bill pays (0.28): at list prices alone it costs more, and either end is enough
+
+    def test_a_price_below_the_list_price_like_for_like_and_not_below_what_the_bill_pays_is_unsure_and_the_way_is_kept_with_no_figure(self):
+        # The bill pays 0.28 an hour for a line that lists at 0.30, and the new line lists at 0.29: 0.9667 of the old list price and 1.0357 times what the bill pays. Meternaut cannot tell whether the bill's rate
+        # carries over to the new line, so the way is neither a saving nor a cost. This test pinned `dearer` and the drop for it ("either end is enough"), which said that a way that saves like for like costs more:
+        # only a line that is not below the old one like for like is `dearer` now (cases/pricing.py `_switch`), and `check` drops no other key.
+        box = with_list(invented(1))
+        price = lambda option: pricing.price(option, ["r1"], box, COSTS, None, meter_word)
         box.prices, box.offers = {**LIST, "p3": Listed("Example Compute", "Basic Tier", "Medium", "Mid Hours", "1 Hour", 0.29, "swedencentral", 1)}, {"m1": {"p1", "p2", "p3"}}
         middle = via("Use the Medium tier", "m1", "p3")
-        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "dearer"})
+        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "unsure"})
+        found = checked(reduce(others=[middle]), price=price)
+        (kept,) = found.ways["r1"]["others"]
+        self.assertEqual((kept["title"], "lowUsd" in kept, found.dropped), ("Use the Medium tier", False, Counter()))
+        box.prices["p3"] = Listed("Example Compute", "Basic Tier", "Medium", "Mid Hours", "1 Hour", 0.30, "swedencentral", 1)
+        self.assertEqual(price(pricing.parse(middle["change"])).why, {"r1": "dearer"}, "at the old list price like for like it is no saving, and that is `dearer`")
         self.assertEqual(checked(reduce(others=[middle]), price=price).dropped, Counter({("other", "dearer"): 1}))
 
 
@@ -648,7 +661,7 @@ class WhenAnInvestigationMeetsAWayThatCostsMore(unittest.TestCase):
         (kept,) = ways_of(h)["others"]
         small = pricing.price(pricing.parse(self.SMALL["change"]), ["r1"], with_list(invented(1)), COSTS, None, meter_word).rows["r1"]
         self.assertEqual((kept["title"], kept["lowUsd"], kept["highUsd"]), ("Use the Small tier", small.low, small.high))
-        self.assertEqual([e for e in h.notes if "dropped" in e], ["finding 1: code dropped 1 of 2 other ways (the new price is not below what the charge costs now: 1)"])
+        self.assertEqual([e for e in h.notes if "dropped" in e], ["finding 1: code dropped 1 of 2 other ways (the new price costs as much as the charges that it replaces, or more: 1)"])
 
     def test_the_skeptic_is_shown_the_way_that_saves_and_not_the_one_that_code_found_to_cost_more(self):
         h = run(asked(reduce(others=[self.LARGE, self.SMALL])), with_list(invented(1)))
@@ -658,7 +671,7 @@ class WhenAnInvestigationMeetsAWayThatCostsMore(unittest.TestCase):
     def test_a_finding_whose_only_way_costs_more_opens_its_case_with_no_way_at_all(self):
         h = run(asked(reduce(others=[self.LARGE])), with_list(invented(1)))
         self.assertEqual((h.result.cases, ways_of(h)), (1, None))
-        self.assertEqual([e for e in h.notes if "dropped" in e], ["finding 1: code dropped 1 of 1 other way (the new price is not below what the charge costs now: 1)"])
+        self.assertEqual([e for e in h.notes if "dropped" in e], ["finding 1: code dropped 1 of 1 other way (the new price costs as much as the charges that it replaces, or more: 1)"])
 
     def test_with_no_list_shown_nothing_can_be_found_to_cost_more_and_the_way_is_kept_with_no_figure_as_before(self):
         h = run(asked(reduce(others=[self.LARGE])), invented(1))
@@ -669,7 +682,7 @@ class WhenAnInvestigationMeetsAWayThatCostsMore(unittest.TestCase):
 
 def priced_skipping(skipped: int, form: str = "assumed"):
     """A price that gives a way the figure of a row (20 to 40 dollars) that leaves out `skipped` of the things that the AI named."""
-    row = pricing.Row("r1", 20.0, 40.0, 200.0, 1, form, {}, None, skipped, ("m1",), 200.0, None, None, 0, None)
+    row = pricing.Row("r1", 20.0, 40.0, 200.0, 1, form, {}, None, skipped, ("m1",), 200.0, None, None, 0, None, guessed=form in ("assumed", "mixed"))
     return lambda option: pricing.Priced(option.action, {"r1": row})
 
 
@@ -827,6 +840,8 @@ class WhatEachWordOfTheReasonsStandsFor(unittest.TestCase):
             ("nothing", "the AI says that everything remains", {"effects": self.on({"form": "assumed", "low": 1.0, "high": 1.0})}),
             ("nothing", "a charge that is a credit", {"effects": self.on(assumed, ("m2",)), "meters": {"m2": other("Credit Hours", -50.0)}}),
             ("credit", "a credit on the resource that is as large as its charges", {"effects": self.on(assumed), "meters": {"m2": other("Credit Hours", -400.0)}}),
+            ("unsure", "a new line below the old list price and not below what the bill pays", {"effects": self.on(price("p3")), "lines": {"p3": line(usd=0.29)}}),
+            ("unsure", "a new line not below the old list price and below what the bill pays", {"effects": self.on(price("p3")), "lines": {"p3": line(usd=0.25)}, "retail": 0.20}),
             ("range", "a number below the documented range", {"effects": self.on({"form": "ratio", "on": UNITS, "from": 4, "to": 1}), "action": "reduce", "limits": LIMITS}),
             ("currency", "a cost that is not in US dollars", {"effects": self.on(assumed), "blocked": {"r1": "currency"}}),
         )

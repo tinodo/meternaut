@@ -855,7 +855,7 @@ class TheAlternative(unittest.TestCase):
             with self.subTest(retail=retail):  # p11 lists at 0.08
                 found = self.priced(switch("p11"), box=self.box(retail=retail))
                 if retail == 0.08:
-                    self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}), "the same price as the line of the meter, while the bill pays 1.25 of list: nothing is saved, and one share of 0.08 / 0.10 would have said 12")
+                    self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}), "the same price as the line of the meter, while the bill pays 1.25 of list: like for like nothing is saved, and at what the bill pays 20 percent is, so the sign is not known: unsure, with no figure (one share of 0.08 / 0.10 would have said 12)")
                 else:
                     self.assertGreater(found.rows["r1"].low, 0.0)
 
@@ -907,12 +907,15 @@ class TheAlternative(unittest.TestCase):
         self.assertEqual((found.rows, found.why), ({}, {"r1": "units"}))
         self.assertIn("the units differ", pricing.WHY["units"])
 
-    def test_an_alternative_that_costs_as_much_or_more_like_for_like_or_at_list_prices_alone_is_no_saving(self):
-        for retail in (0.125, 0.08, 0.2):
-            for price in ("p4", "p5", "p9"):
-                with self.subTest(retail=retail, price=price):
-                    found = self.priced(switch(price), box=self.box(retail=retail))
-                    self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
+    def test_an_alternative_that_costs_as_much_or_more_like_for_like_is_dearer_and_one_that_saves_like_for_like_and_not_against_what_the_bill_pays_is_unsure(self):
+        # Changed with the rule of the two ends. It said dearer for a price that is as much or more at either end. The bill pays 0.10 an hour and the lists say 0.125, 0.08 and 0.2 (it pays 0.8, 1.25 and 0.5
+        # of list); p4 lists at 0.2, p5 at 0.11, p9 at 0.1. Like for like the new line costs its list price over the old list price, at list prices alone over 0.10. Where the first saves and the second does not
+        # (the bill pays less than list), nothing says that the new line gets the same rate: unsure, kept with no figure and not dropped as dearer. Only a line that is not below the old one like for like is dearer.
+        for retail, price, key in ((0.125, "p4", "dearer"), (0.125, "p5", "unsure"), (0.125, "p9", "unsure"), (0.08, "p4", "dearer"), (0.08, "p5", "dearer"), (0.08, "p9", "dearer"),
+                                   (0.2, "p4", "dearer"), (0.2, "p5", "unsure"), (0.2, "p9", "unsure")):
+            with self.subTest(retail=retail, price=price):
+                found = self.priced(switch(price), box=self.box(retail=retail))
+                self.assertEqual((found.rows, found.why), ({}, {"r1": key}))
 
     def test_a_bill_line_without_a_quantity_cannot_be_priced_by_the_unit(self):
         for quantity in (0.0, -5.0):
@@ -1494,6 +1497,328 @@ class TheSwitchThatDropsACharge(unittest.TestCase):
         basis = pricing.saved({pricing.KEY: digest}).basis
         self.assertIn(" Each part of it has its own rule for what would remain. Part of it rests on the AI's own proposals, and Meternaut did not check them.", basis)
         self.assertNotIn("switched", basis)
+
+
+FIREWALL = ("Example Firewall", "Standard Tier", "Standard Deployment", "OnDemand", "Usage", "1 Hour")
+FIREWALL_DATA = ("Example Firewall", "Standard Tier", "Standard Data Processed", "OnDemand", "Usage", "1 GB")
+FIREWALL_RULES = ("Example Firewall", "Standard Tier", "Standard Rules", "OnDemand", "Usage", "1 Hour")
+FIREWALL_GATEWAY = ("Example Firewall", "Standard Tier", "Standard Gateway", "OnDemand", "Usage", "1 Hour")
+FIREWALL_UPLINK = ("Example Firewall", "Standard Tier", "Standard Uplink", "OnDemand", "Usage", "1 Hour")
+FIREWALL_IDLE = ("Example Firewall", "Standard Tier", "Standard Idle", "OnDemand", "Usage", "1 Hour")
+SMALLER = {  # the list of two invented smaller tiers of a firewall, against what the bill pays now: the deployment 1.25 an hour, the data 0.016 a GB, the rules 0.25 an hour, the gateway 1.0 (the list says 1.25)
+    "p1": Listed("Example Firewall", "Standard Tier", "Basic", "Basic Deployment", "1 Hour", 0.395, "swedencentral", 1),  # 0.316 of the deployment remains
+    "p2": Listed("Example Firewall", "Standard Tier", "Basic", "Basic Data Processed", "1 GB", 0.065, "swedencentral", 1),  # 4.0625 times the data: it costs more
+    "p3": Listed("Example Firewall", "Standard Tier", "Basic", "Basic Rules", "1 Hour", 0.125, "swedencentral", 1),  # half of the rules
+    "p4": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Deployment", "1 Hour", 1.2, "swedencentral", 1),  # 0.96 of the deployment remains
+    "p5": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Data Processed", "1 GB", 0.25, "swedencentral", 1),  # 15.625 times the data
+    "p6": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Rules", "1 Hour", 0.3125, "swedencentral", 1),  # 1.25 times the rules: it costs more
+    "p7": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Data Processed", "1 GB", 0.1, "swedencentral", 1),  # 6.25 times the data
+    "p8": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Gateway", "1 Hour", 1.125, "swedencentral", 1),  # 0.9 of the list price of the gateway and 1.125 times what the bill pays for it (1.0)
+    "p9": Listed("Example Firewall", "Standard Tier", "Lite-Tier", "Lite-Data", "1 GB", 0.065, "swedencentral", 1),  # the price of p2, under names that are not plain words
+    "p10": Listed("Example Firewall", "Standard Tier", "Lite-Tier", "Lite-Deployment", "1 Hour", 0.395, "swedencentral", 1),  # the price of p1, under names that are not plain words
+    "p11": Listed("Example Firewall", "Standard Tier", "Lite", "Lite Uplink", "1 Hour", 1.375, "swedencentral", 1),  # 1.1 times the list price of the uplink and 0.9167 of what the bill pays for it (1.5)
+}
+
+
+class TheNetOfASwitch(unittest.TestCase):
+    """A switch of several charges of one resource, one of which costs more on its new price. An invented firewall is billed for its deployment (720 hours at 1.25 an hour, 900 a month) and for the data that
+    it processes (187.5 GB at 0.016 a GB, 3 a month): 903 a month. The smaller tier lists the deployment at 0.395, so 0.316 of it remains and 615.60 are saved, and the data at 0.065, 4.0625 times what the data
+    costs now: 9.19 a month more. The extra cost is taken off the saving of the other charges, and the figure is what is left."""
+
+    def meters(self, *more):
+        found = {"m1": billed_units(usd=900.0, quantity=720.0, words=FIREWALL), "m2": billed_units(usd=3.0, quantity=187.5, words=FIREWALL_DATA)}
+        found.update({"m3": billed_units(usd=180.0, quantity=720.0, words=FIREWALL_RULES), "m4": billed_units(usd=720.0, quantity=720.0, words=FIREWALL_GATEWAY),
+                      "m5": billed_units(usd=1080.0, quantity=720.0, words=FIREWALL_UPLINK), "m6": billed_units(usd=0.0, quantity=0.0, words=FIREWALL_IDLE)})
+        return {name: found[name] for name in ("m1", "m2", *more)}
+
+    def go(self, *pairs, meters=None, prices=SMALLER, word=lambda text: text, retail=None):
+        """What code makes of a switch of these meters to these prices (a pair of a meter handle and a price handle): the change, what was priced and the toolbox that it was priced from."""
+        found = meters or self.meters(*dict.fromkeys(name for name, _ in pairs if name not in ("m1", "m2")))
+        box = shown(meters=found, prices=prices, retail=retail or {"m1": 1.25, "m2": 0.016, "m3": 0.25, "m4": 1.25, "m5": 1.25}, offers={name: set(prices) for name in found})
+        change = pricing.parse(block("switch", *(effect("r1", (name,), {"form": "alternative", "price": offer}) for name, offer in pairs)))
+        return change, pricing.price(change, ("r1",), box, {"r1": math.fsum(meter.usd for meter in found.values())}, None, word), box
+
+    def digest(self, *pairs, **more):
+        change, found, _ = self.go(*pairs, **more)
+        return pricing.digest(change, found, "r1")
+
+    def basis(self, *pairs, noun="firewall", **more):
+        return pricing.saved({pricing.KEY: self.digest(*pairs, **more)}, None, noun).basis
+
+    def test_a_charge_that_costs_more_on_its_new_price_counts_against_the_saving_of_the_others_and_the_figure_is_the_net(self):
+        change, found, _ = self.go(("m1", "p1"), ("m2", "p2"))
+        row = found.rows["r1"]  # 615.60 saved on the deployment and 9.1875 more on the data: 606.4125
+        self.assertEqual((row.low, row.high, row.bill, row.lines, row.skipped, row.form, row.level), (606.41, 606.41, 903.0, 2, 0, "mixed", pricing.SCENARIO), "not the 615.60 of the charge that got cheaper alone")
+        self.assertEqual((row.more, row.dearer, row.dear_name, len(row.alts)), (9.19, 1, "Standard Data Processed", 2))
+        digest = pricing.digest(change, found, "r1")["price"]
+        self.assertEqual(digest, {"lowUsd": 606.41, "highUsd": 606.41, "billUsd": 903.0, "weekUsd": 903.0, "sinceUsd": 903.0, "lines": 2, "resources": 1, "form": "mixed", "switched": 2,
+                                  "moreUsd": 9.19, "dearer": 1, "dearName": "Standard Data Processed"})
+        self.assertEqual(pricing.point({pricing.KEY: {"action": "switch", "price": digest}}), 606.41)
+
+    def test_two_cheaper_charges_and_one_dearer_are_netted_and_so_are_two_dearer_ones(self):
+        row = self.go(("m1", "p1"), ("m2", "p2"), ("m3", "p3"))[1].rows["r1"]  # 615.60 and 90 saved, 9.1875 more: 696.4125
+        self.assertEqual((row.low, row.high, row.bill, row.lines, row.more, row.dearer, row.dear_name), (696.41, 696.41, 1083.0, 3, 9.19, 1, "Standard Data Processed"))
+        row = self.go(("m1", "p1"), ("m2", "p2"), ("m3", "p6"))[1].rows["r1"]  # 615.60 saved, 9.1875 and 45 more: 561.4125
+        self.assertEqual((row.low, row.high, row.more, row.dearer, row.dear_name), (561.41, 561.41, 54.19, 2, None), "two charges cost more: no one name for them")
+
+    def test_a_net_that_is_above_nothing_is_a_figure_and_one_that_is_not_is_no_figure_and_the_key_is_dearer(self):
+        row = self.go(("m1", "p4"), ("m2", "p2"))[1].rows["r1"]  # 36 saved on the deployment, 9.1875 more on the data: 26.8125
+        self.assertEqual((row.low, row.high, row.more), (26.81, 26.81, 9.19), "a small net is a figure")
+        found = self.go(("m1", "p4"), ("m2", "p5"))[1]  # 36 saved and 43.875 more: nothing is saved
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
+        for pairs in ((("m2", "p2"),), (("m2", "p2"), ("m3", "p6")), (("m3", "p6"), ("m2", "p2"))):
+            with self.subTest(pairs=pairs):  # charges that cost more, alone or together and whatever their order: every charge was priced, and none saves
+                found = self.go(*pairs)[1]
+                self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
+        self.assertIn("would cost as much as they do now, or more", pricing.WHY["dearer"])
+
+    def test_the_low_end_takes_the_higher_rate_of_the_dearer_charge_and_the_high_end_its_lower_rate(self):
+        # The data charge cost 0.10 a day for 23 days and 0.40 for the last 7: 3 a month at a typical day, 5.10 at the mean and 12 at the rate of the last 7 days. 4.0625 times it: 36.75 more at the highest rate
+        # and 9.1875 at the lowest. A low end from the lower rate would have said 606.41, which is above what the data can cost.
+        data = Meter("r1", None, FIREWALL_DATA, 318.75, 5.1, {START + dt.timedelta(days=n): 0.1 if n < 23 else 0.4 for n in range(30)}, None, START, 30)
+        row = self.go(("m1", "p1"), ("m2", "p2"), meters={"m1": self.meters()["m1"], "m2": data})[1].rows["r1"]
+        self.assertEqual((row.low, row.high, row.more, row.dearer), (578.85, 606.41, 36.75, 1))
+        # With 6.25 times the data (0.10 a GB) and a deployment that saves 36, the low end is 36 less 63 and the high end 36 less 15.75: the saving could be either side of nothing, so there is no figure, and the key
+        # is `unsure`: it is `dearer` only when even the high end is not above nothing.
+        found = self.go(("m1", "p4"), ("m2", "p7"), meters={"m1": self.meters()["m1"], "m2": data})[1]
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}), "a low end that is not above nothing is no figure, whatever the high end is; a high end above nothing makes it unsure and not dearer")
+
+    def test_a_charge_that_costs_more_at_one_end_of_the_range_only_is_counted_at_that_end_and_gives_back_at_the_other(self):
+        # The bill pays 1.5 an hour for the uplink, and the list says 1.25: the new price 1.375 is 1.1 times the list price and 0.9167 of what the bill pays. Like for like it is not below the old one: it costs more.
+        row = self.go(("m1", "p1"), ("m5", "p11"))[1].rows["r1"]  # 615.60 saved, and from 90 saved (at list prices alone) to 108 more (like for like)
+        self.assertEqual((row.low, row.high, row.bill, row.more, row.dearer, row.dear_name), (507.6, 705.6, 1980.0, 108.0, 1, "Standard Uplink"))
+        self.assertEqual(self.go(("m5", "p11"))[1].why, {"r1": "unsure"}, "alone it loses 108 like for like and saves 90 at list prices alone: the sign of the net is not known, so no figure and unsure (dearer is for a net that is not above nothing even at best)")
+
+    def test_a_new_line_below_the_old_list_price_and_not_below_what_the_bill_pays_is_unsure_and_never_a_negative_saving(self):
+        # The bill pays 1.0 an hour for the gateway and the list says 1.25: the new line lists at 1.125, which is 0.9 of the old list price and 1.125 times what the bill pays. Meternaut cannot tell whether the
+        # bill's rate of 0.8 of list carries over to the new line: it is unsure, and it is neither a saving nor a cost.
+        found = self.go(("m4", "p8"))[1]
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}))
+        self.assertTrue(pricing.WHY["unsure"].startswith("No saving was worked out, because the bill and the price list do not show whether the new prices save"))
+        for pairs in ((("m1", "p1"), ("m4", "p8")), (("m4", "p8"), ("m1", "p1"))):
+            with self.subTest(pairs=pairs):  # beside a charge that saves it is not counted, and the figure says so: it is the saving of the charges that were counted
+                change, found, _ = self.go(*pairs)
+                row = found.rows["r1"]
+                self.assertEqual((row.low, row.high, row.skipped, row.more, row.dearer, row.form), (615.6, 615.6, 1, None, None, "alternative"))
+                self.assertTrue(pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}).basis.endswith(" Meternaut could not count 1 more thing that the AI named."))
+
+    def test_the_two_ends_of_a_switch_decide_by_the_list_price_of_the_old_line_like_for_like_and_by_what_the_bill_pays(self):
+        # The bill pays 1.0 an hour (m4: the list says 1.25, so it pays 0.8 of list) or 1.5 (m5: it pays 1.2 of list). Like for like the new line costs its list price over 1.25, and at list prices alone over what the
+        # bill pays. Priced when both are below 1. Unsure when only one of the two is: the sign of the saving is not known, whichever of the two it is (the bill pays less than list and the new line is not below what it
+        # pays, or the new line is not below the old one like for like and is below what the bill pays). Dearer when neither is below 1: even at best nothing is saved.
+        cases = (("m4", 0.9, "priced"), ("m4", 1.0, "unsure"), ("m4", 1.125, "unsure"), ("m4", 1.25, "dearer"), ("m4", 1.5, "dearer"),
+                 ("m5", 1.0, "priced"), ("m5", 1.2, "priced"), ("m5", 1.25, "unsure"), ("m5", 1.375, "unsure"), ("m5", 1.5, "dearer"))
+        for name, usd, expected in cases:
+            with self.subTest(meter=name, list_price=usd):
+                found = self.go((name, "p8"), prices={"p8": dataclasses.replace(SMALLER["p8"], usd=usd)})[1]
+                self.assertEqual(("priced" if found.rows else found.why["r1"]), expected)
+        for retail in (None, 0.0, -1.25, float("nan"), float("inf")):
+            with self.subTest(retail=retail):
+                self.assertEqual(self.go(("m4", "p8"), retail={"m4": retail})[1].why, {"r1": "listed"}, "no list price for the meter's own line: there is no like for like, and nothing is unsure or dearer")
+
+    def test_the_key_of_a_resource_that_has_no_figure_does_not_depend_on_the_order_of_its_effects(self):
+        # The effects fail for several reasons: the key is the first reason of the list of them (the price was not shown, the units differ, no list price, unsure, no cost per unit, and last the charges that cost
+        # nothing, which is also what an effect says whose bill line an earlier one counted), and never the reason of the effect that was stated first.
+        for pairs, key in (((("m1", "p99"), ("m2", "p1")), "alternative"), ((("m2", "p1"), ("m4", "p8")), "units"), ((("m4", "p8"), ("m6", "p1")), "unsure")):
+            for order in (pairs, pairs[::-1]):
+                with self.subTest(order=order):
+                    self.assertEqual(self.go(*order)[1].why, {"r1": key})
+        # A way with a charge that could not be priced is not shown to cost more: a charge that costs more beside it does not make it dearer, whichever comes first.
+        for order, key in (((("m2", "p2"), ("m1", "p99")), "alternative"), ((("m1", "p99"), ("m2", "p2")), "alternative"), ((("m2", "p2"), ("m4", "p8")), "unsure"), ((("m4", "p8"), ("m2", "p2")), "unsure")):
+            with self.subTest(order=order):
+                self.assertEqual(self.go(*order)[1].why, {"r1": key})
+        # A charge that cost nothing, or whose bill line an earlier effect counted, saves nothing: it is no charge that could not be priced, and the way is dearer, whichever comes first.
+        for order in ((("m2", "p2"), ("m6", "p1")), (("m6", "p1"), ("m2", "p2")), (("m2", "p2"), ("m2", "p1"))):
+            with self.subTest(order=order):
+                self.assertEqual(self.go(*order)[1].why, {"r1": "dearer"})
+        # Charges that were all priced give the same figure, the same words and the same digest in either order.
+        for pairs in ((("m1", "p1"), ("m2", "p2")), (("m1", "p1"), ("m5", "p11")), (("m1", "p1"), ("m2", "p2"), ("m3", "p6")), (("m1", "p1"), ("m4", "p8")), (("m1", "p1"), ("m2", "p2"), ("m3", "p99"))):
+            with self.subTest(pairs=pairs):
+                self.assertEqual(self.digest(*pairs), self.digest(*pairs[::-1]))
+                self.assertEqual(self.basis(*pairs), self.basis(*pairs[::-1]))
+
+    def test_an_effect_list_of_a_priced_effect_and_a_dearer_one_shows_the_net_whatever_the_order_the_base_charge_saves_and_the_additional_one_costs_more(self):
+        # An invented gateway: a base charge of 720 hours at 0.29 (208.80) and additional units of 1,440 hours at 0.14 (201.60). The base charge on the Basic price (0.19) saves 72.00. The additional units on a
+        # Premium price (0.22) would cost 316.80, which is 115.20 more, and nothing is saved; on a Standard price (0.16) 230.40, which is 28.80 more, and 43.20 are saved.
+        meters = {"m1": billed_units(usd=208.8, quantity=720.0, words=BASE), "m2": billed_units(usd=201.6, quantity=1440.0, words=EXTRA)}
+        prices = {"p1": CHEAPER["p1"], "p2": Listed("Example Gateway", "Standard Tier", "Premium", "Premium Extra Gateway", "1 Hour", 0.22, "swedencentral", 1),
+                  "p3": Listed("Example Gateway", "Standard Tier", "Standard", "Standard Extra Gateway", "1 Hour", 0.16, "swedencentral", 1)}
+        box = shown(meters=meters, prices=prices, retail={"m1": 0.29, "m2": 0.14}, offers={name: set(prices) for name in meters})
+        for second, low, more in (("p2", None, 115.2), ("p3", 43.2, 28.8)):
+            for order in ((("m1", "p1"), ("m2", second)), (("m2", second), ("m1", "p1"))):
+                with self.subTest(second=second, order=order):
+                    change = pricing.parse(block("switch", *(effect("r1", (name,), {"form": "alternative", "price": offer}) for name, offer in order)))
+                    found = pricing.price(change, ("r1",), box, {"r1": 410.4}, None, lambda text: text)
+                    if low is None:  # 72.00 less 115.20: and not the 72.00 of the charge that got cheaper alone
+                        self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
+                    else:
+                        row = found.rows["r1"]
+                        self.assertEqual((row.low, row.high, row.more, row.dearer, row.skipped), (low, low, more, 1, 0))
+
+    def test_every_other_reason_that_a_charge_is_not_counted_keeps_its_key_and_is_still_said_and_a_charge_that_costs_more_is_not_one_of_them(self):
+        for pairs, key in (((("m1", "p99"),), "alternative"), ((("m1", "p2"),), "units")):
+            with self.subTest(pairs=pairs):
+                self.assertEqual(self.go(*pairs)[1].why, {"r1": key})
+        change, found, _ = self.go(("m1", "p1"), ("m2", "p2"), ("m3", "p99"))  # the price for the rules was never shown: that charge is not counted, and the other two are
+        self.assertEqual((found.rows["r1"].low, found.rows["r1"].skipped, found.rows["r1"].dearer), (606.41, 1, 1))
+        basis = pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}, None, "firewall").basis
+        self.assertTrue(basis.endswith(" Meternaut could not count 1 more thing that the AI named."), basis)
+        self.assertEqual(basis.count("could not count"), 1, "the charge that costs more is counted, so it is not one of the things that could not be")
+        self.assertEqual(self.go(("m1", "p1"), ("m2", "p2"), retail={"m1": None, "m2": None})[1].why, {"r1": "listed"}, "no list price for the meter's own line: no switch is priced, and none is netted")
+
+    def test_a_charge_that_costs_more_is_counted_whether_or_not_its_new_price_can_be_named_in_plain_words_and_one_that_got_cheaper_is_not_priced_when_it_cannot(self):
+        row = self.go(("m1", "p1"), ("m2", "p9"))[1].rows["r1"]
+        self.assertEqual((row.low, row.dearer, row.dear_name), (606.41, 1, "Standard Data Processed"), "the extra cost does not depend on the name of the price")
+        found = self.go(("m1", "p1"), ("m2", "p2"), word=None)[1]
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "alternative"}), "without the check of the tools no word is kept: the deployment is not priced, so the way is not shown to cost more, and the data costs more")
+        self.assertEqual(self.go(("m2", "p9"))[1].why, {"r1": "dearer"})
+        self.assertEqual(self.go(("m1", "p10"))[1].why, {"r1": "alternative"}, "a price that got cheaper and cannot be named is a request that cannot name its target")
+        self.assertEqual(self.go(("m1", "p9"))[1].why, {"r1": "units"})
+
+    def test_a_share_that_is_not_finite_or_is_huge_never_breaks_the_arithmetic_and_is_never_a_figure_that_a_page_shows_with_a_number_that_is_not_one(self):
+        tiny = float("5e-324")
+        for label, retail, usd, quantity in (("a list price of the meter's own line that makes the share infinite", 1e-320, 0.065, 187.5), ("a price of the list of 1e300", 0.016, 1e300, 187.5),
+                                             ("a quantity that makes the price paid tiny", 0.016, 0.065, 1e300), ("a quantity of the smallest number", 0.016, 0.065, tiny), ("both", 1e-320, 1e300, tiny)):
+            with self.subTest(label):
+                data = billed_units(usd=3.0, quantity=quantity, words=FIREWALL_DATA)
+                prices = {**SMALLER, "p2": dataclasses.replace(SMALLER["p2"], usd=usd)}
+                change, found, box = self.go(("m1", "p1"), ("m2", "p2"), meters={"m1": self.meters()["m1"], "m2": data}, prices=prices, retail={"m1": 1.25, "m2": retail})
+                digest = pricing.digest(change, found, "r1")
+                json.dumps(digest, allow_nan=False)
+                for effect_shown in pricing.view(change, found, box.meters, lambda word: word, 6, ())["effects"]:
+                    self.assertTrue(all(math.isfinite(share) for alt in effect_shown.get("alternatives", ()) for share in alt["remains"]), "what remains is a number that the second AI can read")
+                if "price" in digest:
+                    self.assertTrue(all(math.isfinite(number) for number in digest["price"].values() if isinstance(number, float)), digest)
+                    self.assertIsNotNone(pricing.saved({pricing.KEY: digest}), digest)
+                else:
+                    # The two measures of the extra cost can disagree: a million times more like for like and four times what the bill pays leaves the sign of the net unknown, so it is `unsure`; when both say
+                    # that it costs more than the saving, whichever number they give, it is `dearer`.
+                    unsure_here = label in ("a list price of the meter's own line that makes the share infinite", "a quantity that makes the price paid tiny", "both")
+                    self.assertEqual(digest["missing"], "unsure" if unsure_here else "dearer", "a charge that costs more than the saving at both ends is dearer; one whose two ends disagree is unsure")
+        for retail in (None, 0.0, -1.25, float("nan"), float("inf")):
+            with self.subTest(retail=retail):
+                self.assertEqual(self.go(("m1", "p1"), ("m2", "p2"), retail={"m1": retail, "m2": retail})[1].why, {"r1": "listed"})
+        # Two charges whose new prices are 2e307 times what the bill pays: each takes off 1.1e308, and the sum of the two is more than a float holds. The share is capped, so the sum is a number.
+        out = ("Example Firewall", "Standard Tier", "Standard Data Out", "OnDemand", "Usage", "1 GB")
+        meters = {"m1": self.meters()["m1"], "m2": billed_units(usd=6.0, quantity=375.0, words=FIREWALL_DATA), "m5": billed_units(usd=6.0, quantity=375.0, words=out)}
+        prices = {**SMALLER, "p2": dataclasses.replace(SMALLER["p2"], usd=3e305), "p11": dataclasses.replace(SMALLER["p2"], meter="Basic Data Out", usd=3e305)}
+        found = self.go(("m1", "p1"), ("m2", "p2"), ("m5", "p11"), meters=meters, prices=prices, retail={"m1": 1.25, "m2": 0.016, "m5": 0.016})[1]
+        self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
+
+    def test_the_second_ai_is_shown_the_share_that_remains_of_each_charge_and_it_is_above_one_for_the_charge_that_costs_more(self):
+        change, found, box = self.go(("m1", "p1"), ("m2", "p2"))
+        (one,) = pricing.view(change, found, box.meters, lambda word: word, 6, ())["effects"]
+        self.assertEqual((one["form"], one["usd"]), ("mixed", 903.0))
+        self.assertEqual(one["alternatives"], [{"meter": "m1", "words": ["Standard Tier", "Basic", "Basic Deployment"], "list": 0.395, "ratio": 1.0, "remains": [0.316, 0.316]},
+                                               {"meter": "m2", "words": ["Standard Tier", "Basic", "Basic Data Processed"], "list": 0.065, "ratio": 1.0, "remains": [4.0625, 4.0625]}])
+        json.dumps(one, allow_nan=False)
+        straddle = self.go(("m1", "p1"), ("m5", "p11"))
+        (two,) = pricing.view(straddle[0], straddle[1], straddle[2].meters, lambda word: word, 6, ())["effects"]
+        self.assertEqual(two["alternatives"][1]["remains"], [0.9167, 1.1], "the two ends of the range, one on each side of one")
+
+    def test_the_words_say_which_charge_costs_more_by_how_much_and_that_the_saving_is_what_is_left(self):
+        self.assertEqual(self.basis(("m1", "p1"), ("m2", "p2")),
+                         "At the rate of the last 7 days this firewall costs about $903 a month for what would be switched. Each of its 2 charges would be switched to another price. "
+                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
+                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.")
+        self.assertEqual(self.basis(("m1", "p1"), ("m2", "p2"), ("m3", "p3")),
+                         "At the rate of the last 7 days this firewall costs about $1,083 a month for what would be switched. Each of its 3 charges would be switched to another price. "
+                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
+                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.")
+        self.assertEqual(self.basis(("m1", "p4"), ("m2", "p2")),
+                         "At the rate of the last 7 days this firewall costs about $903 a month for what would be switched. Each of its 2 charges would be switched to another price. "
+                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
+                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", "a net of $26.81 says the same of what it is made of")
+
+    def test_the_words_follow_how_many_charges_cost_more_and_whether_the_amount_is_a_range_and_whether_there_is_a_name(self):
+        tail = " on their new prices, and Meternaut takes that off the saving."
+        self.assertIn(" 2 charges would cost about $54.19 a month more in all" + tail, self.basis(("m1", "p1"), ("m2", "p2"), ("m3", "p6")), "two charges: no name, and the amount in all")
+        found = self.go(("m1", "p1"), ("m5", "p11"))
+        said = pricing.saved({pricing.KEY: pricing.digest(found[0], found[1], "r1")}, None, "firewall").basis
+        self.assertIn(" The Standard Uplink charge would cost up to $108 a month more on its new price, and Meternaut takes that off the saving. "
+                      "The saving could be anywhere from $508 to $706 a month, and Meternaut counts the low end.", said, "a range: up to, and the range follows")
+        good = self.digest(("m1", "p1"), ("m2", "p2"))
+        for name in (None, "", "x" * 41, "Data\nProcessed", "<b>x</b>", 5):
+            with self.subTest(name=name):
+                digest = {**good, "price": {key: value for key, value in good["price"].items() if key != "dearName"}} if name is None else {**good, "price": {**good["price"], "dearName": name}}
+                basis = pricing.saved({pricing.KEY: digest}, None, "firewall").basis
+                self.assertIn(" One charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", basis, "a name that is not plain is no name")
+                self.assertNotIn("<b>", basis)
+        self.assertNotIn("more on its new price", pricing.saved({pricing.KEY: self.digest(("m1", "p1"))}, None, "firewall").basis)
+
+    def test_a_figure_with_no_charge_that_costs_more_says_what_it_said_and_a_digest_made_before_the_net_is_read_as_it_was(self):
+        old = self.basis(("m1", "p1"))
+        self.assertEqual(old, "At the rate of the last 7 days this firewall costs about $900 a month for Standard Deployment. At list prices, a switch to Basic Deployment would cost about $284 a month for the same use, "
+                              "so it would save about $616 a month. Meternaut did not check whether this firewall can be switched to it, or whether it has what this firewall needs.")
+        good = self.digest(("m1", "p1"), ("m2", "p2"))
+        without = {**good, "price": {key: value for key, value in good["price"].items() if key not in ("moreUsd", "dearer", "dearName")}}
+        self.assertNotIn("more on its new", pricing.saved({pricing.KEY: without}, None, "firewall").basis)
+        self.assertEqual(pricing.saved({pricing.KEY: without}).low, 606.41, "the figure is read as it is")
+
+    def test_a_group_sums_the_charges_that_cost_more_and_says_how_many_without_a_name_and_a_group_of_one_priced_resource_says_one_charge(self):
+        one = self.digest(("m1", "p1"), ("m2", "p2"))
+        two = pricing.combine([one, one], 2)["price"]
+        self.assertEqual((two["form"], two["lowUsd"], two["dearer"], two["moreUsd"], two["switched"], "dearName" in two), ("mixed", 1212.82, 2, 18.38, 4, False))
+        self.assertIn(" 2 charges of these 2 resources would cost about $18.38 a month more in all on their new prices, and Meternaut takes that off the saving.",
+                      pricing.saved({pricing.KEY: pricing.combine([one, one], 2)}, None, "firewall").basis)
+        plain = self.digest(("m1", "p1"))
+        mixed = pricing.combine([one, plain], 2)
+        self.assertEqual((mixed["price"]["dearer"], mixed["price"]["moreUsd"], mixed["price"]["form"]), (1, 9.19, "mixed"), "a resource that has none adds none")
+        self.assertIn(" One charge of these 2 resources would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", pricing.saved({pricing.KEY: mixed}, None, "firewall").basis)
+        self.assertNotIn("dearer", pricing.combine([plain, plain], 2)["price"])
+        alone = pricing.combine([one], 3)
+        self.assertIn(" One charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", pricing.saved({pricing.KEY: alone}, None, "firewall").basis)
+        old = {**one, "price": {key: value for key, value in one["price"].items() if key not in ("moreUsd", "dearer", "dearName")}}
+        self.assertEqual(pricing.combine([old, one], 2)["price"]["dearer"], 1, "the digests that hold the count are the ones that are counted")
+
+    def test_a_charge_that_adds_less_than_a_cent_a_month_is_no_charge_that_costs_more_and_the_figure_says_nothing_of_it(self):
+        tiny = billed_units(usd=0.001, quantity=0.0625, words=FIREWALL_DATA)  # 0.016 a GB, as the bill pays now: 4.0625 times it adds 0.003 a month
+        change, found, _ = self.go(("m1", "p1"), ("m2", "p2"), meters={"m1": self.meters()["m1"], "m2": tiny})
+        row = found.rows["r1"]
+        self.assertEqual((row.low, row.high, row.more, row.dearer, row.dear_name), (615.6, 615.6, None, None, None))
+        self.assertNotIn("dearer", pricing.digest(change, found, "r1")["price"])
+        self.assertIsNotNone(pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}))
+
+    def test_two_charges_that_go_to_the_same_price_stay_one_alternative_and_the_one_that_costs_more_is_netted_in_the_words_of_a_switch_to_one_price(self):
+        row = self.go(("m1", "p1"), ("m3", "p1"))[1].rows["r1"]  # 0.395 an hour: 0.316 of the deployment, 1.58 times the rules: 615.60 saved and 104.40 more
+        self.assertEqual((row.form, row.low, row.high, row.more, row.dearer, row.dear_name, row.after), ("alternative", 511.2, 511.2, 104.4, 1, "Standard Rules", 568.8))
+        self.assertEqual(self.basis(("m1", "p1"), ("m3", "p1")),
+                         "At the rate of the last 7 days this firewall costs about $1,080 a month for what would be switched. At list prices, a switch to Basic Deployment would cost about $569 a month for the same use, "
+                         "so it would save about $511 a month. Meternaut did not check whether this firewall can be switched to it, or whether it has what this firewall needs. "
+                         "The Standard Rules charge would cost about $104 a month more on its new price, and Meternaut takes that off the saving.")
+
+    def test_the_figure_is_refused_when_what_it_says_of_the_charges_that_cost_more_is_not_as_it_should_be(self):
+        good = self.digest(("m1", "p1"), ("m2", "p2"))
+        self.assertIsNotNone(pricing.saved({pricing.KEY: good}))
+        for label, changes in (("an amount of nothing", {"moreUsd": 0.0}), ("a negative amount", {"moreUsd": -9.19}), ("not a number", {"moreUsd": float("nan")}), ("an infinite amount", {"moreUsd": float("inf")}),
+                               ("a text", {"moreUsd": "9.19"}), ("a flag", {"moreUsd": True}), ("an amount above what the lines cost", {"moreUsd": 903.5}), ("a count of none", {"dearer": 0}),
+                               ("a negative count", {"dearer": -1}), ("a fraction", {"dearer": 1.5}), ("a flag as the count", {"dearer": True}), ("a text as the count", {"dearer": "1"}),
+                               ("more charges than lines", {"dearer": 3}), ("a form that is no switch", {"form": "none"})):
+            with self.subTest(label):
+                self.assertIsNone(pricing.saved({pricing.KEY: {**good, "price": {**good["price"], **changes}}}))
+        for key in ("moreUsd", "dearer"):
+            with self.subTest(missing=key):
+                self.assertIsNone(pricing.saved({pricing.KEY: {**good, "price": {k: v for k, v in good["price"].items() if k != key}}}), "one without the other is not what a digest says")
+
+    def test_the_longest_words_of_a_figure_with_a_charge_that_costs_more_fit_a_card_and_a_letter_whole(self):
+        longest = "Aaaaaaaaaa Bbbbbbbbbb Cccccccccc Ddddddd"
+        worst = {"lowUsd": 12345.67, "highUsd": 123456.78, "billUsd": 123456.78, "weekUsd": 123456.78, "sinceUsd": 90000.0, "steadyUsd": 12345.67, "life": 12, "uneven": 12, "lines": 12, "resources": 40,
+                 "members": 60, "skipped": 12, "advisorUsd": 1234.56, "dearer": 12, "moreUsd": 123456.78}
+        lengths = []
+        for more in ({"form": "mixed", "switched": 12}, {"form": "mixed"}, {"form": "alternative", "offer": "p1234", "list": 1234567.89, "ratio": 12345.6789, "to": longest, "now": longest},
+                     {"form": "alternative", "offer": "p1234", "list": 1234567.89, "ratio": 0.8, "to": longest, "now": longest}):
+            with self.subTest(form=more["form"], ratio=more.get("ratio")):
+                basis = pricing.saved({pricing.KEY: {"action": "switch", "price": {**worst, **more}}}).basis
+                self.assertIn("charges of these 40 resources would cost up to $123,457 a month more in all on their new prices", basis)
+                self.assertTrue(basis.endswith("is not added."))
+                self.assertEqual(cards.md(basis, stake.NOTE_CHARS), basis, "a card shows all of it")
+                line = stake.stake_of_figure(Figure("save", "Could save", 123456.78, "Scenario", basis)).note
+                self.assertEqual(letters._data(line, stake.LINE_CHARS), line, "a letter shows all of the sentences under the figure")
+                lengths.append(len(line))
+        self.assertGreater(max(lengths), stake.NOTE_CHARS - 60, "the room for the longest words is the room that they need, and not much more")
 
 
 class TheDigestAndWhatItSays(unittest.TestCase):
