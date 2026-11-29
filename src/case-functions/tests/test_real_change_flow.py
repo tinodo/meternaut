@@ -5,7 +5,7 @@ names, the groups and the ids. Nothing is made up of the app: what is reused is 
 its tests), the harness and the fake toolbox of test_investigate (`Harness`, `FakeToolbox`, `finding`), the readers of the pages of test_words and the console of the web tests (`console_of`). The two
 added here are one fake Azure that knows the two kinds (`Arm`) and the readers of what a person reads.
 
-The line of the owner (`REAL_CHANGES_ALLOWED`) is never edited: a test leaves it as it is, or turns it on in memory for the time of the test only, with a list of real groups that is made in memory too.
+The line of the owner (`REAL_CHANGES_ALLOWED`) is never edited by a test: a test leaves it as it is in the repository (on since 2026-11-29), or turns it off or on in memory for the time of the test only, with a list of real groups that is made in memory too.
 """
 import json
 import unittest
@@ -154,8 +154,9 @@ class FromTheAnswerToTheChange(unittest.TestCase):
         self.assertEqual((round(priced.low, 2), round(priced.bill, 2), priced.level), (100.8, 201.6, "Scenario"))
         self.assertEqual([note for note in self.notes if "dropped" in note], [])
 
-    def test_with_the_line_as_it_is_the_request_asks_and_says_why_meternaut_cannot_make_the_change(self):
-        self.assertIs(gates.REAL_CHANGES_ALLOWED, False, "the line of the owner is as it was written: this test turns nothing on")
+    @mock.patch.object(gates, "REAL_CHANGES_ALLOWED", False)
+    def test_with_the_line_off_the_request_asks_and_says_why_meternaut_cannot_make_the_change(self):
+        self.assertIs(gates.REAL_CHANGES_ALLOWED, False, "the line is turned off in memory for this test: the repository has it on since 2026-11-29, and the words of a closed line are still true when the owner closes it again")
         world, lead, case = world_of(host(), self.case)
         plan = world.approvals.plan_for(case, lead, (OID,))
         self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "switch-off"))
@@ -361,8 +362,9 @@ class FromTheAnswerToTheChange(unittest.TestCase):
 
     def test_the_request_that_asked_is_taken_back_once_with_its_words_and_the_new_request_is_named_on_its_page_and_in_the_history(self):
         world, lead, case = world_of(host(), self.case)
-        old = world.approvals.plan_for(case, lead, (OID,))
-        self.assertEqual((old.family, old.preconditions[proposals.CANNOT_KEY]), ("advise", "switch-off"), "the line is as it is: the request asks")
+        with mock.patch.object(gates, "REAL_CHANGES_ALLOWED", False):
+            old = world.approvals.plan_for(case, lead, (OID,))
+        self.assertEqual((old.family, old.preconditions[proposals.CANNOT_KEY]), ("advise", "switch-off"), "the line is off when the request is made: the request asks")
         lines = []
         history = mock.Mock(emit=lambda kind, **fields: lines.append((kind, fields)))
         extras = mock.Mock(approvals=world.approvals, approvers=lambda: (OID,))
