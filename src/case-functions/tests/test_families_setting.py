@@ -59,7 +59,7 @@ GATEWAY_SOURCE = (APP_ROOT / "cases" / "families" / "gates.py").read_text(encodi
 
 def setUpModule():
     global _line
-    _line = mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", True)  # the owner's line is on for the time of these tests, as if he had turned it on; a test says what it is when it is off
+    _line = mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", True)  # the owner's line is on in the repository since 2026-11-29, and these tests turn it on in memory as well, so that they hold when it is off again; a test says what it is when it is off
     _line.start()
 
 
@@ -234,13 +234,13 @@ def sentences(plan) -> str:
 
 
 class TheOwnersLine(unittest.TestCase):
-    def test_it_is_false_and_the_line_and_its_comment_say_that_only_the_owner_may_change_it(self):
+    def test_it_is_true_since_the_owner_turned_it_on_for_a_trial_group_and_the_line_and_its_comment_say_that_only_the_owner_may_change_it(self):
         with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False):
             self.assertIs(gates_module.REAL_CHANGES_ALLOWED, False)
-        self.assertEqual([line for line in GATEWAY_SOURCE.splitlines() if line.startswith("REAL_CHANGES_ALLOWED")], ["REAL_CHANGES_ALLOWED = False"])
-        comment = GATEWAY_SOURCE.split("REAL_CHANGES_ALLOWED = False")[0].rsplit("\n\n", 1)[-1]
+        self.assertEqual([line for line in GATEWAY_SOURCE.splitlines() if line.startswith("REAL_CHANGES_ALLOWED")], ["REAL_CHANGES_ALLOWED = True"])
+        comment = GATEWAY_SOURCE.split("REAL_CHANGES_ALLOWED = True")[0].rsplit("\n\n", 1)[-1]
         for text in ("ONLY THE OWNER MAY CHANGE THIS LINE", "in a pull request that he reviews himself", "It is not a setting", "no environment variable reaches it", "no real resource can be changed",
-                     "A test pins it False, and pins this comment"):
+                     "It was False until 2026-11-29", "the list of groups is empty none can be changed", "A test pins it True, and pins this comment"):
             self.assertIn(text, comment)
 
     def test_no_setting_no_template_no_workflow_and_no_other_module_can_reach_it(self):

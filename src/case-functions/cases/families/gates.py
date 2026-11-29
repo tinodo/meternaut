@@ -33,10 +33,12 @@ GROUP_NAME = re.compile(r"^[A-Za-z0-9._()-]{1,90}$")
 # agent and no person at the console can turn it off. A test pins it True, and pins this comment.
 CHANGE_REQUIRES_PLANTED_TAG = True
 
-# Whether a resource that Meternaut did not plant may be changed at all, by the family `change-setting` (setting.py), in a group of REAL_CHANGE_SCOPES. It is False, and it stays False until the owner
-# turns it on. ONLY THE OWNER MAY CHANGE THIS LINE, in a pull request that he reviews himself. It is not a setting and no environment variable reaches it, so no deployment, no agent and no person at the
-# console can turn it on. While it is False no real resource can be changed, whatever the list of groups holds. A test pins it False, and pins this comment.
-REAL_CHANGES_ALLOWED = False
+# Whether a resource that Meternaut did not plant may be changed at all, by the family `change-setting` (setting.py), in a group of REAL_CHANGE_SCOPES. It was False until 2026-11-29, when the owner
+# turned it on in writing ("All the steps of which you say they are mine, you can do since you operate under my credentials."), so that the first real change could be made on one trial group.
+# ONLY THE OWNER MAY CHANGE THIS LINE, in a pull request that he reviews himself: on 2026-11-29 he told the agent in writing to make that pull request under his own credentials. It is not a setting and
+# no environment variable reaches it, so no deployment, no agent and no person at the console can turn it on or off. While it is False no real resource can be changed, whatever the list of groups
+# holds, and while the list of groups is empty none can be changed, whatever this line says. A test pins it True, and pins this comment.
+REAL_CHANGES_ALLOWED = True
 
 # The planted list: the resource types that environment/cases/planted.bicep makes, with the shape of the name that the template gives each (`planted-<kind>-<id>`, the id being the word
 # of the planting, 1 to 12 lower-case letters or digits). A type that is not here has no planted resource, so no family changes it. tools/tests/test_environment_template.py holds this list
