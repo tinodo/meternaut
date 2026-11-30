@@ -12,7 +12,7 @@ from cases.foundry import AgentRun, FoundryError, definition_of
 from cases.http import Client, Refused, foundry_calls
 from cases.store import RESEARCH, table_calls
 from cases.toolbox import SPECS
-from test_billing_shadow import ACCOUNT, METER, OTHER, REQUEST as BILLING, RESOURCE, Services, answer, group_names
+from test_billing_shadow import ACCOUNT, METER, OTHER, REQUEST as SNAPSHOT_ID, RESOURCE, Services, answer, group_names
 from test_control import FakeMessage
 from test_web_support import Console, MAYA, OPS
 
@@ -71,7 +71,7 @@ class TableAndPolicy:
 
     def run(self, env=RESEARCH_ENV, *, now=NOW, checkpoint_only=False):
         with LogCapture() as logs:
-            research.run_research(REQUEST, BILLING, env, clock=lambda: now, transport=self, fetch=self.identity, sleep=lambda _: None, checkpoint_only=checkpoint_only)
+            research.run_research(REQUEST, SNAPSHOT_ID, env, clock=lambda: now, transport=self, fetch=self.identity, sleep=lambda _: None, checkpoint_only=checkpoint_only)
             return logs.events()
 
 
@@ -207,7 +207,7 @@ class OneShadowInquiry(unittest.TestCase):
 
     def test_outbound_clients_have_no_capability_to_create_an_agent_or_publish_a_case(self):
         actor = Client(foundry_calls(FOUNDRY_ENDPOINT, definitions=False), str)
-        store = Client(research.store_calls(ACCOUNT, BILLING, REQUEST), str)
+        store = Client(research.store_calls(ACCOUNT, SNAPSHOT_ID, REQUEST), str)
         console = Client(table_calls(ACCOUNT), str)
         arm = Client(research.ARM_READS, str)
         actor.check("POST", FOUNDRY_ENDPOINT + "/openai/v1/responses")
@@ -224,12 +224,15 @@ class OneShadowInquiry(unittest.TestCase):
     def test_control_does_not_dispatch_other_jobs_or_accept_a_scope(self):
         called = []
         handle = lambda request, billing, **options: called.append((request, billing, options["checkpoint_only"]))
-        payload = {"job": research.JOB, "requestId": REQUEST, "billingRequestId": BILLING}
-        with LogCapture():
+        payload = {"job": research.JOB, "requestId": REQUEST, "billingRequestId": SNAPSHOT_ID}
+        with LogCapture() as logs:
             self.assertTrue(control.handle_message(FakeMessage(payload, NOW, 1), fixed_clock, research=handle))
             self.assertFalse(control.handle_message(FakeMessage({**payload, "scope": SUBSCRIPTION}, NOW, 1), fixed_clock, research=handle))
             self.assertTrue(control.handle_message(FakeMessage(payload, NOW - dt.timedelta(days=1), 2), fixed_clock, research=handle))
-        self.assertEqual(called, [(REQUEST, BILLING, False), (REQUEST, BILLING, True)])
+            (refusal,) = logs.events()
+        self.assertEqual(called, [(REQUEST, SNAPSHOT_ID, False), (REQUEST, SNAPSHOT_ID, True)])
+        self.assertEqual((refusal["type"], refusal["requestId"]), ("run.failed", REQUEST))
+        self.assertNotIn(SNAPSHOT_ID, json.dumps(refusal))
 
 
 class ResearchLedgerPage(unittest.TestCase):
