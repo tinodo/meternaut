@@ -127,10 +127,11 @@ def _page(response: Response, grain: Grain) -> tuple[list[Line], str | None, str
     return lines, link or None, problem
 
 
-def read(arm: Arm, subscription: str, start: dt.date, end: dt.date, basis: Basis, grain: Grain) -> Read:
+def read(arm: Arm, subscription: str, start: dt.date, end: dt.date, basis: Basis, grain: Grain, *,
+         where: tuple[str, tuple[str, ...]] | None = None, also: tuple[str, tuple[str, ...]] | None = None) -> Read:
     """Keep earlier observations on a failed or bounded read, but never declare them complete."""
     origin = url = cost_query_url(subscription)
-    body = cost_query_body(start, end, grain.dimensions, kind=basis, usage=grain.quantity)
+    body = cost_query_body(start, end, grain.dimensions, kind=basis, usage=grain.quantity, where=where, also=also)
     lines: dict[tuple[tuple[str | None, ...], str], Line] = {}
     seen = {url}
 

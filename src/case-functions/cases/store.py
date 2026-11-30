@@ -36,6 +36,7 @@ LESSONS, CLAIMS, PROFILES = "mnlessons", "mnclaims", "mnprofiles"
 CHECKS = "mnchecks"
 # What each investigation looked at (cases/activity.py): one row each, the newest KEPT_INVESTIGATIONS.
 INVESTIGATIONS = "mninvestigations"
+RESEARCH = "mnshadowresearch"
 # The ladder of every request that waits (cases/escalation.py): a row for each step and each put-off, in the partition of its plan. And the index of who a step was delivered to: a row for each person and
 # request, in the partition TOLD + the object id of the person (Store.told_get).
 ESCALATIONS = "mnescalations"
@@ -64,6 +65,7 @@ def table_calls(account: str) -> tuple[tuple[str, "re.Pattern[str]"], ...]:
         ("POST", re.compile(host + rf"/(?:{names})", re.I)),
         ("GET", re.compile(host + rf"/(?:{names})\(\)", re.I)),
         ("GET", re.compile(host + entity, re.I)),
+        ("GET", re.compile(host + rf"/{RESEARCH}\(PartitionKey='[a-f0-9]{{32}}',RowKey='(?:agenda|result)'\)", re.I)),
         ("PUT", re.compile(host + entity, re.I)),
         ("DELETE", re.compile(host + entity, re.I)),
     )
@@ -226,6 +228,18 @@ class TableStore:
             except (KeyError, ValueError, TypeError) as error:
                 raise StoreError(f"a stored {kind.__name__} cannot be read") from error
         return found
+
+    def research_get(self, request: str) -> tuple[dict | None, dict | None]:
+        from .shadow import Checkpoint
+
+        values = []
+        for key in ("agenda", "result"):
+            row, _ = self._get(RESEARCH, request, key)
+            value = self._records([row], Checkpoint)[0].evidence if row is not None else None
+            if row is not None and not isinstance(value, dict):
+                raise StoreError("the research ledger row is not an object")
+            values.append(value)
+        return values[0], values[1]
 
     @staticmethod
     def _quoted(value: str) -> str:

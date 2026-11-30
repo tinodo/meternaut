@@ -268,6 +268,9 @@ class MemoryStore:
     def investigations_recent(self, limit: int = KEPT_INVESTIGATIONS) -> list[InvestigationRecord]:
         return sorted(self.investigations.values(), key=lambda r: (r.at, r.run_id), reverse=True)[:limit]
 
+    def research_get(self, request: str) -> tuple[dict | None, dict | None]:
+        return None, None
+
     def check_latest(self) -> CheckRecord | None:
         return self.check
 

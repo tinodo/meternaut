@@ -7,7 +7,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, localcontext
-from typing import Callable, Literal, Mapping
+from typing import Callable, Collection, Literal, Mapping
 
 from . import bill_evidence as bill
 from .http import GUID
@@ -191,7 +191,7 @@ def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int) -> tuple[lis
     return selected, alternatives, dict(sorted(deferred.items()))
 
 
-def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: int = 0) -> dict:
+def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: int = 0, authorized_scopes: Collection[str] | None = None) -> dict:
     """Replay the recorded billing evidence. The callable reads row keys within one already authorized snapshot."""
     if (not isinstance(request, str) or not re.fullmatch(r"[a-f0-9]{32}", request) or type(limit) is not int or not 1 <= limit <= MAX_INQUIRIES
             or type(rotation) is not int or not 0 <= rotation <= 1_000_000):
@@ -205,6 +205,8 @@ def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: in
     started = _entry(read, "started")
     first, last = _period(started)
     scopes = _scopes(read, finish)
+    if authorized_scopes is not None and set(scopes) != set(authorized_scopes):
+        raise AgendaError("the saved billing scope differs from the current authorized scope")
     charges: dict[Key, Charge] = defaultdict(Charge)
     actual_cells, unallocated = 0, 0
     with localcontext() as context:
@@ -230,3 +232,24 @@ def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: in
             "scopeCount": len(scopes), "actualCostCells": actual_cells,
             "unallocatedCells": unallocated, "inquiryLimit": limit, "rotation": rotation, "selected": inquiries, "otherQuestions": alternatives,
             "deferredByCurrency": deferred}
+
+
+def billed_resources(read: Reader, question: Mapping[str, object], *, limit: int) -> tuple[str, ...]:
+    """Resolve the question's positive resource cells privately; never attach resource identities to the model input."""
+    if question["unattributed"]:
+        return ()
+    refs = question["billingReceipts"]
+    if not isinstance(refs, list) or not refs:
+        raise AgendaError("the selected question does not have billing receipts")
+    charged: dict[str, Decimal] = {}
+    for ref in refs:
+        subscription = ref["scope"]
+        detail, digest = _lines(read, subscription, bill.RESOURCE_METER)
+        if digest != ref["digest"]:
+            raise AgendaError("the selected question's billing receipt changed")
+        for line in detail.lines:
+            resource, meter = line.dimensions
+            if (resource and resource.startswith(f"/subscriptions/{subscription}/") and meter == question["meter"]
+                    and line.currency == question["currency"] and line.cost > 0):
+                charged[resource] = line.cost
+    return tuple(sorted(charged, key=lambda resource: (-charged[resource], resource))[:limit])

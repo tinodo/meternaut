@@ -187,16 +187,21 @@ def queue_error(answer, token: str) -> str:
     return said(text, token)
 
 
-def send_control_message(azure: Azure, account: str, job: str, request_id: str, queue: str) -> None:
+def send_control_message(azure: Azure, account: str, job: str, request_id: str, queue: str, *, billing_request: str | None = None) -> None:
     """One message to the control queue, with the Operator's own Microsoft Entra token (no key, no shared access signature). Put Message answers 201 and nothing else.
 
     The text of the message is the JSON of the job and the request id, base64-encoded: the Functions host decodes the text of a queue message from base64 before the app reads it."""
     if not QUEUE_NAME.match(queue):
         raise Problem("the queue name is 3 to 63 lowercase letters, digits and hyphens")
+    message = {"job": job, "requestId": request_id}
+    if billing_request is not None or job == "research-shadow":
+        if job != "research-shadow" or not isinstance(billing_request, str) or not re.fullmatch(r"[a-f0-9]{32}", billing_request):
+            raise Problem("only research takes a valid billing checkpoint id")
+        message["billingRequestId"] = billing_request
     url = f"https://{queue_host(account)}/{queue}/messages?messagettl={MESSAGE_TTL_SECONDS}&timeout=30"
     token = azure.token(STORAGE_RESOURCE)
     headers = {"Authorization": f"Bearer {token}", "x-ms-version": QUEUE_SERVICE_VERSION, "Content-Type": "application/xml"}
-    text = base64.b64encode(json.dumps({"job": job, "requestId": request_id}, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    text = base64.b64encode(json.dumps(message, separators=(",", ":")).encode("utf-8")).decode("ascii")
     body = f"<QueueMessage><MessageText>{text}</MessageText></QueueMessage>".encode("utf-8")
     try:
         status, answer = azure.post(url, headers, body)

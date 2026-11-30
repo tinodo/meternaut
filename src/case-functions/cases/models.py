@@ -722,6 +722,8 @@ class Store(Protocol):
     def investigation_put(self, record: InvestigationRecord) -> None: ...  # keeps only the newest KEPT_INVESTIGATIONS
     def investigations_recent(self, limit: int = KEPT_INVESTIGATIONS) -> list[InvestigationRecord]: ...
 
+    def research_get(self, request: str) -> tuple[dict | None, dict | None]: ...
+
 
 class Decider(Protocol):
     """The approval loop as the pages see it, for the answers that change nothing in Azure: decline, ask a question, not mine, later, and the answer of an advise plan

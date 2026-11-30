@@ -90,17 +90,19 @@ class Response:
             raise HttpError(self.status, "the answer is nested too deeply to be read") from error
 
 
-def foundry_calls(endpoint: str) -> tuple[tuple[str, "re.Pattern[str]"], ...]:
+def foundry_calls(endpoint: str, *, definitions: bool = True) -> tuple[tuple[str, "re.Pattern[str]"], ...]:
     """The calls to one Foundry project. They make and read Meternaut's own agents there and make, use and delete its own conversations, and nothing else: no other host, no other
     project, no other method, no DELETE of an agent, and no chat completion, because a model is never called direct: its calls go through the AI Gateway (ai_gateway_calls). The
     patterns are exact (no case folding) and nothing may follow the names."""
     if not FOUNDRY_ENDPOINT.fullmatch(endpoint):
         raise ValueError("the endpoint of the Foundry project is not https://<account>.services.ai.azure.com/api/projects/<project>")
     base = re.escape(endpoint)
-    return (
-        ("GET", re.compile(base + rf"/agents/{FOUNDRY_AGENT_NAME}")),
+    read = (("GET", re.compile(base + rf"/agents/{FOUNDRY_AGENT_NAME}")),)
+    edit = (
         ("POST", re.compile(base + "/agents")),
         ("POST", re.compile(base + rf"/agents/{FOUNDRY_AGENT_NAME}/versions")),
+    )
+    return read + (edit if definitions else ()) + (
         ("POST", re.compile(base + "/openai/v1/conversations")),
         ("POST", re.compile(base + "/openai/v1/responses")),
         ("DELETE", re.compile(base + rf"/openai/v1/conversations/{FOUNDRY_CONVERSATION_ID}")),
@@ -128,6 +130,10 @@ GRAPH_HOST = "graph.microsoft.com"
 DIRECTORY_USER = rf"(?:{GUID}|[A-Za-z0-9._+'-]{{1,64}}@[A-Za-z0-9.-]{{1,200}}\.[A-Za-z]{{2,24}})"
 COST_QUERY_CALL = ("POST", re.compile(re.escape(f"https://{ARM_HOST}") + rf"/subscriptions/{GUID}/providers/Microsoft\.CostManagement/query", re.I))
 SUBSCRIPTIONS_CALL = ("GET", re.compile(re.escape(f"https://{ARM_HOST}") + r"/subscriptions", re.I))
+RESOURCE_GRAPH_CALL = ("POST", re.compile(re.escape(f"https://{ARM_HOST}") + r"/providers/Microsoft\.ResourceGraph/resources", re.I))
+METRIC_DEFINITIONS_CALL = ("GET", re.compile(re.escape(f"https://{ARM_HOST}") + rf"{SCOPE}/providers/Microsoft\.Insights/metricDefinitions", re.I))
+METRICS_CALL = ("GET", re.compile(re.escape(f"https://{ARM_HOST}") + rf"{SCOPE}/providers/Microsoft\.Insights/metrics", re.I))
+PROVIDER_PATHS_CALL = ("GET", re.compile(re.escape(f"https://{ARM_HOST}") + rf"/subscriptions/{GUID}/providers/{NAMESPACE}", re.I))
 
 
 def directory_calls() -> tuple[tuple[str, "re.Pattern[str]"], ...]:
@@ -154,21 +160,21 @@ def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | No
     arm = re.escape(f"https://{ARM_HOST}")
     calls = (
         PRICE_CALL,
-        ("POST", re.compile(arm + r"/providers/Microsoft\.ResourceGraph/resources", re.I)),
+        RESOURCE_GRAPH_CALL,
         COST_QUERY_CALL,
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.CostManagement/benefitRecommendations", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Consumption/reservationRecommendations", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Advisor/recommendations", re.I)),
         ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Authorization/locks", re.I)),
-        ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Insights/metricDefinitions", re.I)),
-        ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Insights/metrics", re.I)),
+        METRIC_DEFINITIONS_CALL,
+        METRICS_CALL,
         ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Insights/diagnosticSettings", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Insights/workbooks", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Insights/eventtypes/management/values", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Security/pricings", re.I)),
         # The property paths that the platform lists for the resource types of one namespace (Learn, "Providers - Get" with $expand=resourceTypes/aliases): the address is the provider itself and
         # nothing after it, so the toolbox shows a property only where this list names it for the type.
-        ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/{NAMESPACE}", re.I)),
+        PROVIDER_PATHS_CALL,
         ("GET", re.compile(arm + WORKSPACE, re.I)),
         ("GET", re.compile(arm + WORKSPACE + "/tables", re.I)),
         ("GET", re.compile(arm + WORKSPACE + "/savedSearches", re.I)),
