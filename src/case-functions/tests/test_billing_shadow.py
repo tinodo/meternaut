@@ -214,6 +214,23 @@ class Services:
 
 
 class ShadowRun(unittest.TestCase):
+    def test_slow_billing_reads_finish_past_the_previous_four_minute_cutoff(self):
+        services = Services()
+        elapsed = 0.0
+
+        def transport(method, url, headers, data, timeout, *limits):
+            nonlocal elapsed
+            if urlsplit(url).netloc == "management.azure.com":
+                elapsed += 50
+            return services(method, url, headers, data, timeout, *limits)
+
+        with LogCapture() as logs:
+            shadow.run_shadow(REQUEST, {**ENV, "STORE_ACCOUNT_NAME": ACCOUNT}, clock=fixed_clock, monotonic=lambda: elapsed,
+                              transport=transport, fetch=services.token, sleep=lambda _: None)
+            result = logs.events()[-1]
+        self.assertGreater(elapsed, 4 * 60)
+        self.assertEqual((result["ok"], result["read"], result["matched"], result["gaps"]), (True, 1, 4, 0))
+
     def test_written_receipts_read_back_without_a_model_or_any_live_mutation(self):
         services = Services()
         events = services.deploy()

@@ -752,7 +752,7 @@ def main(argv=None, azure: Azure | None = None) -> int:
     shadow = commands.add_parser(SHADOW_JOB, help="ask the app to check billing evidence without sending or acting; print only counts and fixed reasons")
     shadow.add_argument("--storage-account", required=True)
     shadow.add_argument("--insights", required=True)
-    shadow.add_argument("--minutes", type=float, default=12)
+    shadow.add_argument("--minutes", type=float, default=30)
     rc.add_query_via(shadow)
     args = parser.parse_args(argv)
     azure = azure or Azure()

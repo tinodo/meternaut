@@ -24,7 +24,7 @@ from .store import KEY, SWITCHES, TableStore
 
 JOB = "billing-shadow"
 TABLE = "mnshadowbilling"
-READ_SECONDS = 240.0
+READ_SECONDS = 20 * 60.0
 CHECKPOINT_SECONDS = 30.0
 PART_SIZE = 24_000
 SOURCE = f"Cost Management Query {COST_API}"

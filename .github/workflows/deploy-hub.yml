@@ -1682,8 +1682,8 @@ jobs:
           tool=(--env "TOOL_ARGS=run --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 38 --counts-only")
           deadline=(--timeout-seconds 2700)
           if [[ "${ACTION:-}" == billing-shadow ]]; then
-            tool=(--env "TOOL_ARGS=billing-shadow --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 12")
-            deadline=(--timeout-seconds 900)
+            tool=(--env "TOOL_ARGS=billing-shadow --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 30")
+            deadline=(--timeout-seconds 2100)
           fi
           python3 tools/operator-run.py run --resource-group "$ENV_RESOURCE_GROUP" --name "op-check-$GITHUB_RUN_ID" \
             --subnet-id "$OPERATOR_SUBNET_ID" --identity-id "$OPERATOR_IDENTITY_ID" --image "$OPERATOR_IMAGE" --script operator/run-tool.sh \
