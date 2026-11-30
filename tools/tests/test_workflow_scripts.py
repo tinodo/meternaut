@@ -906,8 +906,8 @@ class TheChecksBuildTheCallOfTheOperatorTool(unittest.TestCase):
         done, calls = self.run_check(self.CASES, action="billing-shadow")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         (argv,) = calls
-        args = f"billing-shadow --storage-account stexample --insights {self.INSIGHTS} --minutes 12"
-        self.assertEqual(argv[:-1], self.expected("cases-check", ["cases-check.py", "check-helpers.py"], args, 900))
+        args = f"billing-shadow --storage-account stexample --insights {self.INSIGHTS} --minutes 30"
+        self.assertEqual(argv[:-1], self.expected("cases-check", ["cases-check.py", "check-helpers.py"], args, 2100))
 
     def test_the_watch_is_started_by_the_tool_in_the_operator_and_both_check_files_are_in_the_volume(self):
         done, calls = self.run_check(self.CASES)
