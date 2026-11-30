@@ -234,7 +234,12 @@ def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: in
             "deferredByCurrency": deferred}
 
 
-def billed_resources(read: Reader, question: Mapping[str, object], *, limit: int) -> tuple[str, ...]:
+def spread(charged: Mapping[str, Decimal], limit: int, salt: str) -> tuple[str, ...]:
+    """The dearest resources first. Resources that cost the same come in an order that the salt decides, so a meter that bills the same on many resources is not always sampled from the front of the alphabet."""
+    return tuple(sorted(charged, key=lambda resource: (-charged[resource], hashlib.sha256(f"{salt}|{resource}".encode()).hexdigest()))[:limit])
+
+
+def billed_resources(read: Reader, question: Mapping[str, object], *, limit: int, salt: str = "") -> tuple[str, ...]:
     """Resolve the question's positive resource cells privately; never attach resource identities to the model input."""
     if question["unattributed"]:
         return ()
@@ -252,4 +257,4 @@ def billed_resources(read: Reader, question: Mapping[str, object], *, limit: int
             if (resource and resource.startswith(f"/subscriptions/{subscription}/") and meter == question["meter"]
                     and line.currency == question["currency"] and line.cost > 0):
                 charged[resource] = line.cost
-    return tuple(sorted(charged, key=lambda resource: (-charged[resource], resource))[:limit])
+    return spread(charged, limit, salt)

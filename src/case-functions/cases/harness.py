@@ -452,7 +452,8 @@ class Harness:
             if ((max_responses is not None and progress.responses >= max_responses)
                     or (reserve_tokens and (max_tokens is None or record.tokens + reserve_tokens > max_tokens))):
                 record.breach = "request-budget"
-                return "no further model response fits the inquiry budget"
+                reason = "no further model response fits the inquiry budget"
+                return Salvageable(reason) if salvage is not None else reason  # a caller that gave a last request asks for the answer instead of losing what was read
             if record.tokens >= limit:
                 if beat:
                     record.over = True  # a failed beat, not a trip, unless the run gives its answer when it is asked once more (`salvage`)

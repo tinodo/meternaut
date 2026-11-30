@@ -2,13 +2,14 @@ import datetime as dt
 import json
 import re
 import unittest
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from support import ENV, FOUNDRY_ENDPOINT, NOW, SUBSCRIPTION, LogCapture, fixed_clock
-from cases import agents, config, control, research, shadow
-from cases.foundry import AgentRun, FoundryError, definition_of
+from cases import agents, config, control, research, shadow, shadow_agenda as agenda
+from cases.foundry import AgentRun, FoundryError, Salvageable, definition_of
 from cases.http import Client, Refused, foundry_calls
 from cases.store import RESEARCH, table_calls
 from cases.toolbox import SPECS
@@ -108,7 +109,7 @@ class ExistingAgent:
         spec = agents.investigator(config.load(RESEARCH_ENV), SPECS)
         return {"version": "11", "definition": definition_of(spec)} if name == spec.name else None
 
-    def run(self, reference, prompt, handler, *, stop, max_calls, max_seconds, max_tokens, max_output_tokens):
+    def run(self, reference, prompt, handler, *, stop, max_calls, max_seconds, max_tokens, max_output_tokens, salvage=None):
         if reference != "meternaut-investigator:11" or (max_calls, max_tokens, max_output_tokens) != (research.MAX_CALLS, research.MAX_TOKENS, research.MAX_OUTPUT_TOKENS):
             raise AssertionError("the job did not use a bounded, pinned agent")
         if SUBSCRIPTION in prompt or RESOURCE in prompt or METER in prompt or '"r2"' in prompt:
@@ -134,6 +135,31 @@ class ExistingAgent:
 
 
 class OneShadowInquiry(unittest.TestCase):
+    def test_a_budget_that_is_reached_asks_for_the_answer_instead_of_losing_what_was_read(self):
+        class AtLimit(ExistingAgent):
+            def run(self, reference, prompt, handler, *, stop, salvage=None, **limits):
+                handler("metric_summary", {"handles": ["r1"], "metric": "Operations", "metrics": None, "days": 30, "grain": None})
+                reason = stop(AgentRun(text="", input_tokens=20_000, responses=research.MAX_RESPONSES))
+                if not isinstance(reason, Salvageable) or salvage is None or salvage() <= 0:
+                    raise AssertionError("the harness did not ask for the answer at its limit")
+                return AgentRun(text=json.dumps({"examined": ["what it read"], "findings": []}), input_tokens=30_000, output_tokens=900,
+                                responses=research.MAX_RESPONSES + 1, salvaged=True, calls=[{"name": "metric_summary"}])
+
+        api = TableAndPolicy()
+        with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", AtLimit):
+            event = api.run()[-1]
+        self.assertEqual((event["state"], event["hypotheses"], event["tokens"]), ("investigated", 0, 30_900))
+        stored = api.record("result")
+        self.assertTrue(stored["forcedAnswer"])
+        self.assertEqual(stored["examined"], ["what it read"])
+
+    def test_resources_that_cost_the_same_are_sampled_in_an_order_that_the_request_decides(self):
+        charged = {f"/subscriptions/s/resourcegroups/g/providers/p/t/{name}": Decimal(1) for name in "abcdefgh"}
+        charged["/subscriptions/s/resourcegroups/g/providers/p/t/dear"] = Decimal(5)
+        picks = {salt: agenda.spread(charged, 3, salt) for salt in ("one", "two", "three", "four")}
+        self.assertTrue(all(pick[0].endswith("/dear") and len(pick) == 3 for pick in picks.values()))
+        self.assertEqual(picks["one"], agenda.spread(charged, 3, "one"))
+        self.assertGreater(len({pick[1:] for pick in picks.values()}), 1)
     def test_ideas_that_the_measurements_do_not_prove_are_kept_with_a_reason_and_never_held(self):
         toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
         toolbox.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30}}}
@@ -268,7 +294,7 @@ class ResearchLedgerPage(unittest.TestCase):
                                                                                                     {"metric": "Ratio", "total": 0.5, "unit": "", "days": 30, "daysWithData": 30}]},
                              {"type": "microsoft.example/things", "name": "thing-two", "measurements": []}],
                   "examined": ["<i>usage</i> of the resources"],
-                  "dropped": [{"why": "citation-mismatch", "proposal": "investigate", "summary": "<script>idea</script>"}], "tokens": 51234})
+                  "dropped": [{"why": "citation-mismatch", "proposal": "investigate", "summary": "<script>idea</script>"}], "tokens": 51234, "forcedAnswer": True})
         with patch.object(console.store, "research_get", return_value=saved):
             forbidden = console.get("/ops/research/" + REQUEST, oid=MAYA)
             page = console.get("/ops/research/" + REQUEST, oid=OPS)
@@ -277,7 +303,7 @@ class ResearchLedgerPage(unittest.TestCase):
         self.assertIn("Billed in the period: 3,456.79 USD for this meter, on 48 resources and 52 billing lines.", page.content)
         self.assertIn("Meter name from Cost Management: " + LABEL, page.content)
         for shown in ("thing-one (microsoft.example/things)", "BytesIn", "1,234,567", "28 of 30", "0.50", "No measurement was read", "51,234 model tokens",
-                      "The numbers it cited did not match what the tools returned."):
+                      "The numbers it cited did not match what the tools returned.", "was asked to write its answer from what it had already read"):
             self.assertIn(shown, page.content)
         self.assertIn("&lt;b&gt;Unverified&lt;/b&gt;", page.text)
         self.assertIn("&lt;i&gt;usage&lt;/i&gt; of the resources", page.text)

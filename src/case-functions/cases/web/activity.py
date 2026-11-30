@@ -288,6 +288,8 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
         state = result.get("state")
         explanation = RESEARCH_STATES.get(state, "") if isinstance(state, str) else ""
         parts.append(paragraph(explanation or "This record did not include a recognized result."))
+        if result.get("forcedAnswer") is True:
+            parts.append(paragraph("The AI reached the inquiry's budget and was asked to write its answer from what it had already read."))
         label = result.get("meterLabel")
         if isinstance(label, dict) and isinstance(label.get("name"), str):
             parts.append(paragraph(f"Meter name from Cost Management: {_text(label['name'], 120)}."))

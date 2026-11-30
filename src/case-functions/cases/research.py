@@ -32,7 +32,8 @@ MAX_SNAPSHOT_AGE = dt.timedelta(days=7)
 MAX_RESOURCES = 3
 MAX_CALLS = 6
 MAX_TOKENS = 60_000
-MAX_RESPONSES = 3
+MAX_RESPONSES = 6
+SALVAGE_SECONDS = 60.0
 MAX_OUTPUT_TOKENS = 2_048
 MAX_MEASUREMENTS = 8
 PREPARE_SECONDS = 180.0
@@ -273,8 +274,9 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
         answer = gate.run(admitted, spec, user_input, lambda name, args: _toolbox_read(toolbox, handles, name, args),
                           max_calls=min(MAX_CALLS, settings.investigate_max_calls), max_seconds=seconds,
                           max_tokens=token_target, max_responses=MAX_RESPONSES, reserve_tokens=harness.BEAT_STEP_TOKENS + MAX_OUTPUT_TOKENS,
-                          max_output_tokens=MAX_OUTPUT_TOKENS)
+                          max_output_tokens=MAX_OUTPUT_TOKENS, salvage=lambda: SALVAGE_SECONDS)
         facts["tokens"] = answer.input_tokens + answer.output_tokens
+        facts["forcedAnswer"] = bool(getattr(answer, "salvaged", False))
         if facts["tokens"] > token_target:
             return "agent-budget", facts
         hypotheses, dropped, examined = _hypotheses(answer.text, toolbox, handles, redact)
@@ -350,7 +352,7 @@ def run_research(request: str, billing: str, env: Mapping[str, str] | None = Non
                 state = "no-question"
             else:
                 question = ledger["selected"][0]
-                targets = tuple(value for value in agenda.billed_resources(recorded, question, limit=MAX_RESOURCES)
+                targets = tuple(value for value in agenda.billed_resources(recorded, question, limit=MAX_RESOURCES, salt=request)
                                 if SCOPE_ID.fullmatch(value) and type_of_id(value) and all(part not in (".", "..") for part in value.split("/")))
                 if not targets:
                     state = "unattributed"
