@@ -834,30 +834,52 @@ class BillingShadow(unittest.TestCase):
 
 
 class ResearchShadow(unittest.TestCase):
+    NOW = dt.datetime(2026, 11, 30, 18, 0, tzinfo=dt.timezone.utc)
+    OLDER, FAILED, NEWEST, STALE = "a" * 32, "b" * 32, "e" * 32, "d" * 32
+
+    @staticmethod
+    def checks(*results):
+        """History rows of billing checks: (request, when collection started, when it finished, whether it passed)."""
+        rows = []
+        for request, began, ended, passed in results:
+            rows.append([began, line(event("shadow.started", requestId=request, ts=began))])
+            rows.append([ended, line(event("shadow.finished", requestId=request, ts=ended, ok=passed))])
+        return rows
+
     def run_check(self, rows, events=()):
         target = object()
         out = io.StringIO()
-        with (mock.patch.object(cc.rc, "only_in_actions"), mock.patch.object(cc.rc, "choose_query_path"),
+        with (mock.patch.object(cc.rc, "only_in_actions"), mock.patch.object(cc.rc, "choose_query_path"), mock.patch.object(cc, "utc_now", return_value=self.NOW),
               mock.patch.object(cc.rc, "query_telemetry", return_value=rows) as query, mock.patch.object(cc.rc, "send_control_message") as send,
               mock.patch.object(cc, "wait_for_run", return_value=events), mock.patch.object(cc.uuid, "uuid4", return_value=mock.Mock(hex=ID)), redirect_stdout(out)):
             code = cc.main(["research-shadow", "--storage-account", ACCOUNT, "--insights", INSIGHTS], target)
-        self.assertIn("shadow.finished", query.call_args.args[2])
-        self.assertIn("kind == 'shadow.started'", query.call_args.args[2])
-        self.assertIn("passed == true", query.call_args.args[2])
-        self.assertIn("order by recorded desc", query.call_args.args[2])
+        self.assertEqual(query.call_args.args[2], cc.BILLING_EVENTS_KQL)
         return code, out.getvalue(), send, target
 
-    def test_selects_a_recent_passing_checkpoint_and_keeps_findings_out_of_public_logs(self):
-        source = "e" * 32
-        code, out, send, target = self.run_check([[source]], [event("research.finished", state="investigated", questions=1, resources=2, observations=1,
-                                                                  hypotheses=1, private=SECRET)])
+    def test_reads_lines_and_chooses_in_code_because_the_query_language_refuses_a_column_named_kind(self):
+        kql = cc.BILLING_EVENTS_KQL
+        self.assertIn("| project timestamp, message |", kql)
+        self.assertIn("contains 'shadow.'", kql)
+        self.assertNotIn("kind", kql)
+
+    def test_selects_the_newest_passing_check_by_when_it_started_and_keeps_findings_out_of_public_logs(self):
+        rows = self.checks((self.OLDER, "2026-11-27T10:00:00Z", "2026-11-27T10:12:00Z", True),
+                           (self.FAILED, "2026-11-29T10:00:00Z", "2026-11-29T10:05:00Z", False),
+                           (self.NEWEST, "2026-11-30T14:42:13Z", "2026-11-30T14:54:54Z", True),
+                           (self.STALE, "2026-11-20T10:00:00Z", "2026-11-20T10:12:00Z", True))
+        rows += [["2026-11-30T17:00:00Z", line(event("shadow.finished", requestId=self.OLDER, ts="2026-11-30T17:00:00Z", ok=True))], ["x"], ["2026-11-30T17:01:00Z", "not an event"]]
+        code, out, send, target = self.run_check(rows, [event("research.finished", state="investigated", questions=1, resources=2, observations=1,
+                                                              hypotheses=1, private=SECRET)])
         self.assertEqual(code, 0)
-        send.assert_called_once_with(target, ACCOUNT, "research-shadow", ID, queue="cases-control", billing_request=source)
+        send.assert_called_once_with(target, ACCOUNT, "research-shadow", ID, queue="cases-control", billing_request=self.NEWEST)
         self.assertIn("hypotheses held: 1", out)
         self.assertNotIn(SECRET, out)
 
-    def test_no_checkpoint_does_not_dispatch_a_paid_job(self):
-        for rows in ([], [["malformed"]]):
+    def test_no_recent_passing_check_does_not_dispatch_a_paid_job(self):
+        started_only = [["2026-11-30T14:42:13Z", line(event("shadow.started", requestId=self.NEWEST, ts="2026-11-30T14:42:13Z"))]]
+        for rows in ([], [["malformed"]], started_only, self.checks((self.FAILED, "2026-11-30T10:00:00Z", "2026-11-30T10:05:00Z", False)),
+                     self.checks((self.STALE, "2026-11-22T17:59:59Z", "2026-11-22T18:10:00Z", True)),
+                     self.checks((self.NEWEST, "2026-11-30T18:00:01Z", "2026-11-30T18:10:00Z", True))):
             code, out, send, _ = self.run_check(rows)
             self.assertEqual(code, 1)
             self.assertIn("No investigation was started", out)
