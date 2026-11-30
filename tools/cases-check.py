@@ -46,6 +46,7 @@ ready      Puts the control message of the job ready in the control queue the wa
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -86,6 +87,10 @@ SHADOW_REASONS = {
 }
 RESEARCH_JOB = "research-shadow"
 RESEARCH_ENDS = ("research.finished", "run.failed")
+RESEARCH_SOURCE_DAYS = 7
+# The lines are read as they are and chosen in code: the same simple read as events_for. Application Insights refuses a column named kind (a word of the query language).
+BILLING_EVENTS_KQL = (f"traces | where timestamp > ago({RESEARCH_SOURCE_DAYS}d) | where message startswith '{EVENT_PREFIX.strip()}' and message contains 'shadow.' "
+                      "| project timestamp, message | order by timestamp asc")
 RESEARCH_STATES = {
     "investigated": "The Investigator returned a shadow answer. Any hypotheses remain held; no finding was published.",
     "no-question": "The billing snapshot did not yield a question.",
@@ -744,20 +749,38 @@ def command_shadow(args, azure: Azure) -> int:
     return 0
 
 
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def newest_passing_billing(rows, now: dt.datetime) -> str | None:
+    """The request of the billing check to read: the newest that passed, by when its evidence collection started. A replayed read-back of an older check carries a later time and does not make it newer."""
+    started: dict[str, dt.datetime] = {}
+    passed: set[str] = set()
+    for row in rows:
+        event = parse_event(row[1]) if isinstance(row, list) and len(row) > 1 else None
+        request = event.get("requestId") if event else None
+        if not isinstance(request, str) or not re.fullmatch(r"[a-f0-9]{32}", request):
+            continue
+        if event["type"] == "shadow.finished" and event.get("ok") is True:
+            passed.add(request)
+        elif event["type"] == "shadow.started":
+            try:
+                when = dt.datetime.strptime(event["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if dt.timedelta(0) <= now - when <= dt.timedelta(days=RESEARCH_SOURCE_DAYS):
+                started[request] = min(when, started.get(request, when))
+    eligible = [(when, request) for request, when in started.items() if request in passed]
+    return max(eligible)[1] if eligible else None
+
+
 def command_research(args, azure: Azure) -> int:
     rc.only_in_actions()
     insights = rc.check_insights(args.insights)
     rc.choose_query_path(azure, args.query_via, insights)
-    query = (f"let billing = traces | where timestamp > ago(7d) and message startswith '{EVENT_PREFIX}' "
-             f"| extend event=parse_json(substring(message, {len(EVENT_PREFIX)})) "
-             "| project kind=tostring(event.type), request=tostring(event.requestId), "
-             "passed=tobool(event.ok), recorded=todatetime(tostring(event.ts)); "
-             "billing | where kind == 'shadow.started' and recorded > ago(7d) and recorded <= now() "
-             "| where request in (billing | where kind == 'shadow.finished' and passed == true | project request) "
-             "| order by recorded desc, request asc | take 1 | project request")
-    rows = rc.query_telemetry(azure, insights, query)
-    billing = rows[0][0] if rows and isinstance(rows[0], list) and rows[0] else None
-    if not isinstance(billing, str) or not re.fullmatch(r"[a-f0-9]{32}", billing):
+    billing = newest_passing_billing(rc.query_telemetry(azure, insights, BILLING_EVENTS_KQL), utc_now())
+    if billing is None:
         print("No recent passing billing checkpoint was found. No investigation was started.")
         return 1
     request_id = uuid.uuid4().hex
