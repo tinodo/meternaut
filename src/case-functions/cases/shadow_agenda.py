@@ -153,7 +153,7 @@ def _matches(lane: Lane, key: Key, charge: Charge) -> bool:
     return not key[2] and (lane != "dispersed" or len(charge.resources) > 1)
 
 
-def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int) -> tuple[list[dict], list[dict], dict[str, int]]:
+def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int, lanes: tuple[Lane, ...] = LANES) -> tuple[list[dict], list[dict], dict[str, int]]:
     candidates = {key: value for key, value in charges.items() if value.cost > 0}
     by_currency: dict[str, list[Key]] = defaultdict(list)
     for key in candidates:
@@ -162,12 +162,12 @@ def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int) -> tuple[lis
     for keys in by_currency.values():
         keys.sort(key=lambda key: (-candidates[key].cost, key[1:]))
     selected, used = [], set()
-    lanes = LANES[rotation % len(LANES):] + LANES[:rotation % len(LANES)]
+    ordered = lanes[rotation % len(lanes):] + lanes[:rotation % len(lanes)]
     for slot in range(limit):
-        for lane_offset in range(len(lanes)):
-            lane = lanes[(slot + lane_offset) % len(lanes)]
+        for lane_offset in range(len(ordered)):
+            lane = ordered[(slot + lane_offset) % len(ordered)]
             for offset in range(len(currencies)):
-                currency = currencies[(rotation // len(LANES) + slot + offset) % len(currencies)]
+                currency = currencies[(rotation // len(lanes) + slot + offset) % len(currencies)]
                 keys = [key for key in by_currency[currency] if key not in used and _matches(lane, key, candidates[key])]
                 if keys:
                     key = sorted(keys)[(rotation + slot) % len(keys)] if lane == "exploration" else keys[0]
@@ -180,7 +180,7 @@ def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int) -> tuple[lis
             break
     alternatives, deferred = [], Counter(key[0] for key in candidates if key not in used)
     shown = set(used)
-    for lane in LANES:
+    for lane in lanes:
         for currency in currencies:
             if len(alternatives) == MAX_INQUIRIES:
                 break
@@ -191,11 +191,11 @@ def _pick(charges: dict[Key, Charge], *, limit: int, rotation: int) -> tuple[lis
     return selected, alternatives, dict(sorted(deferred.items()))
 
 
-def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: int = 0, authorized_scopes: Collection[str] | None = None) -> dict:
-    """Replay the recorded billing evidence. The callable reads row keys within one already authorized snapshot."""
+def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: int = 0, authorized_scopes: Collection[str] | None = None, lanes: tuple[Lane, ...] = LANES) -> dict:
+    """Replay the recorded billing evidence. The callable reads row keys within one already authorized snapshot. `lanes` are the kinds of question to choose from, in the order that the rotation turns."""
     if (not isinstance(request, str) or not re.fullmatch(r"[a-f0-9]{32}", request) or type(limit) is not int or not 1 <= limit <= MAX_INQUIRIES
-            or type(rotation) is not int or not 0 <= rotation <= 1_000_000):
-        raise AgendaError("a request id, a positive inquiry limit and a rotation are required")
+            or type(rotation) is not int or not 0 <= rotation <= 1_000_000 or not lanes or not set(lanes) <= set(LANES)):
+        raise AgendaError("a request id, a positive inquiry limit, a rotation and known kinds of question are required")
     try:
         finish = checked_finish(dict(_entry(read, "finished")))
     except StoreError as error:
@@ -227,7 +227,7 @@ def prepare(request: str, read: Reader, *, limit: int = len(LANES), rotation: in
                 charge.evidence[subscription] = digest
                 if attributed and resource is not None and line.cost > 0:
                     charge.resources.add(resource)
-        inquiries, alternatives, deferred = _pick(charges, limit=limit, rotation=rotation)
+        inquiries, alternatives, deferred = _pick(charges, limit=limit, rotation=rotation, lanes=lanes)
     return {"version": 1, "billingRequest": request, "period": {"first": first, "last": last}, "billedEvidenceRecordedAt": started["at"],
             "scopeCount": len(scopes), "actualCostCells": actual_cells,
             "unallocatedCells": unallocated, "inquiryLimit": limit, "rotation": rotation, "selected": inquiries, "otherQuestions": alternatives,

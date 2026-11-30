@@ -1,7 +1,7 @@
 """What the AI looked at, for the roles ops and owner: the latest investigation as its two AIs left it, and which kinds of resource its tools read (docs/proposals/23).
 
 It shows what the app kept of each investigation (cases/activity.py): no name, tag, id or amount of money; the labels that the AI used inside a run (r1, r53) stay as written. It changes nothing.
-The one exception is the Research Ledger (`research_page`), the private record of one inquiry for the role ops: it names the few resources that were sampled and gives the sum, added up by code, of the charge that the question is about.
+The one exception is the Research Ledger (`research_page`), the private record of one inquiry for the role ops: it names the resources that the AI looked at, shows the settings and measurements that the tools returned of them, and gives the sum, added up by code, of the charge that the question is about.
 """
 from __future__ import annotations
 
@@ -219,9 +219,18 @@ RESEARCH_STATES = {
     "agent-budget": "The Investigator stopped at the inquiry's response or token budget.",
     "no-evidence-read": "The Investigator answered without completing an evidence read.",
 }
-RESEARCH_READS = {"describe": "Resource settings", "metric_names": "Available usage measurements", "metric_summary": "Recorded usage"}
+RESEARCH_READS = {
+    "estate_overview": "Overview of the estate", "list_resources": "List of the resources of a type", "metric_names": "Available usage measurements", "metric_summary": "Recorded usage",
+    "measure": "Recorded usage across a type", "cost_lines": "Cost lines", "advisor_items": "Azure Advisor items", "paid_features": "Paid plans and features", "describe": "Resource settings",
+    "data_volume": "Volume of data written", "data_readers": "What reads the data", "data_writers": "What writes the data", "children": "Parts kept inside a resource",
+    "metric_split": "Usage split by one dimension", "commitments": "How the cost was paid for", "cost_history": "Cost day by day", "cost_meters": "Charges meter by meter",
+    "price_alternatives": "List prices of the alternatives", "neighbors": "What a resource refers to and what refers to it", "profile": "The whole picture of a few resources",
+    "changes": "Age and last change", "recall_lessons": "How people answered earlier proposals", "recall_knowledge": "What the documentation was read to say",
+    "recall_open_questions": "Open questions of earlier watches"}
 RESEARCH_WHY = {"malformed": "The idea was not well formed.", "unknown-handle": "It named a resource that no tool had shown.", "no-citations": "It cited no measurement.",
-                "citation-mismatch": "The numbers it cited did not match what the tools returned."}
+                "citation-mismatch": "The numbers it cited did not match what the tools returned.",
+                "no-usage-unconfirmed": "It claimed that nothing uses the resource, but no measurement that code could confirm backs that claim."}
+RESEARCH_ORIGIN = {"billed": "Billed for this charge", "found": "Found by the AI"}
 
 
 def _amount(value: object) -> str:
@@ -239,6 +248,17 @@ def _measured(value: object) -> str:
     return f"{value:,}" if isinstance(value, int) else f"{value:,.2f}"
 
 
+def _shown(value: object) -> str:
+    """A value that a tool showed: a flag, a number, a word, or a few of them."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float)):
+        return _measured(value)
+    if isinstance(value, list):
+        return ", ".join(_shown(item) for item in value[:3])
+    return _text(value, 60)
+
+
 def _billed(entry: dict) -> str:
     """The charge that the question is about, as code added it up from the saved bill."""
     amount, currency = _amount(entry.get("billedCost")), entry.get("currency")
@@ -248,13 +268,40 @@ def _billed(entry: dict) -> str:
             "Source: Cost Management actual cost, added up by code.")
 
 
-def _sampled(sample: object) -> list[list[object]]:
-    """One row for each measurement that the tools showed of each sampled resource."""
+def _who(entry: dict) -> str:
+    return f"{_text(entry.get('name'), 80) or 'a resource'} ({_text(entry.get('type'), 80)})"
+
+
+def _calls(reads: object) -> list[list[object]]:
+    """One row for each call that the AI made, in order: which tool, what it asked and whether the tool answered."""
     rows: list[list[object]] = []
-    for entry in sample[:3] if isinstance(sample, list) else []:
+    for number, entry in enumerate(reads[:40] if isinstance(reads, list) else [], 1):
+        if isinstance(entry, dict) and isinstance(entry.get("tool"), str):
+            rows.append([number, RESEARCH_READS.get(entry["tool"]) or _text(entry["tool"], 40), _text(entry.get("asked"), 160), "Answered" if entry.get("answered") is True else "Not answered"])
+    return rows
+
+
+def _settings(sample: object) -> list[list[object]]:
+    """One row for each setting that the tools showed of each resource that the AI looked at."""
+    rows: list[list[object]] = []
+    for entry in sample[:8] if isinstance(sample, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("facts"), dict):
+            continue
+        who, origin = _who(entry), RESEARCH_ORIGIN.get(entry.get("origin"), "")
+        shown = list(entry["facts"].items())[:20]
+        rows.extend([who, origin, _text(name, 96), _shown(value)] for name, value in shown)
+        if not shown:
+            rows.append([who, origin, "No setting was shown", ""])
+    return rows
+
+
+def _sampled(sample: object) -> list[list[object]]:
+    """One row for each measurement that the tools showed of each resource that the AI looked at."""
+    rows: list[list[object]] = []
+    for entry in sample[:8] if isinstance(sample, list) else []:
         if not isinstance(entry, dict):
             continue
-        who = f"{_text(entry.get('name'), 80) or 'a resource'} ({_text(entry.get('type'), 80)})"
+        who = _who(entry)
         measured = [item for item in entry.get("measurements", []) if isinstance(item, dict)][:8] if isinstance(entry.get("measurements"), list) else []
         if not measured:
             rows.append([who, "No measurement was read", "", "", ""])
@@ -263,6 +310,15 @@ def _sampled(sample: object) -> list[list[object]]:
             rows.append([who, _text(item.get("metric"), 80), _measured(item.get("total")), _text(item.get("unit"), 24),
                          f"{_count(with_data)} of {_count(days)}" if days is not None and with_data is not None else "unknown"])
     return rows
+
+
+def _held(entry: dict) -> Safe:
+    """An idea that the AI wrote and that code held: its words, the resources that it names and what code could check of it."""
+    about = [f"{_text(item.get('name'), 80)} ({_text(item.get('type'), 80)})" for item in entry.get("about", [])[:6] if isinstance(item, dict)] if isinstance(entry.get("about"), list) else []
+    checked = {True: "Code confirmed every measurement that it cited against what the tools returned.",
+               False: "Code could not confirm this with a measurement that it cited, so a person has to judge it."}.get(entry.get("confirmed"), "")
+    return notice("warning", "AI hypothesis, not a recommendation", _text(entry.get("hypothesis"), 500), *([paragraph("About: " + "; ".join(about))] if about else []),
+                  *([paragraph(checked)] if checked else []))
 
 
 def research_page(ctx: Ctx, request_id: str) -> Response:
@@ -293,16 +349,18 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
         label = result.get("meterLabel")
         if isinstance(label, dict) and isinstance(label.get("name"), str):
             parts.append(paragraph(f"Meter name from Cost Management: {_text(label['name'], 120)}."))
-        reads = result.get("reads")
-        if isinstance(reads, list):
-            rows = [[RESEARCH_READS[entry["tool"]], "Answered" if entry.get("answered") is True else "Not answered"]
-                    for entry in reads if isinstance(entry, dict) and isinstance(entry.get("tool"), str) and entry["tool"] in RESEARCH_READS]
-            if rows:
-                parts.append(table("research-reads", "What it read", ["Evidence", "Result"], rows))
+        reads = _calls(result.get("reads"))
+        if reads:
+            parts.append(table("research-reads", "What the AI asked of its tools, in order", ["Step", "Tool", "What it asked", "Result"], reads))
+        settings = _settings(result.get("sample"))
+        if settings:
+            parts.append(table("research-settings", "The settings that the tools showed of the resources that the AI looked at", ["Resource", "Where it came from", "Setting", "Value"], settings))
         sampled = _sampled(result.get("sample"))
         if sampled:
-            parts.append(table("research-sample", "What the tools measured of the resources that carry this charge, over the days shown",
+            parts.append(table("research-sample", "What the tools measured of the resources that the AI looked at, over the days shown",
                                ["Resource", "Measurement", "Total", "Unit", "Days with data"], sampled))
+        if result.get("trimmed") is True:
+            parts.append(paragraph("Some detail of what the tools showed was left out of this record to fit the space that it has."))
         examined = [_text(phrase, 100) for phrase in result.get("examined", [])[:12] if isinstance(phrase, str)] if isinstance(result.get("examined"), list) else []
         if examined:
             parts.append(notice("info", "What the AI says it examined (its own words, not checked by code)", items(examined)))
@@ -310,11 +368,9 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
             parts.append(paragraph("The policy check could not establish whether an exact change would be permitted."))
         notes = result.get("notes")
         if isinstance(notes, list):
-            for entry in notes:
-                if isinstance(entry, dict):
-                    parts.append(notice("warning", "AI hypothesis, not a recommendation", _text(entry.get("hypothesis"), 500)))
+            parts.extend(_held(entry) for entry in notes if isinstance(entry, dict))
         dropped = [[_text(entry.get("summary"), 300) or "No summary", _text(entry.get("proposal"), 24) or "not given", RESEARCH_WHY.get(entry.get("why"), "It was not held.")]
-                   for entry in result.get("dropped", [])[:4] if isinstance(entry, dict)] if isinstance(result.get("dropped"), list) else []
+                   for entry in result.get("dropped", [])[:8] if isinstance(entry, dict)] if isinstance(result.get("dropped"), list) else []
         if dropped:
             parts.append(table("research-dropped", "Ideas that the AI wrote and that were not held (its words, not checked by code)", ["What it wrote", "Kind", "Why it was not held"], dropped))
         if isinstance(result.get("tokens"), int) and not isinstance(result.get("tokens"), bool):
