@@ -173,6 +173,24 @@ class OneShadowInquiry(unittest.TestCase):
                 with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", agent):
                     self.assertEqual(api.run()[-1]["state"], state)
 
+    def test_a_failure_of_the_service_keeps_its_words_and_what_was_read_before_it(self):
+        class Fails(ExistingAgent):
+            def run(self, reference, prompt, handler, *, stop, **limits):
+                handler("describe", {"handle": "r1"})
+                result = AgentRun(text="", input_tokens=9_000, responses=2)
+                error = FoundryError("Foundry function output failed: HTTP 500; server_error: the service could not take the output")
+                error.partial = result
+                raise error
+
+        api = TableAndPolicy()
+        with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", Fails):
+            event = api.run()[-1]
+        stored = api.record("result")
+        self.assertEqual((event["state"], event["tokens"], event["observations"]), ("agent-failed", 9_000, 1))
+        self.assertEqual(stored["failure"], "Foundry function output failed: HTTP 500; server_error: the service could not take the output")
+        self.assertEqual([item["tool"] for item in stored["reads"]], ["describe"])
+        self.assertEqual(stored["sample"][0]["facts"][STATE], "Disconnected")
+
     def test_resources_that_cost_the_same_are_sampled_in_an_order_that_the_request_decides(self):
         charged = {f"/subscriptions/s/resourcegroups/g/providers/p/t/{name}": Decimal(1) for name in "abcdefgh"}
         charged["/subscriptions/s/resourcegroups/g/providers/p/t/dear"] = Decimal(5)
@@ -220,17 +238,21 @@ class OneShadowInquiry(unittest.TestCase):
         toolbox.call("describe", {"handle": "r1"})
         toolbox.call("metric_summary", {"handles": ["r1"], "metric": "Operations"})
         sample = research._sample(toolbox, {"r1": "microsoft.example/things"}, ["r2"])
-        self.assertEqual([(entry["name"], entry["origin"]) for entry in sample], [("one", "billed"), ("two", "found")])
+        self.assertEqual([(entry["name"], entry["origin"], entry["cited"]) for entry in sample], [("one", "billed", False), ("two", "found", True)])
         self.assertEqual(sample[0]["facts"], {STATE: "Disconnected", "capacity": 2, "sizes": ["Small", "Large"], "shared": False})
         self.assertEqual(sample[0]["measurements"], [{"metric": "Operations", "total": 42, "unit": "Count", "days": 30, "daysWithData": 30}])
         self.assertEqual(research._reads(toolbox, 0, str)[0], {"tool": "describe", "answered": True, "asked": "handle=r1"})
-        self.assertEqual(research._reads(toolbox, 1, str)[0]["asked"], "handles=r1 metric=Operations")
-        big = {"state": "investigated", "sample": [{"name": f"r{n}", "facts": {f"key{k}" + "k" * 80: "v" * 60 for k in range(40)}, "measurements": [{"metric": "m"}]} for n in range(8)],
-               "reads": [{"tool": "describe"}]}
-        kept = research._within_limit(big)
+        self.assertEqual(research._reads(toolbox, 1, str, {1: 83.4})[0], {"tool": "metric_summary", "answered": True, "asked": "handles=r1 metric=Operations", "seconds": 83.4})
+
+        def long(cited):
+            return {"state": "investigated", "sample": [{"name": f"r{n}", "cited": cited(n), "facts": {f"key{k}" + "k" * 80: "v" * 60 for k in range(40)}, "measurements": [{"metric": "m"}]}
+                                                      for n in range(8)], "reads": [{"tool": "describe"}]}
+        kept = research._within_limit(long(lambda n: n == 0))
         self.assertTrue(kept["trimmed"])
+        self.assertEqual([bool(entry.get("facts")) for entry in kept["sample"]], [True] + [False] * 7)
+        kept = research._within_limit(long(lambda n: True))
         self.assertNotIn("facts", json.dumps(kept))
-        self.assertEqual((len(kept["sample"]), kept["reads"]), (8, [{"tool": "describe"}]))
+        self.assertEqual((len(kept["sample"]), kept["sample"][0]["measurements"], kept["reads"]), (8, [{"metric": "m"}], [{"tool": "describe"}]))
         self.assertNotIn("trimmed", research._within_limit({"state": "investigated", "sample": sample}))
 
     def test_consumes_the_saved_bill_and_holds_only_a_hypothesis_with_verifiable_evidence(self):
@@ -244,11 +266,13 @@ class OneShadowInquiry(unittest.TestCase):
         self.assertEqual(stored["meterLabel"], {"name": LABEL, "source": shadow.SOURCE, "state": "read"})
         self.assertEqual(stored["notes"][0]["measurements"], [{"handle": "r1", "metric": "Operations", "total": 42}])
         self.assertEqual((stored["notes"][0]["confirmed"], stored["notes"][0]["about"]), (True, [{"type": "microsoft.example/things", "name": "one"}]))
-        self.assertEqual(stored["sample"], [{"type": "microsoft.example/things", "name": "one", "origin": "billed",
+        self.assertEqual(stored["sample"], [{"type": "microsoft.example/things", "name": "one", "origin": "billed", "cited": True,
                                              "facts": {STATE: "Disconnected", "capacity": 2, "sizes": ["Small", "Large"], "shared": False},
                                              "measurements": [{"metric": "Operations", "total": 42, "unit": "Count", "days": 30, "daysWithData": 30}]}])
-        self.assertEqual(stored["reads"], [{"tool": "describe", "answered": True, "asked": "handle=r1"},
-                                           {"tool": "metric_summary", "answered": True, "asked": "handles=r1 metric=Operations days=30"}])
+        self.assertEqual([{key: value for key, value in item.items() if key != "seconds"} for item in stored["reads"]],
+                         [{"tool": "describe", "answered": True, "asked": "handle=r1"},
+                          {"tool": "metric_summary", "answered": True, "asked": "handles=r1 metric=Operations days=30"}])
+        self.assertTrue(all(isinstance(item["seconds"], float) and item["seconds"] >= 0 for item in stored["reads"]))
         self.assertEqual(stored["examined"], ["usage of the billed resources"])
         self.assertEqual([(item["why"], item["summary"]) for item in stored["dropped"]], [("citation-mismatch", "Check when the workload needs this charge.")])
         self.assertEqual((stored["tokens"], event["tokens"]), (120, 120))
@@ -342,9 +366,10 @@ class ResearchLedgerPage(unittest.TestCase):
                  {"state": "investigated", "meterLabel": {"name": LABEL}, "policy": {"transition": "unknown"},
                   "notes": [{"hypothesis": "<b>Unverified</b>", "about": [{"type": "microsoft.example/things", "name": "thing-one"}], "confirmed": True},
                             {"hypothesis": "Needs a person", "confirmed": False}],
-                  "reads": [{"tool": "describe", "answered": True, "asked": "handle=r1"}, {"tool": "neighbors", "answered": True, "asked": "handle=r1 direction=refers_to"},
+                  "reads": [{"tool": "describe", "answered": True, "asked": "handle=r1", "seconds": 83.4}, {"tool": "neighbors", "answered": True, "asked": "handle=r1 direction=refers_to"},
                             {"tool": "data_volume", "answered": False, "asked": ""}, {"tool": "<tool>", "answered": True}],
-                  "sample": [{"type": "microsoft.example/things", "name": "thing-one", "origin": "billed",
+                  "failure": "Foundry function output failed: HTTP 500; <b>server_error</b>",
+                  "sample": [{"type": "microsoft.example/things", "name": "thing-one", "origin": "billed", "cited": True,
                               "facts": {STATE: "Disconnected", "capacity": 2, "ratio": 0.5, "shared": False, "sizes": ["Small", "Large"]},
                               "measurements": [{"metric": "BytesIn", "total": 1234567, "unit": "Bytes", "days": 30, "daysWithData": 28},
                                                {"metric": "Ratio", "total": 0.5, "unit": "", "days": 30, "daysWithData": 30}]},
@@ -361,11 +386,13 @@ class ResearchLedgerPage(unittest.TestCase):
         self.assertIn("Meter name from Cost Management: " + LABEL, page.content)
         for shown in ("thing-one (microsoft.example/things)", "BytesIn", "1,234,567", "28 of 30", "0.50", "No measurement was read", "51,234 model tokens",
                       "The numbers it cited did not match what the tools returned.", "was asked to write its answer from what it had already read",
-                      "Resource settings", "handle=r1 direction=refers_to", "What a resource refers to and what refers to it", "Not answered", "Disconnected", "Billed for this charge",
+                      "Resource settings", "handle=r1 direction=refers_to", "What a resource refers to and what refers to it", "Not answered", "Disconnected", "Billed for this charge, named in an idea",
                       "Found by the AI", "No setting was shown", "Small, Large", "no", "Code confirmed every measurement", "a person has to judge it", "About: thing-one (microsoft.example/things)",
-                      "no measurement that code could confirm backs that claim", "Some detail of what the tools showed was left out"):
+                      "no measurement that code could confirm backs that claim", "Some detail of what the tools showed was left out", "83.4", "What stopped the AI, in the words of the service",
+                      "Foundry function output failed: HTTP 500"):
             self.assertIn(shown, page.content)
         self.assertIn(STATE, page.content)
+        self.assertIn("&lt;b&gt;server_error&lt;/b&gt;", page.text)
         self.assertIn("&lt;b&gt;Unverified&lt;/b&gt;", page.text)
         self.assertIn("&lt;i&gt;usage&lt;/i&gt; of the resources", page.text)
         self.assertIn("&lt;script&gt;idea&lt;/script&gt;", page.text)

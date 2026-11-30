@@ -37,7 +37,8 @@ MAX_OUTPUT_TOKENS = 4_096
 RESERVE_TOKENS = harness.BEAT_STEP_TOKENS + MAX_OUTPUT_TOKENS  # what one more model request may use: no request starts unless it fits under the target, except the one that asks for the answer
 MAX_MEASUREMENTS = 6
 MAX_FACTS = 30
-MAX_SAMPLED = 8
+MAX_SAMPLED = 14
+MAX_FAILURE = 300  # the words of the service when it fails: its code and message, cut
 MAX_RESULT_CHARS = 26_000  # a property of a table row holds at most 32,768 characters
 PREPARE_SECONDS = 180.0
 INVESTIGATE_SECONDS = 360.0
@@ -232,8 +233,8 @@ def _sample(toolbox: Toolbox, handles: Mapping[str, str], cited: Collection[str]
             kept = _fact(value)
             if kept is not None:
                 facts[clean_text(key, MAX_CITED_NAME)] = kept
-        sample.append({"type": resource.resource_type.lower(), "name": clean_text(resource.name, 100), "origin": "billed" if handle in handles else "found", "facts": facts,
-                       "measurements": measurements})
+        sample.append({"type": resource.resource_type.lower(), "name": clean_text(resource.name, 100), "origin": "billed" if handle in handles else "found", "cited": handle in cited,
+                       "facts": facts, "measurements": measurements})
     return sample
 
 
@@ -251,20 +252,24 @@ def _asked(arguments: object) -> str:
     return " ".join(words)[:160]
 
 
-def _reads(toolbox: Toolbox, since: int, redact: Redactor) -> list[dict]:
-    """The calls that the Investigator made, in order: the tool, whether it answered and what it asked."""
-    return [{"tool": call["name"], "answered": bool(call["ok"]), "asked": redact(_asked(call.get("arguments")))} for call in toolbox.log[since:]]
+def _reads(toolbox: Toolbox, since: int, redact: Redactor, seconds: Mapping[int, float] | None = None) -> list[dict]:
+    """The calls that the Investigator made, in order: the tool, whether it answered, what it asked and how long the tool took."""
+    return [{"tool": call["name"], "answered": bool(call["ok"]), "asked": redact(_asked(call.get("arguments"))),
+             **({"seconds": seconds[number]} if seconds is not None and number in seconds else {})} for number, call in enumerate(toolbox.log[since:], since)]
 
 
 def _within_limit(result: dict) -> dict:
-    """The result as it is saved. A row of the table holds at most 32,768 characters, so what is longest and least needed is left out in steps, and the result says so."""
+    """The result as it is saved. A row of the table holds at most 32,768 characters, so what is longest and least needed is left out in steps (the settings of the resources that no idea names
+    first), and the result says so."""
     kept = dict(result)
-    for step in ("facts", "measurements", "sample", "reads"):
+    for step in ("uncited", "facts", "measurements", "sample", "reads"):
         if len(json.dumps(kept, separators=(",", ":"), ensure_ascii=True)) <= MAX_RESULT_CHARS:
             break
         kept["trimmed"] = True
         if step in ("sample", "reads"):
             kept.pop(step, None)
+        elif step == "uncited":
+            kept["sample"] = [entry if entry.get("cited") else {key: value for key, value in entry.items() if key != "facts"} for entry in kept.get("sample", [])]
         else:
             kept["sample"] = [{key: value for key, value in entry.items() if key != step} for entry in kept.get("sample", [])]
     return kept
@@ -303,6 +308,7 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
     spec = agents.investigator(settings, toolbox.specs)
     admitted = None
     prefilled = len(toolbox.log)
+    took: dict[int, float] = {}  # how long each tool call took, by its place in the log of the toolbox
     token_target = min(MAX_TOKENS, settings.investigate_max_tokens)
     if token_target < RESERVE_TOKENS:
         return "agent-budget", facts
@@ -313,7 +319,16 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
             return "agent-unavailable", facts
         arm.client.deadline = monotonic() + seconds
         user_input = _inquiry(question, label, period, handles, control_state, min(MAX_CALLS, settings.investigate_max_calls))
-        answer = gate.run(admitted, spec, user_input, lambda name, args: _toolbox_read(toolbox, name, args),
+
+        def read(name: str, args: dict) -> str:
+            began, place = monotonic(), len(toolbox.log)
+            try:
+                return _toolbox_read(toolbox, name, args)
+            finally:
+                if len(toolbox.log) > place:
+                    took[place] = round(monotonic() - began, 1)
+
+        answer = gate.run(admitted, spec, user_input, read,
                           max_calls=min(MAX_CALLS, settings.investigate_max_calls), max_seconds=seconds,
                           max_tokens=token_target, max_responses=MAX_RESPONSES, reserve_tokens=RESERVE_TOKENS,
                           max_output_tokens=MAX_OUTPUT_TOKENS, salvage=lambda: SALVAGE_SECONDS)
@@ -328,16 +343,18 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
         partial = getattr(error, "partial", None)
         if partial is not None and partial.responses:
             facts["tokens"] = partial.input_tokens + partial.output_tokens
+        facts["failure"] = redact(clean_text(str(error), MAX_FAILURE))
         if isinstance(error, harness.HarnessRefused) and error.reason == "request-budget":
             return "agent-budget", facts
         return ("agent-unavailable" if admitted is None else "agent-failed"), facts
-    except RoleError:
+    except RoleError as error:
+        facts["failure"] = redact(clean_text(str(error), MAX_FAILURE))
         return "agent-answer-unreadable", facts
     finally:
         cited = [handle for note in facts.get("notes", []) for handle in note.get("handles", [])]
         facts.update(agentVersion=admitted,
                      observations=sum(bool(call["ok"]) for call in toolbox.log[prefilled:]),
-                     reads=_reads(toolbox, prefilled, redact),
+                     reads=_reads(toolbox, prefilled, redact, took),
                      sample=_sample(toolbox, handles, cited))
         gate.close()
 
