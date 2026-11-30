@@ -14,7 +14,7 @@ import threading
 from typing import Callable, Mapping, NamedTuple, Sequence
 from urllib.parse import quote, urlsplit
 
-from .http import AI_ACCOUNT, ARM_HOST, DNS_ZONE, ENDPOINT, GUID, LOG_ANALYTICS_HOST, LOG_ANALYTICS_RESOURCE, NAMESPACE, SCOPE, WORKSPACE, Client, HttpError, retry_after
+from .http import AI_ACCOUNT, ARM_HOST, DNS_ZONE, ENDPOINT, GUID, LOG_ANALYTICS_HOST, LOG_ANALYTICS_RESOURCE, NAMESPACE, SCOPE, WORKSPACE, Client, HttpError, Response, retry_after
 from .identity import IdentityError
 from .metrics import DAILY, GRAINS, MAX_POINTS, MetricPoint, Plan
 
@@ -115,6 +115,23 @@ def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value)
+
+
+def cost_query_body(start: dt.date, end: dt.date, dimensions: tuple[str, ...], *, kind: str = "ActualCost", daily: bool = False, usage: bool = False,
+                    where: tuple[str, tuple[str, ...]] | None = None, also: tuple[str, tuple[str, ...]] | None = None) -> dict:
+    grouping = [{"type": "Dimension", "name": name} for name in dimensions if name != "UsageDate"]
+    aggregation = {"totalCost": {"name": "Cost", "function": "Sum"}, **({"totalQuantity": {"name": "UsageQuantity", "function": "Sum"}} if usage else {})}
+    dataset: dict[str, object] = {"granularity": "Daily" if daily else "None", "aggregation": aggregation}
+    if grouping:
+        dataset["grouping"] = grouping
+    filters = [{"dimensions": {"name": pair[0], "operator": "In", "values": list(pair[1])}} for pair in (where, also) if pair is not None]
+    if filters:
+        dataset["filter"] = filters[0] if len(filters) == 1 else {"and": filters}
+    return {"type": kind, "timeframe": "Custom", "timePeriod": {"from": f"{start.isoformat()}T00:00:00Z", "to": f"{end.isoformat()}T23:59:59Z"}, "dataset": dataset}
+
+
+def cost_query_url(subscription: str) -> str:
+    return f"{ARM}/subscriptions/{subscription}/providers/Microsoft.CostManagement/query?api-version={COST_API}"
 
 
 def _utc(moment: dt.datetime) -> dt.datetime:
@@ -283,19 +300,11 @@ class Arm:
         dimension in the order asked for, the sum of the cost and its currency ("" when the answer has no currency column). `kind` is ActualCost or AmortizedCost. With `daily` the
         granularity is Daily and the answer has a column UsageDate (a number such as 20261031), which a dimension of that name asks for: it is not a grouping. `where` and `also` are a dimension
         and the values that a row must have (an In filter each; both when both are given). With `usage` the sum of the quantity (UsageQuantity) is asked for too, and is the fourth value of a row."""
-        grouping = [{"type": "Dimension", "name": name} for name in dimensions if name != "UsageDate"]
-        aggregation = {"totalCost": {"name": "Cost", "function": "Sum"}, **({"totalQuantity": {"name": "UsageQuantity", "function": "Sum"}} if usage else {})}
-        dataset: dict[str, object] = {"granularity": "Daily" if daily else "None", "aggregation": aggregation}
-        if grouping:
-            dataset["grouping"] = grouping
-        filters = [{"dimensions": {"name": pair[0], "operator": "In", "values": list(pair[1])}} for pair in (where, also) if pair is not None]
-        if filters:
-            dataset["filter"] = filters[0] if len(filters) == 1 else {"and": filters}
-        body = {"type": kind, "timeframe": "Custom", "timePeriod": {"from": f"{start.isoformat()}T00:00:00Z", "to": f"{end.isoformat()}T23:59:59Z"}, "dataset": dataset}
-        url: str | None = f"{ARM}/subscriptions/{subscription}/providers/Microsoft.CostManagement/query?api-version={COST_API}"
+        body = cost_query_body(start, end, dimensions, kind=kind, daily=daily, usage=usage, where=where, also=also)
+        url: str | None = cost_query_url(subscription)
         found: list[tuple] = []
         for _ in range(MAX_PAGES):
-            data = self.client.request("POST", url, headers={**self._headers(), "ClientType": CLIENT_TYPE}, body=body, timeout=60, retries=COST_RETRIES, retry_after_max=COST_WAIT_MAX).json()
+            data = self.cost_query_page(url, body).json()
             properties = data.get("properties") if isinstance(data, dict) else None
             if not isinstance(properties, dict):
                 raise _bad("Cost Management")
@@ -320,6 +329,10 @@ class Arm:
             if not url:
                 return found
         raise TooManyPages(0, f"Cost Management returned more than {MAX_PAGES} pages")
+
+    def cost_query_page(self, url: str, body: dict, *, limit: int | None = None) -> Response:
+        return self.client.request("POST", url, headers={**self._headers(), "ClientType": CLIENT_TYPE}, body=body, timeout=60, retries=COST_RETRIES,
+                                   retry_after_max=COST_WAIT_MAX, limit=limit)
 
     def costs(self, subscription: str, start: dt.date, end: dt.date) -> tuple[dict[str, float], str | None]:
         """Actual cost lines of every resource from start to end (both days included), by lower-case resource id, and their currency.

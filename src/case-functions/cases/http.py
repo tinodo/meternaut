@@ -126,6 +126,8 @@ PRICE_CALL = ("GET", re.compile(re.escape(f"https://{PRICES_HOST}{PRICES_PATH}")
 DOC_PATH = r"(?:(?!\.+(?:/|$))[A-Za-z0-9._~-]{1,100}/?){1,16}"
 GRAPH_HOST = "graph.microsoft.com"
 DIRECTORY_USER = rf"(?:{GUID}|[A-Za-z0-9._+'-]{{1,64}}@[A-Za-z0-9.-]{{1,200}}\.[A-Za-z]{{2,24}})"
+COST_QUERY_CALL = ("POST", re.compile(re.escape(f"https://{ARM_HOST}") + rf"/subscriptions/{GUID}/providers/Microsoft\.CostManagement/query", re.I))
+SUBSCRIPTIONS_CALL = ("GET", re.compile(re.escape(f"https://{ARM_HOST}") + r"/subscriptions", re.I))
 
 
 def directory_calls() -> tuple[tuple[str, "re.Pattern[str]"], ...]:
@@ -153,7 +155,7 @@ def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | No
     calls = (
         PRICE_CALL,
         ("POST", re.compile(arm + r"/providers/Microsoft\.ResourceGraph/resources", re.I)),
-        ("POST", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.CostManagement/query", re.I)),
+        COST_QUERY_CALL,
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.CostManagement/benefitRecommendations", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Consumption/reservationRecommendations", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Advisor/recommendations", re.I)),
@@ -183,7 +185,7 @@ def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | No
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Consumption/pricesheets/default", re.I)),
         # The display name of one subscription (Learn, "Subscriptions - Get"): the address is the subscription itself and nothing after it, so no resource of it is read this way.
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}", re.I)),
-        ("GET", re.compile(arm + r"/subscriptions", re.I)),
+        SUBSCRIPTIONS_CALL,
     )
     if foundry_endpoint is not None:
         calls += foundry_calls(foundry_endpoint)
