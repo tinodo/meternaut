@@ -34,8 +34,9 @@ MAX_TOKENS = 120_000
 MAX_RESPONSES = 14
 SALVAGE_SECONDS = 60.0
 MAX_OUTPUT_TOKENS = 4_096
+RESERVE_TOKENS = harness.BEAT_STEP_TOKENS + MAX_OUTPUT_TOKENS  # what one more model request may use: no request starts unless it fits under the target, except the one that asks for the answer
 MAX_MEASUREMENTS = 6
-MAX_FACTS = 20
+MAX_FACTS = 30
 MAX_SAMPLED = 8
 MAX_RESULT_CHARS = 26_000  # a property of a table row holds at most 32,768 characters
 PREPARE_SECONDS = 180.0
@@ -303,7 +304,7 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
     admitted = None
     prefilled = len(toolbox.log)
     token_target = min(MAX_TOKENS, settings.investigate_max_tokens)
-    if token_target < harness.BEAT_STEP_TOKENS + MAX_OUTPUT_TOKENS:
+    if token_target < RESERVE_TOKENS:
         return "agent-budget", facts
     try:
         admitted = gate.use_stored(spec)
@@ -314,11 +315,11 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
         user_input = _inquiry(question, label, period, handles, control_state, min(MAX_CALLS, settings.investigate_max_calls))
         answer = gate.run(admitted, spec, user_input, lambda name, args: _toolbox_read(toolbox, name, args),
                           max_calls=min(MAX_CALLS, settings.investigate_max_calls), max_seconds=seconds,
-                          max_tokens=token_target, max_responses=MAX_RESPONSES, reserve_tokens=harness.BEAT_STEP_TOKENS + MAX_OUTPUT_TOKENS,
+                          max_tokens=token_target, max_responses=MAX_RESPONSES, reserve_tokens=RESERVE_TOKENS,
                           max_output_tokens=MAX_OUTPUT_TOKENS, salvage=lambda: SALVAGE_SECONDS)
         facts["tokens"] = answer.input_tokens + answer.output_tokens
         facts["forcedAnswer"] = bool(getattr(answer, "salvaged", False))
-        if facts["tokens"] > token_target:
+        if facts["tokens"] > token_target + RESERVE_TOKENS:  # the one request that asks for the answer at the limit may end over the target by what a step reserves
             return "agent-budget", facts
         hypotheses, dropped, examined = _hypotheses(answer.text, toolbox, redact)
         facts.update(hypotheses=len(hypotheses), notes=hypotheses, dropped=dropped, examined=examined)

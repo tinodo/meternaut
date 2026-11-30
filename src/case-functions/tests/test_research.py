@@ -4,7 +4,7 @@ import re
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from support import ENV, FOUNDRY_ENDPOINT, NOW, SUBSCRIPTION, LogCapture, fixed_clock
@@ -156,6 +156,22 @@ class OneShadowInquiry(unittest.TestCase):
         stored = api.record("result")
         self.assertTrue(stored["forcedAnswer"])
         self.assertEqual(stored["examined"], ["what it read"])
+
+    def test_an_answer_that_was_asked_for_at_the_limit_may_end_over_the_target_by_one_step_but_no_more(self):
+        class Forced(ExistingAgent):
+            used = 0
+
+            def run(self, reference, prompt, handler, *, stop, salvage=None, **limits):
+                handler("describe", {"handle": "r1"})
+                return AgentRun(text=json.dumps({"examined": ["what it read"], "findings": []}), input_tokens=self.used, output_tokens=0, responses=research.MAX_RESPONSES + 1,
+                                salvaged=True, calls=[{"name": "describe"}])
+
+        for used, state in ((research.MAX_TOKENS + research.RESERVE_TOKENS, "investigated"), (research.MAX_TOKENS + research.RESERVE_TOKENS + 1, "agent-budget")):
+            with self.subTest(used=used):
+                agent = type("Agent", (Forced,), {"used": used})
+                api = TableAndPolicy()
+                with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", agent):
+                    self.assertEqual(api.run()[-1]["state"], state)
 
     def test_resources_that_cost_the_same_are_sampled_in_an_order_that_the_request_decides(self):
         charged = {f"/subscriptions/s/resourcegroups/g/providers/p/t/{name}": Decimal(1) for name in "abcdefgh"}

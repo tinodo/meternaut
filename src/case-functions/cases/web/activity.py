@@ -288,7 +288,7 @@ def _settings(sample: object) -> list[list[object]]:
         if not isinstance(entry, dict) or not isinstance(entry.get("facts"), dict):
             continue
         who, origin = _who(entry), RESEARCH_ORIGIN.get(entry.get("origin"), "")
-        shown = list(entry["facts"].items())[:20]
+        shown = list(entry["facts"].items())[:30]
         rows.extend([who, origin, _text(name, 96), _shown(value)] for name, value in shown)
         if not shown:
             rows.append([who, origin, "No setting was shown", ""])
