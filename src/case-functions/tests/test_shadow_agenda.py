@@ -96,6 +96,15 @@ class ShadowAgenda(unittest.TestCase):
         self.assertEqual((usd["lane"], usd["currency"], usd["meter"]), ("material", "USD", meter(10)))
         self.assertEqual(exploring["lane"], "exploration")
 
+    def test_a_run_can_leave_a_kind_of_question_out_and_still_fills_its_slot(self):
+        fixture = example()
+        kinds = ("material", "dispersed", "exploration")
+        picked = {agenda.prepare(REQUEST, fixture.get, limit=1, rotation=rotation, lanes=kinds)["selected"][0]["lane"] for rotation in range(9)}
+        self.assertEqual(picked, set(kinds))
+        for lanes in ((), ("attribution", "nonsense")):
+            with self.subTest(lanes=lanes), self.assertRaisesRegex(agenda.AgendaError, "known kinds of question"):
+                agenda.prepare(REQUEST, fixture.get, lanes=lanes)
+
     def test_rejects_an_incomplete_live_pass_without_reading_billed_cells(self):
         fixture = example()
         terminal = fixture.get("finished")

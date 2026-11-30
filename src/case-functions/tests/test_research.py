@@ -4,7 +4,7 @@ import re
 import unittest
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from support import ENV, FOUNDRY_ENDPOINT, NOW, SUBSCRIPTION, LogCapture, fixed_clock
@@ -13,12 +13,14 @@ from cases.foundry import AgentRun, FoundryError, Salvageable, definition_of
 from cases.http import Client, Refused, foundry_calls
 from cases.store import RESEARCH, table_calls
 from cases.toolbox import SPECS
+from cases.web import activity
 from test_billing_shadow import ACCOUNT, METER, OTHER, REQUEST as SNAPSHOT_ID, RESOURCE, Services, answer, group_names
 from test_control import FakeMessage
 from test_web_support import Console, MAYA, OPS
 
 REQUEST = "e" * 32
 LABEL = "Example Processing Hours"
+STATE = "widgets.properties.connectionState.status"
 PERIOD = {"first": "2026-10-01", "last": "2026-10-31"}
 RESEARCH_ENV = {**ENV, "STORE_ACCOUNT_NAME": ACCOUNT, "INVESTIGATE": "true", "FOUNDRY_MODEL_INVESTIGATOR": "aigateway/gpt-5.5"}
 
@@ -88,14 +90,15 @@ class SavedTools:
         if resources != (RESOURCE.lower(),):
             raise AssertionError("inventory was not filtered to exact billed resources")
         self.handles = {"r1": SimpleNamespace(resource_id=RESOURCE, resource_type="microsoft.example/things", name="one")}
+        self.evidence = {"r1": {"type": "things"}}
         return {"r1": "microsoft.example/things"}
 
     def call(self, name, args):
-        self.log.append({"name": name, "ok": True})
-        if name == "metric_summary" and args["handles"] == ["r1"]:
-            self.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30, "unit": "Count"}}}
-        else:
-            raise AssertionError("unexpected evidence access")
+        self.log.append({"name": name, "arguments": args, "ok": True})
+        if name == "metric_summary" and args.get("handles") == ["r1"]:
+            self.evidence["r1"]["metrics"] = {"Operations": {"total": 42, "days": 30, "days_with_data": 30, "unit": "Count"}}
+        elif name == "describe":
+            self.evidence["r1"]["properties"] = {STATE: "Disconnected", "capacity": 2, "sizes": ["Small", "Large"], "shared": False}
         return "{}"
 
 
@@ -114,19 +117,20 @@ class ExistingAgent:
             raise AssertionError("the job did not use a bounded, pinned agent")
         if SUBSCRIPTION in prompt or RESOURCE in prompt or METER in prompt or '"r2"' in prompt:
             raise AssertionError("the prompt contains information outside this question")
-        typed = json.loads(prompt.splitlines()[-1])
-        if typed["charge"] != {"handle": "q1", "meterName": LABEL, "period": PERIOD, "currency": "USD", "actualBilledCost": "12"}:
-            raise AssertionError("the selected charge was not passed as typed evidence")
+        typed = json.loads(prompt)
+        if (set(typed) != {"budget", "beat", "inquiry"} or set(typed["inquiry"]) != {"question", "charge", "startingPoints", "policy"}
+                or typed["budget"] != {"toolCalls": research.MAX_CALLS} or typed["beat"] != {"number": 1, "of": 1, "focus": ["microsoft.example/things"]}
+                or typed["inquiry"]["startingPoints"] != {"r1": "microsoft.example/things"} or typed["inquiry"]["question"] not in agenda.QUESTIONS.values()
+                or typed["inquiry"]["charge"] != {"meter": LABEL, "period": PERIOD, "currency": "USD", "billed": "12", "resources": 1}):
+            raise AssertionError("the question was not passed as typed evidence, or the input holds more than the question")
         result = AgentRun(text="{}", input_tokens=100, output_tokens=20)
         if stop(result) is not None:
             raise AssertionError("the approved fixture was held")
-        for name, args in (("advisor_items", {"offset": None}), ("cost_meters", {"handle": "r1", "type": None, "service": None, "days": 30, "offset": None}),
-                           ("metric_summary", {"handles": ["r2"], "metric": "Operations", "metrics": None, "days": 30, "grain": None})):
-            if json.loads(handler(name, args)).get("error") != "outside-shadow-question":
-                raise AssertionError("the research tool allowed an out-of-scope read")
-        args = {"handles": ["r1"], "metric": "Operations", "metrics": None, "days": 30, "grain": None}
-        handler("metric_summary", args)
-        result.calls = [{"name": "metric_summary"}]
+        if json.loads(handler("advisor_items", {"offset": None})).get("error") != "not-available-in-this-inquiry":
+            raise AssertionError("the comparison with Advisor must stay out of the inquiry")
+        handler("describe", {"handle": "r1"})
+        handler("metric_summary", {"handles": ["r1"], "metric": "Operations", "metrics": None, "days": 30, "grain": None})
+        result.calls = [{"name": "describe"}, {"name": "metric_summary"}]
         result.text = json.dumps({"examined": ["usage of the billed resources"], "findings": [
             {"handles": ["r1"], "basis": "other", "proposal": "investigate", "confidence": 0.6,
              "summary": "Check when the workload needs this charge.", "metric_evidence": [{"handle": "r1", "metric": "Operations", "total": n}]}
@@ -153,6 +157,22 @@ class OneShadowInquiry(unittest.TestCase):
         self.assertTrue(stored["forcedAnswer"])
         self.assertEqual(stored["examined"], ["what it read"])
 
+    def test_an_answer_that_was_asked_for_at_the_limit_may_end_over_the_target_by_one_step_but_no_more(self):
+        class Forced(ExistingAgent):
+            used = 0
+
+            def run(self, reference, prompt, handler, *, stop, salvage=None, **limits):
+                handler("describe", {"handle": "r1"})
+                return AgentRun(text=json.dumps({"examined": ["what it read"], "findings": []}), input_tokens=self.used, output_tokens=0, responses=research.MAX_RESPONSES + 1,
+                                salvaged=True, calls=[{"name": "describe"}])
+
+        for used, state in ((research.MAX_TOKENS + research.RESERVE_TOKENS, "investigated"), (research.MAX_TOKENS + research.RESERVE_TOKENS + 1, "agent-budget")):
+            with self.subTest(used=used):
+                agent = type("Agent", (Forced,), {"used": used})
+                api = TableAndPolicy()
+                with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", agent):
+                    self.assertEqual(api.run()[-1]["state"], state)
+
     def test_resources_that_cost_the_same_are_sampled_in_an_order_that_the_request_decides(self):
         charged = {f"/subscriptions/s/resourcegroups/g/providers/p/t/{name}": Decimal(1) for name in "abcdefgh"}
         charged["/subscriptions/s/resourcegroups/g/providers/p/t/dear"] = Decimal(5)
@@ -160,47 +180,75 @@ class OneShadowInquiry(unittest.TestCase):
         self.assertTrue(all(pick[0].endswith("/dear") and len(pick) == 3 for pick in picks.values()))
         self.assertEqual(picks["one"], agenda.spread(charged, 3, "one"))
         self.assertGreater(len({pick[1:] for pick in picks.values()}), 1)
-    def test_ideas_that_the_measurements_do_not_prove_are_kept_with_a_reason_and_never_held(self):
-        toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
-        toolbox.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30}}}
 
-        def idea(handles, evidence, summary):
-            return {"handles": handles, "basis": "low-usage", "proposal": "investigate", "confidence": 0.5, "summary": summary, "metric_evidence": evidence}
+    def test_ideas_are_held_with_what_code_confirmed_and_dropped_with_a_reason(self):
+        toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
+        toolbox.select((RESOURCE.lower(),))
+        toolbox.evidence["r1"]["metrics"] = {"Operations": {"total": 42, "days": 30, "days_with_data": 30}}
+
+        def idea(handles, evidence, summary, basis="low-usage"):
+            return {"handles": handles, "basis": basis, "proposal": "investigate", "confidence": 0.5, "summary": summary, "metric_evidence": evidence}
         cite = [{"handle": "r1", "metric": "Operations", "total": 42}]
         answer_text = json.dumps({"examined": ["one", 7, "two"], "findings": [
             idea([], cite, "no handle"), idea(["r9"], cite, "unknown handle"), idea(["r1"], [], "no citation"),
-            idea(["r1"], [{"handle": "r1", "metric": "Operations", "total": 41}], "wrong number"), idea(["r1"], cite, "proved")]})
-        held, dropped, examined = research._hypotheses(answer_text, toolbox, {"r1": "microsoft.example/things"}, str)
-        self.assertEqual([item["hypothesis"] for item in held], [])
+            idea(["r1"], [{"handle": "r1", "metric": "Operations", "total": 41}], "wrong number"), idea(["r1"], cite, "proved"),
+            idea(["r1"], [], "idle", "no-usage")]})
+        held, dropped, examined = research._hypotheses(answer_text, toolbox, str)
+        self.assertEqual([(item["hypothesis"], item["confirmed"]) for item in held], [("no citation", False), ("proved", True)])
+        self.assertEqual(held[1]["measurements"], cite)
+        self.assertEqual(held[1]["about"], [{"type": "microsoft.example/things", "name": "one"}])
+        self.assertTrue(all(item["status"] == "needs-independent-review" for item in held))
         self.assertEqual([(item["why"], item["summary"]) for item in dropped],
-                         [("malformed", ""), ("unknown-handle", "unknown handle"), ("no-citations", "no citation"), ("citation-mismatch", "wrong number")])
+                         [("malformed", ""), ("unknown-handle", "unknown handle"), ("citation-mismatch", "wrong number"), ("no-usage-unconfirmed", "idle")])
         self.assertEqual(examined, ["one", "two"])
-        held, dropped, _ = research._hypotheses(json.dumps({"findings": [idea(["r1"], cite, "proved")]}), toolbox, {"r1": "microsoft.example/things"}, str)
-        self.assertEqual(([item["hypothesis"] for item in held], dropped), (["proved"], []))
 
-    def test_selecting_and_describing_billed_resources_do_not_read_rolling_subscription_costs(self):
-        arm = Mock(spec=research.Arm)
-        arm.graph_many.return_value = [{"id": RESOURCE, "type": "microsoft.example/things"}]
-        arm.provider_paths.return_value = {}
-        arm.cost_lines.side_effect = AssertionError("shadow cannot read rolling subscription costs")
-        toolbox = research.QuestionTools(arm, (SUBSCRIPTION,), NOW, [])
-        handles = toolbox.select((RESOURCE.lower(),))
-        described = json.loads(research._toolbox_read(toolbox, handles, "describe", {"handle": "r1"}))
-        self.assertEqual((described["handle"], described["type"]), ("r1", "microsoft.example/things"))
-        self.assertNotIn("cost30d", described)
+    def test_every_tool_but_the_comparison_with_advisor_reaches_the_toolbox(self):
+        toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
+        toolbox.select((RESOURCE.lower(),))
+        self.assertEqual(json.loads(research._toolbox_read(toolbox, "advisor_items", {})), {"error": "not-available-in-this-inquiry"})
+        self.assertEqual(toolbox.log, [])
+        for spec in SPECS:
+            if spec.name not in research.WITHHELD:
+                research._toolbox_read(toolbox, spec.name, {})
+        self.assertEqual({call["name"] for call in toolbox.log}, {spec.name for spec in SPECS} - research.WITHHELD)
+
+    def test_what_the_tools_showed_is_kept_as_typed_facts_and_a_record_that_is_too_long_loses_detail_first(self):
+        toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
+        toolbox.select((RESOURCE.lower(),))
+        toolbox.handles["r2"] = SimpleNamespace(resource_id=RESOURCE + "2", resource_type="microsoft.example/others", name="two")
+        toolbox.evidence["r2"] = {"properties": {"count": 7}, "type": "others"}
+        toolbox.call("describe", {"handle": "r1"})
+        toolbox.call("metric_summary", {"handles": ["r1"], "metric": "Operations"})
+        sample = research._sample(toolbox, {"r1": "microsoft.example/things"}, ["r2"])
+        self.assertEqual([(entry["name"], entry["origin"]) for entry in sample], [("one", "billed"), ("two", "found")])
+        self.assertEqual(sample[0]["facts"], {STATE: "Disconnected", "capacity": 2, "sizes": ["Small", "Large"], "shared": False})
+        self.assertEqual(sample[0]["measurements"], [{"metric": "Operations", "total": 42, "unit": "Count", "days": 30, "daysWithData": 30}])
+        self.assertEqual(research._reads(toolbox, 0, str)[0], {"tool": "describe", "answered": True, "asked": "handle=r1"})
+        self.assertEqual(research._reads(toolbox, 1, str)[0]["asked"], "handles=r1 metric=Operations")
+        big = {"state": "investigated", "sample": [{"name": f"r{n}", "facts": {f"key{k}" + "k" * 80: "v" * 60 for k in range(40)}, "measurements": [{"metric": "m"}]} for n in range(8)],
+               "reads": [{"tool": "describe"}]}
+        kept = research._within_limit(big)
+        self.assertTrue(kept["trimmed"])
+        self.assertNotIn("facts", json.dumps(kept))
+        self.assertEqual((len(kept["sample"]), kept["reads"]), (8, [{"tool": "describe"}]))
+        self.assertNotIn("trimmed", research._within_limit({"state": "investigated", "sample": sample}))
 
     def test_consumes_the_saved_bill_and_holds_only_a_hypothesis_with_verifiable_evidence(self):
         api = TableAndPolicy()
         with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", ExistingAgent):
             event = api.run()[-1]
         self.assertEqual((event["type"], event["state"], event["questions"], event["resources"], event["observations"], event["hypotheses"]),
-                         ("research.finished", "investigated", 1, 1, 1, 1))
+                         ("research.finished", "investigated", 1, 1, 2, 1))
         stored = api.record("result")
         self.assertEqual(stored["policy"]["transition"], "unknown")
         self.assertEqual(stored["meterLabel"], {"name": LABEL, "source": shadow.SOURCE, "state": "read"})
         self.assertEqual(stored["notes"][0]["measurements"], [{"handle": "r1", "metric": "Operations", "total": 42}])
-        self.assertEqual(stored["sample"], [{"type": "microsoft.example/things", "name": "one",
+        self.assertEqual((stored["notes"][0]["confirmed"], stored["notes"][0]["about"]), (True, [{"type": "microsoft.example/things", "name": "one"}]))
+        self.assertEqual(stored["sample"], [{"type": "microsoft.example/things", "name": "one", "origin": "billed",
+                                             "facts": {STATE: "Disconnected", "capacity": 2, "sizes": ["Small", "Large"], "shared": False},
                                              "measurements": [{"metric": "Operations", "total": 42, "unit": "Count", "days": 30, "daysWithData": 30}]}])
+        self.assertEqual(stored["reads"], [{"tool": "describe", "answered": True, "asked": "handle=r1"},
+                                           {"tool": "metric_summary", "answered": True, "asked": "handles=r1 metric=Operations days=30"}])
         self.assertEqual(stored["examined"], ["usage of the billed resources"])
         self.assertEqual([(item["why"], item["summary"]) for item in stored["dropped"]], [("citation-mismatch", "Check when the workload needs this charge.")])
         self.assertEqual((stored["tokens"], event["tokens"]), (120, 120))
@@ -222,9 +270,11 @@ class OneShadowInquiry(unittest.TestCase):
                 self.assertEqual(api.record("result")["meterLabel"], {"source": shadow.SOURCE, "state": reason})
 
     def test_next_model_response_is_refused_when_the_reserved_step_does_not_fit(self):
+        near = research.MAX_TOKENS - 10_000
+
         class AtBudget(ExistingAgent):
             def run(self, reference, prompt, handler, *, stop, **limits):
-                result = AgentRun(text="", input_tokens=35_000, responses=1)
+                result = AgentRun(text="", input_tokens=near, responses=1)
                 reason = stop(result)
                 if reason is None:
                     raise AssertionError("the harness allowed a call without headroom")
@@ -235,7 +285,7 @@ class OneShadowInquiry(unittest.TestCase):
         api = TableAndPolicy()
         with patch.object(research, "QuestionTools", SavedTools), patch.object(research, "Foundry", AtBudget):
             self.assertEqual(api.run()[-1]["state"], "agent-budget")
-        self.assertEqual(api.record("result")["tokens"], 35_000)
+        self.assertEqual(api.record("result")["tokens"], near)
 
     def test_stale_and_out_of_scope_billing_cannot_start_an_agent(self):
         for env, now, state in ((RESEARCH_ENV, NOW + dt.timedelta(days=8), "snapshot-stale"),
@@ -289,12 +339,19 @@ class ResearchLedgerPage(unittest.TestCase):
         console = Console()
         saved = ({"period": PERIOD, "selected": [{"question": "What drives this charge?", "why": "It ranked high.", "billedCost": "3456.789", "currency": "USD", "resourceCount": 48,
                                                   "cellCount": 52}]},
-                 {"state": "investigated", "meterLabel": {"name": LABEL}, "policy": {"transition": "unknown"}, "notes": [{"hypothesis": "<b>Unverified</b>"}],
-                  "sample": [{"type": "microsoft.example/things", "name": "thing-one", "measurements": [{"metric": "BytesIn", "total": 1234567, "unit": "Bytes", "days": 30, "daysWithData": 28},
-                                                                                                    {"metric": "Ratio", "total": 0.5, "unit": "", "days": 30, "daysWithData": 30}]},
-                             {"type": "microsoft.example/things", "name": "thing-two", "measurements": []}],
-                  "examined": ["<i>usage</i> of the resources"],
-                  "dropped": [{"why": "citation-mismatch", "proposal": "investigate", "summary": "<script>idea</script>"}], "tokens": 51234, "forcedAnswer": True})
+                 {"state": "investigated", "meterLabel": {"name": LABEL}, "policy": {"transition": "unknown"},
+                  "notes": [{"hypothesis": "<b>Unverified</b>", "about": [{"type": "microsoft.example/things", "name": "thing-one"}], "confirmed": True},
+                            {"hypothesis": "Needs a person", "confirmed": False}],
+                  "reads": [{"tool": "describe", "answered": True, "asked": "handle=r1"}, {"tool": "neighbors", "answered": True, "asked": "handle=r1 direction=refers_to"},
+                            {"tool": "data_volume", "answered": False, "asked": ""}, {"tool": "<tool>", "answered": True}],
+                  "sample": [{"type": "microsoft.example/things", "name": "thing-one", "origin": "billed",
+                              "facts": {STATE: "Disconnected", "capacity": 2, "ratio": 0.5, "shared": False, "sizes": ["Small", "Large"]},
+                              "measurements": [{"metric": "BytesIn", "total": 1234567, "unit": "Bytes", "days": 30, "daysWithData": 28},
+                                               {"metric": "Ratio", "total": 0.5, "unit": "", "days": 30, "daysWithData": 30}]},
+                             {"type": "microsoft.example/things", "name": "thing-two", "origin": "found", "facts": {}, "measurements": []}],
+                  "examined": ["<i>usage</i> of the resources"], "trimmed": True,
+                  "dropped": [{"why": "citation-mismatch", "proposal": "investigate", "summary": "<script>idea</script>"},
+                              {"why": "no-usage-unconfirmed", "proposal": "delete", "summary": "idle"}], "tokens": 51234, "forcedAnswer": True})
         with patch.object(console.store, "research_get", return_value=saved):
             forbidden = console.get("/ops/research/" + REQUEST, oid=MAYA)
             page = console.get("/ops/research/" + REQUEST, oid=OPS)
@@ -303,13 +360,21 @@ class ResearchLedgerPage(unittest.TestCase):
         self.assertIn("Billed in the period: 3,456.79 USD for this meter, on 48 resources and 52 billing lines.", page.content)
         self.assertIn("Meter name from Cost Management: " + LABEL, page.content)
         for shown in ("thing-one (microsoft.example/things)", "BytesIn", "1,234,567", "28 of 30", "0.50", "No measurement was read", "51,234 model tokens",
-                      "The numbers it cited did not match what the tools returned.", "was asked to write its answer from what it had already read"):
+                      "The numbers it cited did not match what the tools returned.", "was asked to write its answer from what it had already read",
+                      "Resource settings", "handle=r1 direction=refers_to", "What a resource refers to and what refers to it", "Not answered", "Disconnected", "Billed for this charge",
+                      "Found by the AI", "No setting was shown", "Small, Large", "no", "Code confirmed every measurement", "a person has to judge it", "About: thing-one (microsoft.example/things)",
+                      "no measurement that code could confirm backs that claim", "Some detail of what the tools showed was left out"):
             self.assertIn(shown, page.content)
+        self.assertIn(STATE, page.content)
         self.assertIn("&lt;b&gt;Unverified&lt;/b&gt;", page.text)
         self.assertIn("&lt;i&gt;usage&lt;/i&gt; of the resources", page.text)
         self.assertIn("&lt;script&gt;idea&lt;/script&gt;", page.text)
+        self.assertIn("&lt;tool&gt;", page.text)
         self.assertNotIn("<script>idea", page.text)
         self.assertIn("No change is ready", page.content)
+
+    def test_every_tool_has_words_on_the_ledger(self):
+        self.assertEqual({spec.name for spec in SPECS} - set(activity.RESEARCH_READS), set())
 
     def test_a_record_from_before_the_figures_were_kept_still_shows(self):
         console = Console()
