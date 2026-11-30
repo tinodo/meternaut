@@ -109,7 +109,7 @@ class TheStepsRunInTheOperatorAfterTheFunctionsAreListed(unittest.TestCase):
         self.assertIn("if: inputs.action == 'agents-ready'\n", step(READY))
         self.assertIn("id: ready\n", step(READY))
         self.assertIn("if: always() && steps.ready.outcome != 'skipped'\n", step(CLEANUP), "the second line behind the tool's own delete runs when the run was cancelled too, and only when the step started")
-        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow'\n", step(WATCH), "making agents ready does not start the Watch or shadow check")
+        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'\n", step(WATCH), "making agents ready does not start a Watch or shadow job")
 
     def test_no_other_step_runs_for_the_action_and_the_gate_of_ci_runs_for_every_action(self):
         runs_for_it = [title for title, body in blocks() if "inputs.action == 'agents-ready'" in body.split("        run: |")[0]]

@@ -833,6 +833,37 @@ class BillingShadow(unittest.TestCase):
             self.assertNotIn(SECRET, out)
 
 
+class ResearchShadow(unittest.TestCase):
+    def run_check(self, rows, events=()):
+        target = object()
+        out = io.StringIO()
+        with (mock.patch.object(cc.rc, "only_in_actions"), mock.patch.object(cc.rc, "choose_query_path"),
+              mock.patch.object(cc.rc, "query_telemetry", return_value=rows) as query, mock.patch.object(cc.rc, "send_control_message") as send,
+              mock.patch.object(cc, "wait_for_run", return_value=events), mock.patch.object(cc.uuid, "uuid4", return_value=mock.Mock(hex=ID)), redirect_stdout(out)):
+            code = cc.main(["research-shadow", "--storage-account", ACCOUNT, "--insights", INSIGHTS], target)
+        self.assertIn("shadow.finished", query.call_args.args[2])
+        self.assertIn("kind == 'shadow.started'", query.call_args.args[2])
+        self.assertIn("passed == true", query.call_args.args[2])
+        self.assertIn("order by recorded desc", query.call_args.args[2])
+        return code, out.getvalue(), send, target
+
+    def test_selects_a_recent_passing_checkpoint_and_keeps_findings_out_of_public_logs(self):
+        source = "e" * 32
+        code, out, send, target = self.run_check([[source]], [event("research.finished", state="investigated", questions=1, resources=2, observations=1,
+                                                                  hypotheses=1, private=SECRET)])
+        self.assertEqual(code, 0)
+        send.assert_called_once_with(target, ACCOUNT, "research-shadow", ID, queue="cases-control", billing_request=source)
+        self.assertIn("hypotheses held: 1", out)
+        self.assertNotIn(SECRET, out)
+
+    def test_no_checkpoint_does_not_dispatch_a_paid_job(self):
+        for rows in ([], [["malformed"]]):
+            code, out, send, _ = self.run_check(rows)
+            self.assertEqual(code, 1)
+            self.assertIn("No investigation was started", out)
+            send.assert_not_called()
+
+
 class TheStudy(unittest.TestCase):
     """The action study-run: the Operator puts the control message of the job study in the queue and reads the History of that request from the telemetry, and the public log gets counts and plain words."""
 

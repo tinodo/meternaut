@@ -46,6 +46,7 @@ ROUTES: tuple[tuple[str, str, Handler, tuple[str, ...]], ...] = (
     ("GET", "/ops/permissions", ops.permissions, ("ops", "owner")),
     ("GET", "/ops/savings", savings.savings_page, ("ops", "owner")),
     ("GET", "/ops/activity", activity.activity_page, ("ops", "owner")),
+    ("GET", r"/ops/research/(?P<request_id>[a-f0-9]{32})", activity.research_page, ("ops",)),
     ("POST", "/ops/pause", ops.pause_save, ("ops",)),
     ("GET", "/ops/pause", ops.pause_page, ("ops",)),
     ("GET", "/ops/two-people", ops.two_people_page, ("ops", "owner")),

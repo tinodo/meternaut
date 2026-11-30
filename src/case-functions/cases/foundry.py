@@ -399,7 +399,7 @@ class Foundry:
         return found, True
 
     def run(self, agent: str, user_input: str, handler: ToolHandler | None = None, *, max_calls: int = 20, max_seconds: float | None = None,
-            stop: Callable[[AgentRun], str | None] | None = None, max_tokens: int | None = None, soft_seconds: float | None = None,
+            stop: Callable[[AgentRun], str | None] | None = None, max_tokens: int | None = None, soft_seconds: float | None = None, max_output_tokens: int | None = None,
             salvage: Callable[[], float] | None = None) -> AgentRun:
         """Runs the agent on one input, answers each function call of it with `handler`, and returns when the agent gives its text.
 
@@ -435,6 +435,8 @@ class Foundry:
             raise FoundryError("Foundry: max_seconds is not a number above 0")
         if max_tokens is not None and (isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1):
             raise FoundryError("Foundry: max_tokens is not a whole number above 0")
+        if max_output_tokens is not None and (type(max_output_tokens) is not int or max_output_tokens < 1):
+            raise FoundryError("Foundry: max_output_tokens is not a whole number above 0")
         result = AgentRun(text="")
         now = self.client.monotonic
         began = now()
@@ -468,7 +470,7 @@ class Foundry:
                 self.client.deadline = now() + seconds if saved is None else min(saved, now() + seconds)
                 try:
                     item = {"type": "message", "role": "user", "content": [{"type": "input_text", "text": SALVAGE_TEXT}]}
-                    document = self._respond(reference, conversation, [*pending, item], "salvage")
+                    document = self._respond(reference, conversation, [*pending, item], "salvage", max_output_tokens)
                     result.responses += 1
                     self._count(result, document, "salvage")
                     output = self._output(document, "salvage")
@@ -501,7 +503,10 @@ class Foundry:
                         if isinstance(why, Salvageable) and rescue("tokens"):
                             return result
                         raise self._error(f"Foundry run stopped by the harness: {why}")
-                document = self._respond(reference, conversation, pending, purpose)
+                document = self._respond(reference, conversation, pending, purpose, max_output_tokens)
+                if max_output_tokens is not None and (not isinstance(document.get("usage"), dict)
+                        or any(type(document["usage"].get(key)) is not int or document["usage"][key] < 0 for key in ("input_tokens", "output_tokens"))):
+                    raise self._error("Foundry run stopped: the bounded inquiry did not receive usable token counts")
                 result.responses += 1
                 self._count(result, document, purpose)
                 output = self._output(document, purpose)
@@ -540,7 +545,7 @@ class Foundry:
         finally:
             self._forget(conversation, saved)
 
-    def _respond(self, reference: dict, conversation: str, pending: list[dict], purpose: str) -> dict:
+    def _respond(self, reference: dict, conversation: str, pending: list[dict], purpose: str, max_output_tokens: int | None = None) -> dict:
         """One POST of /responses. The first one that the service answers in the life of this client is made again, once, with the other key of the agent reference,
         when the service answers it with an HTTP 400 or 422 that is not about the model: the REST reference and the article on function calling write the key
         differently, and the service may take only one. An answer about the model, its reasoning effort or its function tools (MODEL_TROUBLE) is raised as it is,
@@ -550,7 +555,7 @@ class Foundry:
         first, key = self._key_open and not pending, self._key
         refused = None
         try:
-            document = self._post_response(key, reference, conversation, pending, purpose)
+            document = self._post_response(key, reference, conversation, pending, purpose, max_output_tokens)
         except FoundryError as error:
             if error.status is not None:
                 self._key_open = False
@@ -563,7 +568,7 @@ class Foundry:
         other = AGENT_KEYS[1 - AGENT_KEYS.index(key)]
         reason = refused.words or "no reason given"
         try:
-            document = self._post_response(other, reference, conversation, pending, purpose)
+            document = self._post_response(other, reference, conversation, pending, purpose, max_output_tokens)
         except FoundryError as second:
             if KEY_DEPRECATED.search(second.words.lower()):
                 self._note(f"Foundry {purpose}: the service says that the key {other} is deprecated, so {key} stays, and the first answer is the real one ({reason})")
@@ -574,8 +579,10 @@ class Foundry:
         self._note(f"Foundry {purpose}: the key {key} was refused ({reason}); {other} is used from now on")
         return document
 
-    def _post_response(self, key: str, reference: dict, conversation: str, pending: list[dict], purpose: str) -> dict:
+    def _post_response(self, key: str, reference: dict, conversation: str, pending: list[dict], purpose: str, max_output_tokens: int | None = None) -> dict:
         body = {key: reference, "conversation": conversation, "input": pending}
+        if max_output_tokens is not None:
+            body["max_output_tokens"] = max_output_tokens
         return self._call("POST", "/openai/v1/responses", body, purpose=purpose, timeout=RESPONSE_TIMEOUT, once=True, patient=True)
 
     # -- the calls ------------------------------------------------------------------------------------------------------------------------------

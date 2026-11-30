@@ -242,7 +242,7 @@ class Interface(unittest.TestCase):
                          [("self", "POSITIONAL_OR_KEYWORD", inspect.Parameter.empty), ("agent", "POSITIONAL_OR_KEYWORD", inspect.Parameter.empty),
                           ("user_input", "POSITIONAL_OR_KEYWORD", inspect.Parameter.empty), ("handler", "POSITIONAL_OR_KEYWORD", None),
                           ("max_calls", "KEYWORD_ONLY", 20), ("max_seconds", "KEYWORD_ONLY", None), ("stop", "KEYWORD_ONLY", None), ("max_tokens", "KEYWORD_ONLY", None),
-                          ("soft_seconds", "KEYWORD_ONLY", None), ("salvage", "KEYWORD_ONLY", None)])
+                          ("soft_seconds", "KEYWORD_ONLY", None), ("max_output_tokens", "KEYWORD_ONLY", None), ("salvage", "KEYWORD_ONLY", None)])
         self.assertEqual([f.name for f in dataclasses.fields(FunctionTool)], ["name", "description", "parameters"])
         self.assertEqual([f.name for f in dataclasses.fields(AgentSpec)], ["name", "description", "model", "instructions", "tools", "reasoning_effort"])
         self.assertIsNone(AgentSpec("n", "d", "m", "i").reasoning_effort, "the effort is left out unless a spec asks for one")
@@ -520,6 +520,18 @@ class EnsureAgent(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_a_bounded_inquiry_sends_an_output_limit_and_refuses_a_response_without_usage(self):
+        rig = Rig()
+        answer = reply([call("inspect_resource", {"handle": "r1"})])
+        del answer["usage"]
+        handler = Handler()
+        with self.assertRaisesRegex(FoundryError, "usable token counts"):
+            rig.run(answer, handler=handler, max_output_tokens=2048)
+        requests = [item["body"] for item in rig.service.calls if item["path"].endswith("/responses")]
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0]["max_output_tokens"], 2048)
+        self.assertEqual(handler.calls, [])
+
     def test_a_run_without_tools_makes_a_conversation_asks_once_gives_the_text_and_deletes_the_conversation(self):
         rig = Rig()
         result = rig.run(reply([message("All good.")], 120, 30))

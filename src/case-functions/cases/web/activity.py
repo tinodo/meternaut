@@ -9,7 +9,7 @@ from ..models import INVESTIGATION_TOUCHES, KEPT_INVESTIGATIONS, InvestigationRe
 from . import words
 from .common import counted, kind_text, read
 from .core import Ctx, Response, Safe, fmt, join
-from .layout import head, items, kpi, kpis, link, notice, nowrap, page, paragraph, quoted, table
+from .layout import head, items, kpi, kpis, link, message_page, notice, nowrap, page, paragraph, quoted, table
 
 EARLIER = 10
 WHY = "your role ops or owner lets you see what the AI looked at"
@@ -197,3 +197,62 @@ def activity_page(ctx: Ctx) -> Response:
     if ctx.principal.has("ops"):  # the page of every run is for that role alone
         parts.append(paragraph(link(ctx.url("/ops/runs"), "Every run and every finding")))
     return page(ctx, "What the AI looked at", join(parts), current="/ops/activity", ai=True, why=WHY, wide=True)
+
+
+RESEARCH_STATES = {
+    "investigated": "The Investigator read resource evidence and returned an answer. This does not establish what drove the charge.",
+    "no-question": "The saved bill did not yield a question.",
+    "unattributed": "The charge could not be tied to a supported resource in scope.",
+    "invalid-snapshot": "The billing checkpoint or its scope did not validate.",
+    "snapshot-stale": "The billing evidence was too old to start an inquiry.",
+    "scope-unavailable": "The app could not confirm what it was allowed to read.",
+    "resources-not-observed": "The resources billed for the selected charge were not observed.",
+    "inventory-unavailable": "The scoped inventory could not be read.",
+    "meter-unresolved": "Cost Management did not resolve the selected meter's name. No model was called.",
+    "agent-unavailable": "The safeguards did not admit an existing Investigator version.",
+    "agent-failed": "The Investigator did not finish in the time and service limits available.",
+    "agent-answer-unreadable": "The Investigator did not return a readable answer.",
+    "agent-budget": "The Investigator stopped at the inquiry's response or token budget.",
+    "no-evidence-read": "The Investigator answered without completing an evidence read.",
+}
+RESEARCH_READS = {"describe": "Resource settings", "metric_names": "Available usage measurements", "metric_summary": "Recorded usage"}
+
+
+def research_page(ctx: Ctx, request_id: str) -> Response:
+    agenda, result = ctx.store.research_get(request_id)
+    if agenda is None and result is None:
+        return message_page(ctx, 404, "Research record not found", "No research record was found for this request.", back=("/ops", "Back to operations"))
+    title = "Research Ledger"
+    parts = [head(title, "What Meternaut picked and checked in a read-only inquiry. Nothing on this page is an approval or a saving.")]
+    if agenda is not None:
+        period = agenda.get("period", {})
+        if isinstance(period, dict) and period.get("first") and period.get("last"):
+            parts.append(paragraph(f"Billing period: {_text(period['first'], 16)} to {_text(period['last'], 16)}."))
+        selected = agenda.get("selected")
+        if isinstance(selected, list) and selected and isinstance(selected[0], dict):
+            entry = selected[0]
+            parts.extend((notice("info", "Question selected", _text(entry.get("question"))), paragraph(_text(entry.get("why")))))
+    if result is None:
+        parts.append(notice("warning", "No final result recorded", "The inquiry may still be running or may have stopped before it could save the result."))
+    else:
+        state = result.get("state")
+        explanation = RESEARCH_STATES.get(state, "") if isinstance(state, str) else ""
+        parts.append(paragraph(explanation or "This record did not include a recognized result."))
+        label = result.get("meterLabel")
+        if isinstance(label, dict) and isinstance(label.get("name"), str):
+            parts.append(paragraph(f"Meter name from Cost Management: {_text(label['name'], 120)}."))
+        reads = result.get("reads")
+        if isinstance(reads, list):
+            rows = [[RESEARCH_READS[entry["tool"]], "Answered" if entry.get("answered") is True else "Not answered"]
+                    for entry in reads if isinstance(entry, dict) and isinstance(entry.get("tool"), str) and entry["tool"] in RESEARCH_READS]
+            if rows:
+                parts.append(table("research-reads", "What it read", ["Evidence", "Result"], rows))
+        if result.get("policy") is not None:
+            parts.append(paragraph("The policy check could not establish whether an exact change would be permitted."))
+        notes = result.get("notes")
+        if isinstance(notes, list):
+            for entry in notes:
+                if isinstance(entry, dict):
+                    parts.append(notice("warning", "AI hypothesis, not a recommendation", _text(entry.get("hypothesis"), 500)))
+        parts.append(paragraph("No change is ready. Workload requirements, the exact change, net cost, and comparison with Azure Advisor need separate proof."))
+    return page(ctx, title, join(parts), current="/ops/activity", ai=True, why="your ops role lets you read this private inquiry")

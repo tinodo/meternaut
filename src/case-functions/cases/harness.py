@@ -354,6 +354,27 @@ class Harness:
             raise _refused("lock-differs", "the code that would run is not what the lock says: " + "; ".join(problems[:3]))
         return entry
 
+    def use_stored(self, spec: AgentSpec) -> str:
+        """Bind to an existing matching version without creating or changing an agent."""
+        record = self.again(spec)
+        try:
+            entry = self._admit(spec)
+            saved = self.foundry.read_agent(spec.name)  # type: ignore[attr-defined]
+            if saved is None:
+                raise _refused("stored-missing", "the locked agent is not in the project")
+            version = str(saved.get("version") or "")
+            if not version.isascii() or not version.isdigit():
+                raise _refused("stored-unreadable", "the agent service did not return a version")
+            record.version = version
+            self._verify_definition(spec, entry, record, saved)
+            return f"{spec.name}:{version}"
+        except HarnessRefused as refusal:
+            record.outcome, record.reason = "refused", refusal.reason
+            raise
+        except FoundryError:
+            record.outcome, record.reason = "failed", "service"
+            raise
+
     def code_problems(self, spec: AgentSpec, entry: Mapping) -> list[str]:
         """How the code that is about to run differs from the lock: the definition that it would send, the schemas and the code of its tools, and the module of the tools."""
         assert self.lock is not None
@@ -388,6 +409,10 @@ class Harness:
             raise _refused("stored-missing", "the agent is not in the project after it was made")
         if str(latest.get("version")) != version:
             raise _refused("version-moved", "a newer version of the agent appeared while the run was being prepared")
+        self._verify_definition(spec, entry, record, latest)
+
+    def _verify_definition(self, spec: AgentSpec, entry: Mapping, record: RunRecord, latest: Mapping) -> None:
+        assert self.lock is not None
         definition = latest.get("definition") if isinstance(latest.get("definition"), dict) else {}
         differences = lockfile.compare(entry, lockfile.facts_of(definition, self.lock.ignored))
         certain = [difference for difference in differences if difference.certain]
@@ -399,7 +424,8 @@ class Harness:
 
     # -- during a run ----------------------------------------------------------------------------------------------------------------------------
     def run(self, reference: str, spec: AgentSpec, user_input: str, handler: ToolHandler | None, *, max_calls: int | None = None, max_seconds: float,
-            max_tokens: int | None = None, soft_seconds: float | None = None, salvage: Callable[[], float] | None = None) -> AgentRun:
+            max_tokens: int | None = None, soft_seconds: float | None = None, salvage: Callable[[], float] | None = None,
+            max_responses: int | None = None, reserve_tokens: int = 0, max_output_tokens: int | None = None) -> AgentRun:
         """Runs the agent through the Foundry loop with the guard on its tool calls and the brake before each request to its model. The budget of tool calls is the harness's (Budget)
         unless the caller gives one: the Skeptic has no tools, so its caller gives 0. A caller that gives `max_tokens` has the agent told to stop calling tools once its run has used that many
         tokens (it then gives its answer), and the brake stops the run at twice that (beat_limit): the tokens of a beat are a budget, and an agent that goes on after it is a loop. A beat can come to
@@ -423,6 +449,10 @@ class Harness:
             if switches.pulled(self.store, *STOPPING):  # type: ignore[arg-type]
                 record.breach = record.breach or "switch"
                 return "the switch investigation or the switch all is pulled, or cannot be read"
+            if ((max_responses is not None and progress.responses >= max_responses)
+                    or (reserve_tokens and (max_tokens is None or record.tokens + reserve_tokens > max_tokens))):
+                record.breach = "request-budget"
+                return "no further model response fits the inquiry budget"
             if record.tokens >= limit:
                 if beat:
                     record.over = True  # a failed beat, not a trip, unless the run gives its answer when it is asked once more (`salvage`)
@@ -437,6 +467,7 @@ class Harness:
         try:
             result = self.foundry.run(reference, user_input, handle, max_calls=calls, max_seconds=max_seconds, stop=stop,  # type: ignore[attr-defined]
                                       **({"max_tokens": max_tokens} if max_tokens else {}), **({"soft_seconds": soft_seconds} if soft_seconds is not None else {}),
+                                      **({"max_output_tokens": max_output_tokens} if max_output_tokens is not None else {}),
                                       **({"salvage": salvage} if salvage is not None else {}))
         except FoundryError as error:
             partial = getattr(error, "partial", None)

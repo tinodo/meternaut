@@ -47,6 +47,16 @@ class Checkpoint(Record):
     evidence: dict
 
 
+def checked_finish(result: object) -> dict:
+    if (not isinstance(result, dict) or result.keys() != {"ok", "reason", *RESULT_COUNTS} or type(result["ok"]) is not bool
+            or result["reason"] not in RESULT_REASONS or any(type(result[name]) is not int or result[name] < 0 for name in RESULT_COUNTS)):
+        raise StoreError("the shadow checkpoint has invalid fields")
+    if (result["read"] > result["subscriptions"] or sum(result[name] for name in ("matched", "empty", "gaps")) != result["read"] * len(bill.BASES) * len(bill.DETAILS)
+            or result["ok"] != (not result["reason"] and result["read"] == result["subscriptions"] and result["gaps"] == 0 and result["matched"] > 0)):
+        raise StoreError("the shadow checkpoint has inconsistent coverage")
+    return result
+
+
 class ShadowStore(TableStore):
     def _ensure(self, table: str) -> None:
         if table != TABLE:
@@ -73,27 +83,25 @@ class ShadowStore(TableStore):
             result = Checkpoint.from_json(row["data"]).evidence
         except (KeyError, TypeError, ValueError, RecursionError):
             raise StoreError("the shadow checkpoint is unreadable") from None
-        if (not isinstance(result, dict) or result.keys() != {"ok", "reason", *RESULT_COUNTS} or type(result["ok"]) is not bool
-                or result["reason"] not in RESULT_REASONS or any(type(result[name]) is not int or result[name] < 0 for name in RESULT_COUNTS)):
-            raise StoreError("the shadow checkpoint has invalid fields")
-        if (result["read"] > result["subscriptions"] or sum(result[name] for name in ("matched", "empty", "gaps")) != result["read"] * len(bill.BASES) * len(bill.DETAILS)
-                or result["ok"] != (not result["reason"] and result["read"] == result["subscriptions"] and result["gaps"] == 0 and result["matched"] > 0)):
-            raise StoreError("the shadow checkpoint has inconsistent coverage")
-        return result
+        return checked_finish(result)
+
+
+def receipt_bytes(item: object) -> bytes:
+    return json.dumps(item, separators=(",", ":"), sort_keys=True, ensure_ascii=True).encode("ascii") + b"\n"
 
 
 def _parts(store: ShadowStore, request: str, key: str, items: Iterable[object]) -> tuple[int, str]:
     digest = hashlib.sha256()
     parts, size, batch = 0, 0, []
     for item in items:
-        encoded = json.dumps(item, separators=(",", ":"), sort_keys=True, ensure_ascii=True)
-        digest.update(encoded.encode("ascii") + b"\n")
-        if size + len(encoded) + 1 > PART_SIZE and batch:
+        encoded = receipt_bytes(item)
+        digest.update(encoded)
+        if size + len(encoded) > PART_SIZE and batch:
             parts += 1
             store.append(request, f"{key}-{parts:04d}", {"items": batch})
             size, batch = 0, []
         batch.append(item)
-        size += len(encoded) + 1
+        size += len(encoded)
     if batch:
         parts += 1
         store.append(request, f"{key}-{parts:04d}", {"items": batch})

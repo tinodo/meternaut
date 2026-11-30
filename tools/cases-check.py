@@ -84,6 +84,27 @@ SHADOW_REASONS = {
     "scope-unavailable": "The app's managed identity had no subscription it could check.",
     "checkpoint-unavailable": "The private billing checkpoint could not be saved or read back.",
 }
+RESEARCH_JOB = "research-shadow"
+RESEARCH_ENDS = ("research.finished", "run.failed")
+RESEARCH_STATES = {
+    "investigated": "The Investigator returned a shadow answer. Any hypotheses remain held; no finding was published.",
+    "no-question": "The billing snapshot did not yield a question.",
+    "unattributed": "The chosen charge could not be tied to a supported resource in scope.",
+    "invalid-snapshot": "The billing checkpoint or its scope did not validate.",
+    "snapshot-stale": "The saved billing checkpoint is too old for this run.",
+    "scope-unavailable": "The app could not confirm the current authorized scope.",
+    "resources-not-observed": "The resources billed for the selected charge were not observed in the scoped inventory.",
+    "inventory-unavailable": "The scoped inventory could not be read.",
+    "meter-unresolved": "The selected meter's name could not be verified in Cost Management. No model was called.",
+    "agent-unavailable": "No existing Investigator version was admitted by the lock and safeguards.",
+    "agent-failed": "The Investigator did not finish inside the available service and run limits.",
+    "agent-answer-unreadable": "The Investigator did not return a readable answer.",
+    "agent-budget": "The Investigator stopped at the inquiry's response or token budget.",
+    "no-evidence-read": "The Investigator answered without completing an evidence read.",
+    "paused": "The app or the investigation is paused, or the switches could not be read.",
+    "checkpoint-unavailable": "The private billing or research checkpoint could not be read or saved.",
+    "configuration-unavailable": "The app settings needed for research could not be read.",
+}
 AGENTS = ("meternaut-investigator", "meternaut-skeptic", "meternaut-scholar")  # the names that a line may show: the three agents, and no other text
 
 
@@ -723,6 +744,38 @@ def command_shadow(args, azure: Azure) -> int:
     return 0
 
 
+def command_research(args, azure: Azure) -> int:
+    rc.only_in_actions()
+    insights = rc.check_insights(args.insights)
+    rc.choose_query_path(azure, args.query_via, insights)
+    query = (f"let billing = traces | where timestamp > ago(7d) and message startswith '{EVENT_PREFIX}' "
+             f"| extend event=parse_json(substring(message, {len(EVENT_PREFIX)})) "
+             "| project kind=tostring(event.type), request=tostring(event.requestId), "
+             "passed=tobool(event.ok), recorded=todatetime(tostring(event.ts)); "
+             "billing | where kind == 'shadow.started' and recorded > ago(7d) and recorded <= now() "
+             "| where request in (billing | where kind == 'shadow.finished' and passed == true | project request) "
+             "| order by recorded desc, request asc | take 1 | project request")
+    rows = rc.query_telemetry(azure, insights, query)
+    billing = rows[0][0] if rows and isinstance(rows[0], list) and rows[0] else None
+    if not isinstance(billing, str) or not re.fullmatch(r"[a-f0-9]{32}", billing):
+        print("No recent passing billing checkpoint was found. No investigation was started.")
+        return 1
+    request_id = uuid.uuid4().hex
+    rc.send_control_message(azure, args.storage_account, RESEARCH_JOB, request_id, queue=CONTROL_QUEUE, billing_request=billing)
+    print(f"Requested one read-only inquiry (request {request_id}). Open /ops/research/{request_id} in the app for the private record.", flush=True)
+    events = wait_for_run(azure, insights, request_id, args.minutes, counts_only=True, ends=RESEARCH_ENDS, late=lambda _: [], strict=False)
+    result = next((event for event in events if event["type"] == "research.finished"), None)
+    if result is None:
+        print("No completed research result was read back. No retry was started.")
+        return 1
+    state = word(result.get("state"), 40)
+    print(f"Questions selected: {figure(result.get('questions'))}; resources observed: {figure(result.get('resources'))}; "
+          f"evidence reads answered: {figure(result.get('observations'))}; hypotheses held: {figure(result.get('hypotheses'))}.")
+    print(RESEARCH_STATES.get(state, "The research result was not recognized. Inspect the private ledger."))
+    return 0 if (state == "investigated" and whole(result.get("questions")) == 1 and (whole(result.get("resources")) or 0) > 0
+                 and (whole(result.get("observations")) or 0) > 0) else 1
+
+
 def main(argv=None, azure: Azure | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -754,11 +807,16 @@ def main(argv=None, azure: Azure | None = None) -> int:
     shadow.add_argument("--insights", required=True)
     shadow.add_argument("--minutes", type=float, default=30)
     rc.add_query_via(shadow)
+    research = commands.add_parser(RESEARCH_JOB, help="ask for one read-only investigation of the latest verified billing snapshot")
+    research.add_argument("--storage-account", required=True)
+    research.add_argument("--insights", required=True)
+    research.add_argument("--minutes", type=float, default=12)
+    rc.add_query_via(research)
     args = parser.parse_args(argv)
     azure = azure or Azure()
     try:
         return {"whoami": rc.command_whoami, "functions": command_functions, "run": command_run, "study": command_study, "ready": command_ready,
-                SHADOW_JOB: command_shadow}[args.command](args, azure)
+                SHADOW_JOB: command_shadow, RESEARCH_JOB: command_research}[args.command](args, azure)
     except Problem as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
