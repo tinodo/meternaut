@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import re
 import time
@@ -21,7 +22,7 @@ from .loop_config import STORE_ACCOUNT_NAME
 from .memory_store import stamp, utc_now
 from .models import StoreError
 from .redact import Redactor
-from .roles import RoleError
+from .roles import RoleError, clean_text
 from .store import KEY, RESEARCH as TABLE, SWITCHES, TableStore
 from .toolbox import SCOPE_ID, Toolbox, type_of_id
 
@@ -33,6 +34,7 @@ MAX_CALLS = 6
 MAX_TOKENS = 60_000
 MAX_RESPONSES = 3
 MAX_OUTPUT_TOKENS = 2_048
+MAX_MEASUREMENTS = 8
 PREPARE_SECONDS = 180.0
 INVESTIGATE_SECONDS = 180.0
 LEDGER_SECONDS = 30.0
@@ -86,7 +88,8 @@ def _read_back(st: ResearchStore, request: str, history: History) -> None:
     state = record.get("state")
     if state not in RESULTS or any(type(record.get(key)) is not int or record[key] < 0 for key in fields):
         raise StoreError("the research result has invalid fields")
-    history.emit("research.finished", state=state, **{key: record[key] for key in fields})
+    tokens = {"tokens": record["tokens"]} if type(record.get("tokens")) is int and record["tokens"] >= 0 else {}
+    history.emit("research.finished", state=state, **{key: record[key] for key in fields}, **tokens)
 
 
 def _policy_states(arm: Arm, subscriptions: tuple[str, ...], resources: tuple[str, ...]) -> dict:
@@ -162,27 +165,55 @@ def _toolbox_read(toolbox: Toolbox, handles: dict[str, str], name: str, args: di
     return json.dumps({key: value for key, value in data.items() if key not in ("cost30d", "cost_by_service")}, ensure_ascii=True)
 
 
-def _hypotheses(answer: str, toolbox: Toolbox, handles: dict[str, str], redact: Redactor) -> list[dict]:
-    findings, _ = parse_answer(answer)
-    hypotheses = []
+def _hypotheses(answer: str, toolbox: Toolbox, handles: dict[str, str], redact: Redactor) -> tuple[list[dict], list[dict], list[str]]:
+    """What the answer held and what it did not: the ideas that its cited measurements prove, the ideas that they do not (with the reason, in a word), and what it says that it examined."""
+    findings, examined = parse_answer(answer)
+    hypotheses, dropped = [], []
     for index, raw in enumerate(findings[:4], 1):
         finding, claimed, citations = parse_finding(index, raw)
-        if finding.reason or not claimed or not set(claimed).issubset(handles) or not isinstance(citations, list) or not citations:
-            continue
-        checked = []
-        for item in citations[:12]:
-            if not isinstance(item, dict):
-                break
-            handle, metric, value = item.get("handle"), item.get("metric"), item.get("total")
-            if (not isinstance(handle, str) or handle not in claimed or not isinstance(metric, str)
-                    or type(value) not in (int, float) or _metrics(toolbox.evidence, handle).get(metric) != value):
-                break
-            checked.append({"handle": handle, "metric": metric, "total": value})
-        if len(checked) != len(citations) or {item["handle"] for item in checked} != set(claimed):
-            continue
-        hypotheses.append({"handles": claimed, "basis": finding.basis, "hypothesis": redact(finding.summary), "measurements": checked,
-                           "status": "needs-independent-review", "blockers": BLOCKERS})
-    return hypotheses
+        checked: list[dict] = []
+        if finding.reason or not claimed:
+            why = "malformed"
+        elif not set(claimed).issubset(handles):
+            why = "unknown-handle"
+        elif not isinstance(citations, list) or not citations:
+            why = "no-citations"
+        else:
+            for item in citations[:12]:
+                if not isinstance(item, dict):
+                    break
+                handle, metric, value = item.get("handle"), item.get("metric"), item.get("total")
+                if (not isinstance(handle, str) or handle not in claimed or not isinstance(metric, str)
+                        or type(value) not in (int, float) or _metrics(toolbox.evidence, handle).get(metric) != value):
+                    break
+                checked.append({"handle": handle, "metric": metric, "total": value})
+            matched = len(checked) == len(citations) and {item["handle"] for item in checked} == set(claimed)
+            why = "" if matched else "citation-mismatch"
+        if not why:
+            hypotheses.append({"handles": claimed, "basis": finding.basis, "hypothesis": redact(finding.summary), "measurements": checked,
+                               "status": "needs-independent-review", "blockers": BLOCKERS})
+        else:
+            dropped.append({"why": why, "basis": finding.basis, "proposal": finding.proposal, "summary": redact(finding.summary)})
+    return hypotheses, dropped, [redact(phrase) for phrase in examined]
+
+
+def _number(value: object) -> int | float | None:
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+def _sample(toolbox: Toolbox, handles: dict[str, str]) -> list[dict]:
+    """What each sampled resource is and what the tools measured of it: the type, the name, and the totals that the Investigator was shown. A private record for the operations role."""
+    sample = []
+    for handle, kind in handles.items():
+        resource = toolbox.handles.get(handle)
+        metrics = toolbox.evidence.get(handle, {}).get("metrics")
+        measurements = []
+        for metric, aggregate in (list(metrics.items())[:MAX_MEASUREMENTS] if isinstance(metrics, dict) else []):
+            if isinstance(aggregate, dict):
+                measurements.append({"metric": clean_text(metric, 80), "total": _number(aggregate.get("total")), "unit": clean_text(aggregate.get("unit") or "", 24),
+                                     "days": _number(aggregate.get("days")), "daysWithData": _number(aggregate.get("days_with_data"))})
+        sample.append({"type": kind, "name": clean_text(getattr(resource, "name", ""), 100), "measurements": measurements})
+    return sample
 
 
 def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStore, arm: Arm, resources: tuple[str, ...], question: Mapping, period: Mapping,
@@ -246,8 +277,8 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
         facts["tokens"] = answer.input_tokens + answer.output_tokens
         if facts["tokens"] > token_target:
             return "agent-budget", facts
-        hypotheses = _hypotheses(answer.text, toolbox, handles, redact)
-        facts.update(hypotheses=len(hypotheses), notes=hypotheses)
+        hypotheses, dropped, examined = _hypotheses(answer.text, toolbox, handles, redact)
+        facts.update(hypotheses=len(hypotheses), notes=hypotheses, dropped=dropped, examined=examined)
         return ("investigated" if any(call["ok"] for call in toolbox.log[prefilled:]) else "no-evidence-read"), facts
     except FoundryError as error:
         partial = getattr(error, "partial", None)
@@ -261,7 +292,8 @@ def _explore(settings: config.Settings, env: Mapping[str, str], st: ResearchStor
     finally:
         facts.update(agentVersion=admitted,
                      observations=sum(bool(call["ok"]) for call in toolbox.log[prefilled:]),
-                     reads=[{"tool": call["name"], "answered": call["ok"]} for call in toolbox.log[prefilled:]])
+                     reads=[{"tool": call["name"], "answered": call["ok"]} for call in toolbox.log[prefilled:]],
+                     sample=_sample(toolbox, handles))
         gate.close()
 
 
