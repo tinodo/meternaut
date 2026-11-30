@@ -86,13 +86,13 @@ class SavedTools:
     def select(self, resources):
         if resources != (RESOURCE.lower(),):
             raise AssertionError("inventory was not filtered to exact billed resources")
-        self.handles = {"r1": SimpleNamespace(resource_id=RESOURCE, resource_type="microsoft.example/things")}
+        self.handles = {"r1": SimpleNamespace(resource_id=RESOURCE, resource_type="microsoft.example/things", name="one")}
         return {"r1": "microsoft.example/things"}
 
     def call(self, name, args):
         self.log.append({"name": name, "ok": True})
         if name == "metric_summary" and args["handles"] == ["r1"]:
-            self.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30}}}
+            self.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30, "unit": "Count"}}}
         else:
             raise AssertionError("unexpected evidence access")
         return "{}"
@@ -126,7 +126,7 @@ class ExistingAgent:
         args = {"handles": ["r1"], "metric": "Operations", "metrics": None, "days": 30, "grain": None}
         handler("metric_summary", args)
         result.calls = [{"name": "metric_summary"}]
-        result.text = json.dumps({"findings": [
+        result.text = json.dumps({"examined": ["usage of the billed resources"], "findings": [
             {"handles": ["r1"], "basis": "other", "proposal": "investigate", "confidence": 0.6,
              "summary": "Check when the workload needs this charge.", "metric_evidence": [{"handle": "r1", "metric": "Operations", "total": n}]}
             for n in (42, 900)]})
@@ -134,6 +134,24 @@ class ExistingAgent:
 
 
 class OneShadowInquiry(unittest.TestCase):
+    def test_ideas_that_the_measurements_do_not_prove_are_kept_with_a_reason_and_never_held(self):
+        toolbox = SavedTools(None, (SUBSCRIPTION,), NOW, [])
+        toolbox.evidence["r1"] = {"metrics": {"Operations": {"total": 42, "days": 30, "days_with_data": 30}}}
+
+        def idea(handles, evidence, summary):
+            return {"handles": handles, "basis": "low-usage", "proposal": "investigate", "confidence": 0.5, "summary": summary, "metric_evidence": evidence}
+        cite = [{"handle": "r1", "metric": "Operations", "total": 42}]
+        answer_text = json.dumps({"examined": ["one", 7, "two"], "findings": [
+            idea([], cite, "no handle"), idea(["r9"], cite, "unknown handle"), idea(["r1"], [], "no citation"),
+            idea(["r1"], [{"handle": "r1", "metric": "Operations", "total": 41}], "wrong number"), idea(["r1"], cite, "proved")]})
+        held, dropped, examined = research._hypotheses(answer_text, toolbox, {"r1": "microsoft.example/things"}, str)
+        self.assertEqual([item["hypothesis"] for item in held], [])
+        self.assertEqual([(item["why"], item["summary"]) for item in dropped],
+                         [("malformed", ""), ("unknown-handle", "unknown handle"), ("no-citations", "no citation"), ("citation-mismatch", "wrong number")])
+        self.assertEqual(examined, ["one", "two"])
+        held, dropped, _ = research._hypotheses(json.dumps({"findings": [idea(["r1"], cite, "proved")]}), toolbox, {"r1": "microsoft.example/things"}, str)
+        self.assertEqual(([item["hypothesis"] for item in held], dropped), (["proved"], []))
+
     def test_selecting_and_describing_billed_resources_do_not_read_rolling_subscription_costs(self):
         arm = Mock(spec=research.Arm)
         arm.graph_many.return_value = [{"id": RESOURCE, "type": "microsoft.example/things"}]
@@ -155,6 +173,11 @@ class OneShadowInquiry(unittest.TestCase):
         self.assertEqual(stored["policy"]["transition"], "unknown")
         self.assertEqual(stored["meterLabel"], {"name": LABEL, "source": shadow.SOURCE, "state": "read"})
         self.assertEqual(stored["notes"][0]["measurements"], [{"handle": "r1", "metric": "Operations", "total": 42}])
+        self.assertEqual(stored["sample"], [{"type": "microsoft.example/things", "name": "one",
+                                             "measurements": [{"metric": "Operations", "total": 42, "unit": "Count", "days": 30, "daysWithData": 30}]}])
+        self.assertEqual(stored["examined"], ["usage of the billed resources"])
+        self.assertEqual([(item["why"], item["summary"]) for item in stored["dropped"]], [("citation-mismatch", "Check when the workload needs this charge.")])
+        self.assertEqual((stored["tokens"], event["tokens"]), (120, 120))
         self.assertEqual((stored["decisionReady"], stored["advisor"]), (False, "not-compared"))
         self.assertNotIn(SUBSCRIPTION, json.dumps(event))
         self.assertNotIn(LABEL, json.dumps(event))
@@ -238,13 +261,35 @@ class OneShadowInquiry(unittest.TestCase):
 class ResearchLedgerPage(unittest.TestCase):
     def test_ledger_requires_ops_and_escapes_held_model_text(self):
         console = Console()
-        saved = ({"period": PERIOD, "selected": [{"question": "What drives this charge?", "why": "It ranked high."}]},
-                 {"state": "investigated", "meterLabel": {"name": LABEL}, "policy": {"transition": "unknown"}, "notes": [{"hypothesis": "<b>Unverified</b>"}]})
+        saved = ({"period": PERIOD, "selected": [{"question": "What drives this charge?", "why": "It ranked high.", "billedCost": "3456.789", "currency": "USD", "resourceCount": 48,
+                                                  "cellCount": 52}]},
+                 {"state": "investigated", "meterLabel": {"name": LABEL}, "policy": {"transition": "unknown"}, "notes": [{"hypothesis": "<b>Unverified</b>"}],
+                  "sample": [{"type": "microsoft.example/things", "name": "thing-one", "measurements": [{"metric": "BytesIn", "total": 1234567, "unit": "Bytes", "days": 30, "daysWithData": 28},
+                                                                                                    {"metric": "Ratio", "total": 0.5, "unit": "", "days": 30, "daysWithData": 30}]},
+                             {"type": "microsoft.example/things", "name": "thing-two", "measurements": []}],
+                  "examined": ["<i>usage</i> of the resources"],
+                  "dropped": [{"why": "citation-mismatch", "proposal": "investigate", "summary": "<script>idea</script>"}], "tokens": 51234})
         with patch.object(console.store, "research_get", return_value=saved):
             forbidden = console.get("/ops/research/" + REQUEST, oid=MAYA)
             page = console.get("/ops/research/" + REQUEST, oid=OPS)
         self.assertEqual((forbidden.status, page.status), (403, 200))
         self.assertIn("What drives this charge?", page.content)
+        self.assertIn("Billed in the period: 3,456.79 USD for this meter, on 48 resources and 52 billing lines.", page.content)
         self.assertIn("Meter name from Cost Management: " + LABEL, page.content)
+        for shown in ("thing-one (microsoft.example/things)", "BytesIn", "1,234,567", "28 of 30", "0.50", "No measurement was read", "51,234 model tokens",
+                      "The numbers it cited did not match what the tools returned."):
+            self.assertIn(shown, page.content)
         self.assertIn("&lt;b&gt;Unverified&lt;/b&gt;", page.text)
+        self.assertIn("&lt;i&gt;usage&lt;/i&gt; of the resources", page.text)
+        self.assertIn("&lt;script&gt;idea&lt;/script&gt;", page.text)
+        self.assertNotIn("<script>idea", page.text)
+        self.assertIn("No change is ready", page.content)
+
+    def test_a_record_from_before_the_figures_were_kept_still_shows(self):
+        console = Console()
+        saved = ({"period": PERIOD, "selected": [{"question": "What drives this charge?", "why": "It ranked high."}]}, {"state": "investigated", "reads": []})
+        with patch.object(console.store, "research_get", return_value=saved):
+            page = console.get("/ops/research/" + REQUEST, oid=OPS)
+        self.assertEqual(page.status, 200)
+        self.assertNotIn("Billed in the period", page.content)
         self.assertIn("No change is ready", page.content)

@@ -793,7 +793,7 @@ def command_research(args, azure: Azure) -> int:
         return 1
     state = word(result.get("state"), 40)
     print(f"Questions selected: {figure(result.get('questions'))}; resources observed: {figure(result.get('resources'))}; "
-          f"evidence reads answered: {figure(result.get('observations'))}; hypotheses held: {figure(result.get('hypotheses'))}.")
+          f"evidence reads answered: {figure(result.get('observations'))}; hypotheses held: {figure(result.get('hypotheses'))}; model tokens used: {figure(result.get('tokens'))}.")
     print(RESEARCH_STATES.get(state, "The research result was not recognized. Inspect the private ledger."))
     return 0 if (state == "investigated" and whole(result.get("questions")) == 1 and (whole(result.get("resources")) or 0) > 0
                  and (whole(result.get("observations")) or 0) > 0) else 1

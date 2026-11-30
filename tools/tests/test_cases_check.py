@@ -869,10 +869,10 @@ class ResearchShadow(unittest.TestCase):
                            (self.STALE, "2026-11-20T10:00:00Z", "2026-11-20T10:12:00Z", True))
         rows += [["2026-11-30T17:00:00Z", line(event("shadow.finished", requestId=self.OLDER, ts="2026-11-30T17:00:00Z", ok=True))], ["x"], ["2026-11-30T17:01:00Z", "not an event"]]
         code, out, send, target = self.run_check(rows, [event("research.finished", state="investigated", questions=1, resources=2, observations=1,
-                                                              hypotheses=1, private=SECRET)])
+                                                              hypotheses=1, tokens=51234, private=SECRET)])
         self.assertEqual(code, 0)
         send.assert_called_once_with(target, ACCOUNT, "research-shadow", ID, queue="cases-control", billing_request=self.NEWEST)
-        self.assertIn("hypotheses held: 1", out)
+        self.assertIn("hypotheses held: 1; model tokens used: 51234.", out)
         self.assertNotIn(SECRET, out)
 
     def test_no_recent_passing_check_does_not_dispatch_a_paid_job(self):

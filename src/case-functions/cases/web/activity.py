@@ -1,8 +1,12 @@
 """What the AI looked at, for the roles ops and owner: the latest investigation as its two AIs left it, and which kinds of resource its tools read (docs/proposals/23).
 
 It shows what the app kept of each investigation (cases/activity.py): no name, tag, id or amount of money; the labels that the AI used inside a run (r1, r53) stay as written. It changes nothing.
+The one exception is the Research Ledger (`research_page`), the private record of one inquiry for the role ops: it names the few resources that were sampled and gives the sum, added up by code, of the charge that the question is about.
 """
 from __future__ import annotations
+
+import re
+from decimal import Decimal, InvalidOperation
 
 from ..brief import BASIS_WORDS, plain, without_ids
 from ..models import INVESTIGATION_TOUCHES, KEPT_INVESTIGATIONS, InvestigationRecord
@@ -216,6 +220,49 @@ RESEARCH_STATES = {
     "no-evidence-read": "The Investigator answered without completing an evidence read.",
 }
 RESEARCH_READS = {"describe": "Resource settings", "metric_names": "Available usage measurements", "metric_summary": "Recorded usage"}
+RESEARCH_WHY = {"malformed": "The idea was not well formed.", "unknown-handle": "It named a resource that no tool had shown.", "no-citations": "It cited no measurement.",
+                "citation-mismatch": "The numbers it cited did not match what the tools returned."}
+
+
+def _amount(value: object) -> str:
+    """A figure that code worked out, with two decimals and a thousands separator; '' when it is not a plain number."""
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return ""
+    return f"{number:,.2f}" if number.is_finite() else ""
+
+
+def _measured(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "no data"
+    return f"{value:,}" if isinstance(value, int) else f"{value:,.2f}"
+
+
+def _billed(entry: dict) -> str:
+    """The charge that the question is about, as code added it up from the saved bill."""
+    amount, currency = _amount(entry.get("billedCost")), entry.get("currency")
+    if not amount or not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+        return ""
+    return (f"Billed in the period: {amount} {currency} for this meter, on {_count(entry.get('resourceCount'))} resources and {_count(entry.get('cellCount'))} billing lines. "
+            "Source: Cost Management actual cost, added up by code.")
+
+
+def _sampled(sample: object) -> list[list[object]]:
+    """One row for each measurement that the tools showed of each sampled resource."""
+    rows: list[list[object]] = []
+    for entry in sample[:3] if isinstance(sample, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        who = f"{_text(entry.get('name'), 80) or 'a resource'} ({_text(entry.get('type'), 80)})"
+        measured = [item for item in entry.get("measurements", []) if isinstance(item, dict)][:8] if isinstance(entry.get("measurements"), list) else []
+        if not measured:
+            rows.append([who, "No measurement was read", "", "", ""])
+        for item in measured:
+            days, with_data = item.get("days"), item.get("daysWithData")
+            rows.append([who, _text(item.get("metric"), 80), _measured(item.get("total")), _text(item.get("unit"), 24),
+                         f"{_count(with_data)} of {_count(days)}" if days is not None and with_data is not None else "unknown"])
+    return rows
 
 
 def research_page(ctx: Ctx, request_id: str) -> Response:
@@ -230,8 +277,11 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
             parts.append(paragraph(f"Billing period: {_text(period['first'], 16)} to {_text(period['last'], 16)}."))
         selected = agenda.get("selected")
         if isinstance(selected, list) and selected and isinstance(selected[0], dict):
-            entry = selected[0]
-            parts.extend((notice("info", "Question selected", _text(entry.get("question"))), paragraph(_text(entry.get("why")))))
+            selected_entry = selected[0]
+            parts.extend((notice("info", "Question selected", _text(selected_entry.get("question"))), paragraph(_text(selected_entry.get("why")))))
+            billed = _billed(selected_entry)
+            if billed:
+                parts.append(paragraph(billed))
     if result is None:
         parts.append(notice("warning", "No final result recorded", "The inquiry may still be running or may have stopped before it could save the result."))
     else:
@@ -247,6 +297,13 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
                     for entry in reads if isinstance(entry, dict) and isinstance(entry.get("tool"), str) and entry["tool"] in RESEARCH_READS]
             if rows:
                 parts.append(table("research-reads", "What it read", ["Evidence", "Result"], rows))
+        sampled = _sampled(result.get("sample"))
+        if sampled:
+            parts.append(table("research-sample", "What the tools measured of the resources that carry this charge, over the days shown",
+                               ["Resource", "Measurement", "Total", "Unit", "Days with data"], sampled))
+        examined = [_text(phrase, 100) for phrase in result.get("examined", [])[:12] if isinstance(phrase, str)] if isinstance(result.get("examined"), list) else []
+        if examined:
+            parts.append(notice("info", "What the AI says it examined (its own words, not checked by code)", items(examined)))
         if result.get("policy") is not None:
             parts.append(paragraph("The policy check could not establish whether an exact change would be permitted."))
         notes = result.get("notes")
@@ -254,5 +311,11 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
             for entry in notes:
                 if isinstance(entry, dict):
                     parts.append(notice("warning", "AI hypothesis, not a recommendation", _text(entry.get("hypothesis"), 500)))
+        dropped = [[_text(entry.get("summary"), 300) or "No summary", _text(entry.get("proposal"), 24) or "not given", RESEARCH_WHY.get(entry.get("why"), "It was not held.")]
+                   for entry in result.get("dropped", [])[:4] if isinstance(entry, dict)] if isinstance(result.get("dropped"), list) else []
+        if dropped:
+            parts.append(table("research-dropped", "Ideas that the AI wrote and that were not held (its words, not checked by code)", ["What it wrote", "Kind", "Why it was not held"], dropped))
+        if isinstance(result.get("tokens"), int) and not isinstance(result.get("tokens"), bool):
+            parts.append(paragraph(f"The AI used {_count(result['tokens']):,} model tokens in this inquiry."))
         parts.append(paragraph("No change is ready. Workload requirements, the exact change, net cost, and comparison with Azure Advisor need separate proof."))
     return page(ctx, title, join(parts), current="/ops/activity", ai=True, why="your ops role lets you read this private inquiry")
