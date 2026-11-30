@@ -72,6 +72,18 @@ STUDY_TITLE = "### The Study, started once, and what it said"
 READY_JOB = "ready"
 READY_ENDS = ("agents.ready.finished", "run.failed")  # run.failed is how the app refuses a control message
 READY_TITLE = "### The agents, made ready from the lock, and what the app said"
+SHADOW_JOB = "billing-shadow"
+SHADOW_ENDS = ("shadow.finished", "run.failed")
+SHADOW_REASONS = {
+    "billing-gaps": "Cost Management did not support or reconcile all billing views. The receipts distinguish missing access, unsupported grain and mismatches.",
+    "no-billed-lines": "The check found no billed lines with which to prove reconciliation.",
+    "read-deadline": "The check reached its time limit before reading all subscriptions.",
+    "scope-incomplete": "The readable subscription list was incomplete; the check did not establish the whole configured scope.",
+    "paused-or-switch-unreadable": "The app is paused or could not read its stop switch.",
+    "configuration-unavailable": "The app settings needed for the check could not be read.",
+    "scope-unavailable": "The app's managed identity had no subscription it could check.",
+    "checkpoint-unavailable": "The private billing checkpoint could not be saved or read back.",
+}
 AGENTS = ("meternaut-investigator", "meternaut-skeptic", "meternaut-scholar")  # the names that a line may show: the three agents, and no other text
 
 
@@ -682,6 +694,35 @@ def command_ready(args, azure: Azure) -> int:
     return 1 if bad else 0
 
 
+def command_shadow(args, azure: Azure) -> int:
+    rc.only_in_actions()
+    insights = rc.check_insights(args.insights)
+    rc.choose_query_path(azure, args.query_via, insights)
+    request_id = uuid.uuid4().hex
+    rc.send_control_message(azure, args.storage_account, SHADOW_JOB, request_id, queue=CONTROL_QUEUE)
+    print(f"Requested one billing check in shadow (request {request_id}); waiting for the app's read-back.", flush=True)
+    events = wait_for_run(azure, insights, request_id, args.minutes, counts_only=True, ends=SHADOW_ENDS, late=lambda _: [], strict=False)
+    finished = next((event for event in events if event["type"] == "shadow.finished"), None)
+    if finished is None:
+        if any(event["type"] == "shadow.skipped" for event in events):
+            print("A retry found no saved finish checkpoint. The original check may still be running or was interrupted. No reads were restarted.")
+        else:
+            print("No billing check result arrived. Inspect the private app telemetry for a refused or interrupted request.")
+        return 1
+    print(f"Subscriptions checked: {figure(finished.get('read'))} of {figure(finished.get('subscriptions'))}. "
+          f"Billing views reconciled: {figure(finished.get('matched'))}; empty: {figure(finished.get('empty'))}; with gaps: {figure(finished.get('gaps'))}.")
+    if finished.get("ok") is not True:
+        reason = word(finished.get("reason"), 40)
+        print(SHADOW_REASONS.get(reason, "The billing check did not pass. The private telemetry has the result."))
+        return 1
+    requested, checked, matched, gaps = (whole(finished.get(field)) for field in ("subscriptions", "read", "matched", "gaps"))
+    if requested is None or checked != requested or not matched or gaps != 0:
+        print("The reported pass did not include complete billing coverage. Check the private telemetry.")
+        return 1
+    print("The billing evidence reconciled and its checkpoint read back. This does not prove a rate, a saving, or native per-resource bill detail.")
+    return 0
+
+
 def main(argv=None, azure: Azure | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -708,10 +749,16 @@ def main(argv=None, azure: Azure | None = None) -> int:
     ready.add_argument("--minutes", type=float, default=10)
     ready.add_argument("--summary")
     rc.add_query_via(ready)
+    shadow = commands.add_parser(SHADOW_JOB, help="ask the app to check billing evidence without sending or acting; print only counts and fixed reasons")
+    shadow.add_argument("--storage-account", required=True)
+    shadow.add_argument("--insights", required=True)
+    shadow.add_argument("--minutes", type=float, default=12)
+    rc.add_query_via(shadow)
     args = parser.parse_args(argv)
     azure = azure or Azure()
     try:
-        return {"whoami": rc.command_whoami, "functions": command_functions, "run": command_run, "study": command_study, "ready": command_ready}[args.command](args, azure)
+        return {"whoami": rc.command_whoami, "functions": command_functions, "run": command_run, "study": command_study, "ready": command_ready,
+                SHADOW_JOB: command_shadow}[args.command](args, azure)
     except Problem as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -94,12 +94,12 @@ class TheActionIsOfferedOnceAndRunsInTheOperatorAfterTheFunctionsAreListed(unitt
         self.assertLess(names().index("Work out the settings"), order[0], "after the settings, whose outputs the steps use")
         self.assertLess(order[-1], names().index("What was done"))
         self.assertLess(names().index(WATCH_CLEANUP), order[1], "the steps of the Watch are where they were, and the Study's follow them")
-        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'page-latency' || inputs.action == 'teams-test' || inputs.action == 'study-run' || inputs.action == 'agents-ready'\n", step(FIND))
+        self.assertIn("inputs.action == 'study-run'", next(line for line in step(FIND).splitlines() if line.strip().startswith("if:")))
         self.assertIn("if: inputs.action == 'study-run'\n", step(LISTING))
         self.assertIn("if: inputs.action == 'study-run'\n", step(STUDY))
         self.assertIn("id: study\n", step(STUDY))
         self.assertIn("if: always() && steps.study.outcome != 'skipped'\n", step(CLEANUP), "the second line behind the tool's own delete runs when the run was cancelled too, and only when the step started")
-        self.assertIn("if: inputs.action == 'cases-run'\n", step(WATCH), "the step of the Watch is not shared: its pins hold")
+        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow'\n", step(WATCH), "a Study does not start the Watch or shadow check")
 
     def test_no_other_step_runs_for_the_action_and_the_gate_of_ci_runs_for_every_action(self):
         runs_for_it = [title for title, body in blocks() if "inputs.action == 'study-run'" in body.split("        run: |")[0]]

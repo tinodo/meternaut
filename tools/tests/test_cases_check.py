@@ -805,6 +805,34 @@ def a_study(**finished):
     ]
 
 
+class BillingShadow(unittest.TestCase):
+    def run_check(self, *events):
+        target = object()
+        out = io.StringIO()
+        with (mock.patch.object(cc.rc, "only_in_actions") as guard, mock.patch.object(cc.rc, "choose_query_path"),
+              mock.patch.object(cc.rc, "send_control_message") as send, mock.patch.object(cc, "wait_for_run", return_value=events) as wait,
+              mock.patch.object(cc.uuid, "uuid4", return_value=mock.Mock(hex=ID)), redirect_stdout(out)):
+            result = cc.main(["billing-shadow", "--storage-account", ACCOUNT, "--insights", INSIGHTS], target)
+        guard.assert_called_once_with()
+        send.assert_called_once_with(target, ACCOUNT, "billing-shadow", ID, queue="cases-control")
+        wait.assert_called_once()
+        self.assertTrue(wait.call_args.kwargs["counts_only"])
+        return result, out.getvalue()
+
+    def test_reads_back_a_complete_shadow_result_without_publishing_bill_data(self):
+        code, out = self.run_check(event("shadow.finished", ok=True, subscriptions=2, read=2, matched=8, empty=0, gaps=0, private=SECRET))
+        self.assertEqual(code, 0)
+        self.assertIn("Subscriptions checked: 2 of 2. Billing views reconciled: 8", out)
+        self.assertNotIn(SECRET, out)
+
+    def test_gaps_and_missing_results_fail_without_echoing_private_notes(self):
+        for result in (event("run.failed", reason=SECRET), event("shadow.finished", ok=False, reason=SECRET),
+                       event("shadow.finished", ok=True, subscriptions=2, read=1, matched=4, gaps=0)):
+            code, out = self.run_check(result)
+            self.assertEqual(code, 1)
+            self.assertNotIn(SECRET, out)
+
+
 class TheStudy(unittest.TestCase):
     """The action study-run: the Operator puts the control message of the job study in the queue and reads the History of that request from the telemetry, and the public log gets counts and plain words."""
 

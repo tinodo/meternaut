@@ -9,6 +9,18 @@ Every version of the ideation is reviewed by independent agents before it is cal
 
 **How the record is kept.** Raw reports are saved exactly as the reviewers returned them, with a header and the orchestrator's spot-checks appended — every quoted passage is checked against the files, and every external fact the reviewers relied on is re-checked against its primary source before it is used. The disposition says, finding by finding, what was accepted, what was adjusted and why, and where the change landed. Earlier rounds (v1 → v3.2.1) are in [the archive](../_archive/round-3-v3.2.1/reviews/). The v4 dispositions link to the ideation documents of that version, which are kept at the git tag `ideation-v4`; the lint does not check those links.
 
+## Billing shadow implementation
+
+The independent review of the billing evidence change found five defects. The original review names the local worktree, so only the dispositions are recorded here. These are local results, not a deployment sign-off.
+
+| Finding | Disposition |
+|---|---|
+| Matching money could pass with no populated joint cell. | Keep unallocated rows, but require a nonzero line with all dimension values. The closure review found that zero-only rows still counted; they are now retained but do not count as a reconciled view. |
+| A worker restart could lose a completed result. | A retry only reads a validated finish checkpoint; it never restarts the bill reads. |
+| A malformed row or cursor could discard valid rows from its page. | Retain readable rows but withhold reconciliation for that incomplete view. |
+| A response received past the read deadline could count as evidence. | Reject late replies even when the provider returned success. As the closure review notes, this does not cancel an in-flight request. |
+| Any HTTP 400 could be mistaken for an unavailable billing view. | Record it as rejected with the provider's code word, separately from explicit not-implemented and access denied. |
+
 ## Design
 
 The first design (`design-v1`) was withdrawn on 2026-11-01. Its review record — two rounds with a different model on each lens, a targeted third pass and its closure checks — is kept in [the archive](../_archive/design-v1/reviews/). The record of the second design is kept here: every decision was challenged by independent models before any document was written (round 1), and the finished design was challenged again by other models (round 2). For these records the orchestrator's spot-checks are in each round's disposition rather than appended to the raw reports.

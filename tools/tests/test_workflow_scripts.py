@@ -291,7 +291,7 @@ class WorkOutTheFoundrySettings(unittest.TestCase):
     def test_the_actions_of_the_workflow_are_the_ones_without_the_three_that_made_objects_on_the_instance(self):
         self.assertEqual(self.ACTIONS, ["what-if", "model-side", "base", "retire-old", "retire-event-hubs", "foundry", "cases",
                                         "agents-ready",  # agents-ready: the stored version of each agent made from the lock before the replay and the real run (2026-11-21)
-                                        "cases-run", "study-run",  # study-run: the Study, started once through the control queue (2026-11-17)
+                                        "cases-run", "study-run", "billing-shadow",
                                         "teams", "teams-test",  # teams and teams-test: replaced by the owner's ruling of 2026-11-13 (his plain yes of 2026-11-13): the Teams bot, off until TEAMS_DELIVERY is bot
                                         "page-latency", "plant", "loop-check", "powerplatform", "operator", "operator-probe",
                                         "aigateway", "aigateway-check", "governance", "gateway-telemetry", "drift-check", "agents-drift", "foundry-evals", "foundry-redteam", "agent365-check"])
@@ -879,10 +879,10 @@ class TheChecksBuildTheCallOfTheOperatorTool(unittest.TestCase):
     INSIGHTS = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{GROUP}/providers/Microsoft.Insights/components/appi-meternaut"
     CASES = "Start one Watch and read its History"
 
-    def run_check(self, title, dns="10.20.0.4,10.20.0.5", exit_code=0):
+    def run_check(self, title, dns="10.20.0.4,10.20.0.5", exit_code=0, action="cases-run"):
         env = {"ENV_SUBSCRIPTION_ID": self.SUBSCRIPTION, "ENV_RESOURCE_GROUP": self.GROUP, "ENV_DNS_SERVERS": dns, "GITHUB_RUN_ID": "1234567890", "OPERATOR_IMAGE": self.IMAGE,
                "STORAGE_ACCOUNT": "stexample", "INSIGHTS_NAME": "appi-meternaut", "OPERATOR_IDENTITY_ID": self.IDENTITY, "OPERATOR_CLIENT_ID": CLIENT,
-               "OPERATOR_SUBNET_ID": self.SUBNET, "FAKE_EXIT": str(exit_code)}
+               "OPERATOR_SUBNET_ID": self.SUBNET, "FAKE_EXIT": str(exit_code), "ACTION": action}
         done, lines, _ = run_step_script(title, {"python3": OPERATOR_RUN_PYTHON3}, env)
         return done, called(lines)
 
@@ -901,6 +901,13 @@ class TheChecksBuildTheCallOfTheOperatorTool(unittest.TestCase):
         with contextlib.chdir(ROOT):
             files = tool.read_files(args)
         return args, dict(plain), secure, servers, files
+
+    def test_billing_shadow_uses_the_same_operator_but_not_the_watch_command(self):
+        done, calls = self.run_check(self.CASES, action="billing-shadow")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        (argv,) = calls
+        args = f"billing-shadow --storage-account stexample --insights {self.INSIGHTS} --minutes 12"
+        self.assertEqual(argv[:-1], self.expected("cases-check", ["cases-check.py", "check-helpers.py"], args, 900))
 
     def test_the_watch_is_started_by_the_tool_in_the_operator_and_both_check_files_are_in_the_volume(self):
         done, calls = self.run_check(self.CASES)
