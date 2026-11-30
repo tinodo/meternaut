@@ -40,9 +40,9 @@ on:
           - agents-ready
           - cases-run
           - study-run
-          - billing-shadow
           - teams
           - teams-test
+          - billing-shadow
           - page-latency
           - plant
           - loop-check
