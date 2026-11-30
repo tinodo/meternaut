@@ -273,21 +273,26 @@ def _who(entry: dict) -> str:
 
 
 def _calls(reads: object) -> list[list[object]]:
-    """One row for each call that the AI made, in order: which tool, what it asked and whether the tool answered."""
+    """One row for each call that the AI made, in order: which tool, what it asked, how long the tool took and whether it answered."""
     rows: list[list[object]] = []
     for number, entry in enumerate(reads[:40] if isinstance(reads, list) else [], 1):
         if isinstance(entry, dict) and isinstance(entry.get("tool"), str):
-            rows.append([number, RESEARCH_READS.get(entry["tool"]) or _text(entry["tool"], 40), _text(entry.get("asked"), 160), "Answered" if entry.get("answered") is True else "Not answered"])
+            took = entry.get("seconds")
+            rows.append([number, RESEARCH_READS.get(entry["tool"]) or _text(entry["tool"], 40), _text(entry.get("asked"), 160),
+                         f"{took:g}" if isinstance(took, (int, float)) and not isinstance(took, bool) and took >= 0 else "",
+                         "Answered" if entry.get("answered") is True else "Not answered"])
     return rows
 
 
 def _settings(sample: object) -> list[list[object]]:
     """One row for each setting that the tools showed of each resource that the AI looked at."""
     rows: list[list[object]] = []
-    for entry in sample[:8] if isinstance(sample, list) else []:
+    for entry in sample[:14] if isinstance(sample, list) else []:
         if not isinstance(entry, dict) or not isinstance(entry.get("facts"), dict):
             continue
         who, origin = _who(entry), RESEARCH_ORIGIN.get(entry.get("origin"), "")
+        if entry.get("cited") is True:
+            origin += ", named in an idea" if origin else "Named in an idea"
         shown = list(entry["facts"].items())[:30]
         rows.extend([who, origin, _text(name, 96), _shown(value)] for name, value in shown)
         if not shown:
@@ -298,7 +303,7 @@ def _settings(sample: object) -> list[list[object]]:
 def _sampled(sample: object) -> list[list[object]]:
     """One row for each measurement that the tools showed of each resource that the AI looked at."""
     rows: list[list[object]] = []
-    for entry in sample[:8] if isinstance(sample, list) else []:
+    for entry in sample[:14] if isinstance(sample, list) else []:
         if not isinstance(entry, dict):
             continue
         who = _who(entry)
@@ -351,7 +356,9 @@ def research_page(ctx: Ctx, request_id: str) -> Response:
             parts.append(paragraph(f"Meter name from Cost Management: {_text(label['name'], 120)}."))
         reads = _calls(result.get("reads"))
         if reads:
-            parts.append(table("research-reads", "What the AI asked of its tools, in order", ["Step", "Tool", "What it asked", "Result"], reads))
+            parts.append(table("research-reads", "What the AI asked of its tools, in order", ["Step", "Tool", "What it asked", "Seconds", "Result"], reads))
+        if isinstance(result.get("failure"), str) and result["failure"]:
+            parts.append(notice("warning", "What stopped the AI, in the words of the service", _text(result["failure"], 300)))
         settings = _settings(result.get("sample"))
         if settings:
             parts.append(table("research-settings", "The settings that the tools showed of the resources that the AI looked at", ["Resource", "Where it came from", "Setting", "Value"], settings))
