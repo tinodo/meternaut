@@ -370,7 +370,7 @@ class WhenAnApprovedChangeEnds(unittest.TestCase):
         self.world.clock.advance(minutes=1)
         self.assertEqual(self.world.run(), 1)
         (asking,) = self.fake.messages()
-        self.assertEqual((asking["request"], "op" in asking, [a["title"] for a in actions_of(asking["card"])][0]), (cs.PLAN_ID, False, "Delete the disk"), "a new card, with its buttons")
+        self.assertEqual((asking["request"], "op" in asking, [a["title"] for a in actions_of(asking["card"])][0]), (cs.PLAN_ID, False, "Delete it"), "a new card, with its buttons")
         offers.record_posted(written(message="1731331299999"), self.world.store, self.world.people, self.world.clock)
         self.world.store.plan_put(dataclasses.replace(self.plan, state="expired"))
         self.fake.calls.clear()

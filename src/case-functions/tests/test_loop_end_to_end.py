@@ -839,7 +839,7 @@ class TheTeamsCardsOfTheLoop(Story):
         self.assertEqual({m["to"] for m in messages}, {"tino@example.com"})
         (decisions,) = [node for node in messages[1]["card"]["body"] if node.get("id") == "decisions"]
         self.assertEqual([(a["type"], a["title"]) for a in decisions["actions"]],
-                         [("Action.ToggleVisibility", "Delete the disk"), ("Action.OpenUrl", "Do not delete it"), ("Action.OpenUrl", "Open the request")],
+                         [("Action.ToggleVisibility", "Delete it"), ("Action.OpenUrl", "Do not delete it"), ("Action.OpenUrl", "Open the request")],
                          "the card carries the decision: a delete asks once more on the card itself, so Approve only opens that question")
         self.assertEqual(decisions["actions"][2]["url"], f"https://{HOST}/ok/{self.plan.plan_id}")
         self.assertEqual({call[0] for call in self.world.calls if call[2].endswith(".queue.core.windows.net")}, {"timer"})

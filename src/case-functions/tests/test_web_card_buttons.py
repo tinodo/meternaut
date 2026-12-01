@@ -74,8 +74,8 @@ class TheSendingPage(unittest.TestCase):
 
     def test_the_other_answers_have_the_words_of_the_card(self):
         console = seeded()
-        for plan_id, answer, sure, label, fixed in (("plan0001", "decline", False, "Do not delete it", {"decision": "decline"}), ("plan0002", "approve", False, "Worth acting on: show me what to do", {"decision": "approve"}),
-                                                   ("plan0002", "decline", False, "Not worth it: close this request", {"decision": "decline"})):
+        for plan_id, answer, sure, label, fixed in (("plan0001", "decline", False, "Do not delete it", {"decision": "decline"}), ("plan0002", "approve", False, "Worth acting on", {"decision": "approve"}),
+                                                   ("plan0002", "decline", False, "Not worth it", {"decision": "decline"})):
             with self.subTest(plan=plan_id, answer=answer):
                 reply, query = press(console, plan_id, answer, sure=sure)
                 self.assertEqual(reply.status, 200)
@@ -88,7 +88,7 @@ class TheSendingPage(unittest.TestCase):
         console = seeded()
         console.store.plan_put(make_plan(plan_id="plan0003", family="stop-vm", title="Stop the virtual machine vm-1", resource_name="vm-1", undo="Start the machine again."))
         reply, query = press(console, "plan0003", "approve")
-        self.assertEqual(reply.form("/ok/plan0003").buttons, [("", "", "Stop the virtual machine")])
+        self.assertEqual(reply.form("/ok/plan0003").buttons, [("", "", "Stop it")])
         self.assertNotIn("confirm", reply.form("/ok/plan0003").fields)
 
     def test_the_first_of_two_people_confirms(self):
@@ -96,7 +96,7 @@ class TheSendingPage(unittest.TestCase):
         console.store.plan_put(make_plan(approval_class="R3", approvers=(TINO, MAYA), digest="d" * 64))
         reply, query = press(console, "plan0001", "confirm")
         self.assertEqual(reply.status, 200)
-        self.assertEqual(reply.form("/ok/plan0001").buttons, [("", "", "Confirm: a second person approves next")])
+        self.assertEqual(reply.form("/ok/plan0001").buttons, [("", "", "Confirm (first of two)")])
         self.assertEqual(reply.form("/ok/plan0001").fields["decision"], "confirm")
 
     def test_the_page_is_a_page_of_the_console_with_its_footer_and_says_why_the_person_sees_it(self):
@@ -217,7 +217,7 @@ class WhatFollowsThePage(unittest.TestCase):
     def test_a_delete_whose_card_did_not_ask_gets_the_page_that_asks_which_the_letter_and_the_list_keep(self):
         console = seeded()
         reply, _ = press(console, "plan0001", "approve", sure=False)
-        self.assertEqual(reply.form("/ok/plan0001").buttons, [("", "", "Delete the disk")])
+        self.assertEqual(reply.form("/ok/plan0001").buttons, [("", "", "Delete it")])
         asked = console.post("/ok/plan0001", reply.form("/ok/plan0001").fields)
         self.assertEqual(asked.status, 200)
         self.assertEqual(asked.headings(1), ["Confirm this change"])
@@ -431,8 +431,8 @@ class WhenTheLookRefusesTheChange(unittest.TestCase):
                 self.assertEqual(script_of(reply), [])
                 self.assertEqual(reply.headers["Content-Security-Policy"], layout.CSP)
                 self.assertIn("Meternaut will not change this disk now", reply.content)
-                self.assertFalse(reply.has_button("Delete the disk"))
-                self.assertFalse(reply.has_button("Confirm: a second person approves next"))
+                self.assertFalse(reply.has_button("Delete it"))
+                self.assertFalse(reply.has_button("Confirm (first of two)"))
                 self.assertIsNotNone(console.store.nonce_peek(query["token"], TINO, "plan0001"), "nothing was used up")
                 self.assertEqual(console.services.checker.asked, ["plan0001"])
 

@@ -313,7 +313,7 @@ def next_steps(brief: Brief, warning: str = "") -> Safe:
     parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make.")]
     if warning:
         parts.append(paragraph(fmt("<strong>{label}:</strong> {text}", label=HEADS_UP, text=warning)))
-    parts += [_check_first(brief), _options(brief), _whose(brief)]
+    parts += [_check_first(brief), _impact(brief), _options(brief), _whose(brief)]
     return join(parts)
 
 

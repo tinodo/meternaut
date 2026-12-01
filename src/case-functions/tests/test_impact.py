@@ -19,10 +19,10 @@ from test_investigate import FakeArm, FakeFoundry, FakeToolbox, Harness, answer,
 from test_letters import BASE, CONTACTS, PERSON
 from test_missing_data import ABSENT, DISK, ENDPOINTS, PE, endpoint_case, endpoint_plan
 from test_run_loop import Moving, loop_for
-from test_web_support import NOW as WEB_NOW, SUB, make_advice, make_advice_case, page_of, walk_blocks
+from test_web_support import NOW as WEB_NOW, SUB, Console, make_advice, make_advice_case, page_of, walk_blocks
 
 from cases import brief, cards, evidence, impact, investigate, learning, letters, proposals, stake
-from cases.approvals import IMPACT_NOT_CHECKED
+from cases.approvals import IMPACT_NOT_CHECKED, ApprovalSettings, Approvals
 from cases.arm import MetricPoint
 from cases.http import HttpError
 
@@ -452,6 +452,22 @@ class AFigureFromTheBillNeverSwitchesOffTheCheckOfWhatDependsOnAResource(unittes
 
 
 class WhatAPersonReads(unittest.TestCase):
+    def test_the_page_after_worth_acting_on_keeps_what_the_check_found_in_place_of_the_general_list_of_what_to_check(self):
+        case = case_with(digest_of("check"))
+        plan = endpoint_plan(case, saving_usd_month=None)
+        console = Console()
+        console.store.case_put(case)
+        console.store.plan_put(plan)
+        console.use(Approvals(console.store, ApprovalSettings(change_scopes=()), lambda: WEB_NOW))
+        path = f"/ok/{plan.plan_id}"
+        said = "Worth acting on: show me what to do"
+        reply = console.submit(console.get(path).form(path, has_button=said), said)
+        self.assertEqual((reply.status, reply.problems), (200, []))
+        self.assertIn("What to do next", reply.headings(2))
+        self.assertIn("Impact", reply.headings(2), "what depends on the resource is what the person needs to act on it")
+        self.assertNotIn("Check first", reply.headings(2), "the check of what depends on it replaces the general list")
+        self.assertIn(digest_of("check")["reasons"][0], reply.main.text())
+
     def test_the_page_says_the_verdict_the_reasons_where_each_fact_was_read_what_removal_does_how_to_undo_it_and_what_was_not_checked(self):
         found = digest_of("safe")
         case = case_with(found)

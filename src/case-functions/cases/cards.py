@@ -233,14 +233,14 @@ def _sure(brief: Brief, yes_url: str) -> dict:
         _block("sure-text", text, weight="Bolder"),
         {"type": "ActionSet", "id": "sure-actions", "actions": [
             _toggle("sure-back", cardlinks.BACK_LABEL, "Hides this question. Nothing is changed.", [("sure", False)], "positive"),
-            _open_url("sure-yes", cardlinks.sure_label(called_of(brief.family)), yes_url, "destructive")]}]}
+            _open_url("sure-yes", cardlinks.sure_label(called_of(brief.family)), yes_url, "destructive" if brief.destroys else "")]}]}  # red in Teams only for what is lost for good
 
 
 def _answer_parts(brief: Brief, ctx: CardContext, answers: Sequence[tuple[str, bool]]) -> list[dict]:
     """The buttons of a request that waits, in the words of the page, then "Open the request"; for a change that cannot be undone also the question that the button of the change opens."""
     buttons, asks = [], ""
     for position, (answer, twice) in enumerate(answers):
-        title = cardlinks.label(brief.kind, answer, brief.act)
+        title = cardlinks.label(brief.kind, answer, brief.act_short, card=True)
         style = "destructive" if answer == "approve" and brief.destroys else "positive" if position == 0 else ""  # Teams shows "destructive" in red: the same rule as the page's solid red
         if twice:
             asks = answer

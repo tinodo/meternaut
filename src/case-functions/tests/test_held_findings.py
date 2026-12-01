@@ -746,7 +746,7 @@ class TheWeeklyLetterMentionsThem(unittest.TestCase):
         self.assertIn("These findings are held back from a request, so nothing is asked of you. Nothing changes in Azure.", content)
         self.assertEqual(content.count("https://"), 1, "one link, as every letter has")
         self.assertIn("See the held findings", content)
-        for word in ("Approve", "Decline", "Worth acting on: show me what to do"):
+        for word in ("Approve", "Decline", "Worth acting on"):
             self.assertNotIn(word, content)
 
     def test_a_person_who_is_not_named_gets_none_and_one_who_answered_it_does_not_get_it_again(self):
