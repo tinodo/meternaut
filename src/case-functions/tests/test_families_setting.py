@@ -1885,7 +1885,7 @@ class TheOldFamiliesAreAsTheyWere(unittest.TestCase):
         self.assertNotIn("lower a number", planted)
         self.assertEqual(registry.acts_on("meternaut-planted", SCOPES, ()), planted)
         self.assertIn("lower a number of a resource", registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
-        with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False):
+        with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False), mock.patch("cases.families.gates.REAL_DELETES_ALLOWED", False):
             self.assertEqual(registry.acts_on("meternaut-planted", SCOPES, (REAL,)), planted)
 
     def test_the_words_of_a_kind_come_from_the_type_segment_of_the_id(self):
