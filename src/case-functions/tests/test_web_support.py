@@ -68,7 +68,7 @@ def make_case(**changes) -> CaseRecord:
                 steps=({"step": "evidence", "model": None, "promptTokens": None, "completionTokens": None, "ms": 3, "ok": True, "note": None},
                        {"step": "detective", "model": "model-detective-x", "promptTokens": 702, "completionTokens": 307, "ms": 1200, "ok": True, "note": None},
                        {"step": "skeptic", "model": "model-skeptic-y", "promptTokens": 857, "completionTokens": 223, "ms": 1500, "ok": False, "note": "a note of the step"}),
-                facts={"diskState": "unattached", "sizeBucket": "up to 128", "flags": {"locked": False}, "states": ["disconnected", "pending"]}, plan_id=None,
+                facts={"diskState": "unattached", "sizeBucket": "up to 128", "flags": {"locked": False}, "states": ["disconnected", "pending"], "planted": True}, plan_id=None,
                 first_seen_at=at(days=-3), updated_at=at(hours=-2), runs_seen=2)
     base.update(changes)
     return CaseRecord(**base)

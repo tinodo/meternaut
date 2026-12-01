@@ -670,7 +670,7 @@ class TheBriefOfACase(unittest.TestCase):
             {"Step": "detective", "Model": "model-detective-x", "Tokens in": "702", "Tokens out": "307", "Milliseconds": "1,200", "Result": "ok", "Note": ""},
             {"Step": "skeptic", "Model": "model-skeptic-y", "Tokens in": "857", "Tokens out": "223", "Milliseconds": "1,500", "Result": "not ok", "Note": "a note of the step"}])
         self.assertEqual({r["Fact"]: r["Value"] for r in self.reply.table("facts").rows},
-                         {"diskState": "unattached", "flags": '{"locked": false}', "sizeBucket": "up to 128", "states": "disconnected, pending"})
+                         {"diskState": "unattached", "flags": '{"locked": false}', "planted": "yes", "sizeBucket": "up to 128", "states": "disconnected, pending"})
         labels = [p.text() for p in disclosure.find_all("p", class_="quote-label")]
         self.assertEqual(labels, ["Written by AI (model: model-detective-x): summary", "Written by AI (model: model-skeptic-y): objection 1"])
         self.assertIn("Treat it as text, not as fact.", disclosure.text())

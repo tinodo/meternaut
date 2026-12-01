@@ -771,10 +771,9 @@ def taken_back_words(plan: PlanRecord | None, why: str) -> str:
 
 
 def made_under_old_rules(case: CaseRecord | None, plan: PlanRecord) -> bool:
-    """Whether an open advise request asks to delete (the words of its title) although the case would not be a deletion now: a resource that others share, or a measurement that does not show that
-    nothing used it. It was made when a deletion could be asked on less than the rules ask for."""
-    return (plan.family == ADVISE and plan.title.startswith(VERBS["delete"]) and case is not None and case.recommendation == "delete"
-            and (shared(case.resource_type) or not measured_zero(case.facts)))
+    """Whether an open advise request asks to delete (the words of its title) although the case would not be a deletion now (proposal_of): a resource that others share, or a measurement that does not
+    show that nothing used it. It was made when a deletion could be asked on less than the rules ask for."""
+    return (plan.family == ADVISE and plan.title.startswith(VERBS["delete"]) and case is not None and case.recommendation == "delete" and proposal_of(case) != "delete")
 
 
 # Why no request is made for a finding of the investigation or an Advisor recommendation (why_not_ask), in the order that it is judged: their keys, and their words in the History and in the end note of the
@@ -939,11 +938,17 @@ def _idle(case: CaseRecord) -> bool:
 
 def proposal_of(case: CaseRecord | None) -> str | None:
     """What a case asks for. A resource that others share is never asked to be deleted, whichever check or AI found it: it asks for a look (the older checks judge a disconnected private endpoint worth
-    deleting, and a person is asked to look at it). A finding of the investigation asks to delete any other resource only on a measured zero (investigate.py makes the case so; this holds a case that an
-    earlier version made to the same). Any other case asks what it recorded: the older detectors are held by held_reason, and the waste that Meternaut planted keeps its words."""
-    if case is not None and case.recommendation == "delete" and (shared(case.resource_type) or (case.detector == "investigation" and not measured_zero(case.facts))):
+    deleting, and a person is asked to look at it). Any other resource is asked to be deleted only on a measured zero, whichever check or AI found it: a finding that asks to delete one that nothing
+    measured asks for a look instead (the older checks read a fact, such as an address that nothing uses, and measure nothing). The investigation makes its cases so (investigate.py); this holds a
+    case that an earlier version made to the same, and the cases of the older checks. Any other case asks what it recorded: the waste that Meternaut planted keeps its words (its facts say so)."""
+    if case is not None and case.recommendation == "delete" and (shared(case.resource_type) or (not measured_zero(case.facts) and not _planted(case))):
         return "investigate"
     return case.recommendation if case is not None else None
+
+
+def _planted(case: CaseRecord) -> bool:
+    """Whether the facts of the case declare the waste as planted by Meternaut itself (evidence.model_lead): it is deleted on what code read, and it keeps its words."""
+    return isinstance(case.facts, dict) and case.facts.get("planted") is True
 
 
 def still_used(case: CaseRecord | None) -> bool:

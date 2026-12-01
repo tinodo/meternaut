@@ -616,8 +616,19 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
             self.assertEqual((brief.proposal_of(case), brief.verb_of(case)), ("investigate", brief.LOOK), detector)
         older = make_case(detector="orphan-private-endpoint", recommendation="delete", resource_type="microsoft.network/privateendpoints", saving_usd_month=7.2, cost_usd_30d=7.2, facts={})
         self.assertEqual(brief_of(older, make_plan(saving_usd_month=7.2)).saving.monthly, 7.2, "the figure of an older check is what it costs, and it stays")
-        disk = make_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={})
-        self.assertEqual(brief.proposal_of(disk), "delete", "a kind that others do not share is asked about as before")
+
+    def test_a_deletion_that_nothing_measured_asks_for_a_look_whichever_check_found_it_unless_meternaut_planted_the_waste(self):
+        facts = {"state": "unattached"}
+        for detector in ("orphan-public-ip", "orphan-managed-disk", "investigation"):
+            disk = make_case(detector=detector, recommendation="delete", resource_type="microsoft.compute/disks", facts=facts)
+            self.assertEqual((brief.proposal_of(disk), brief.verb_of(disk)), ("investigate", brief.LOOK), detector)
+        measured = make_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={**facts, "metrics": {"M": 0}, "metricDaysWithData": {"M": 30}})
+        planted = make_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={**facts, "planted": True})
+        self.assertEqual((brief.proposal_of(measured), brief.proposal_of(planted)), ("delete", "delete"), "a measured zero, and waste that Meternaut planted itself, are asked about as before")
+        plan = make_plan(family="advise", title="Consider deleting the public IP address ip-1 in group rg-platform", preconditions={"family": "advise"})
+        old = make_case(detector="orphan-public-ip", recommendation="delete", resource_type="microsoft.network/publicipaddresses", facts=facts)
+        self.assertFalse(brief.made_under_old_rules(measured, plan))
+        self.assertTrue(brief.made_under_old_rules(old, plan), "a request that asks to delete on less than a look is the one that was made before this rule")
 
     def test_the_risk_of_acting_on_a_resource_that_others_share_is_the_same_with_a_figure_and_without_one(self):
         shared = dict(detector="investigation", recommendation="investigate", resource_type="microsoft.network/privateendpoints")

@@ -158,17 +158,20 @@ class TheFindingOfACheckOfMeternaut(unittest.TestCase):
              ("stopped-vm", "microsoft.compute/virtualmachines", "virtual machine", "which is stopped but still billed"),
              ("orphan-private-endpoint", "microsoft.network/privateendpoints", "private endpoint", "which has no approved connection"))
 
+    MEASURED = {"metrics": {"M": 0}, "metricDaysWithData": {"M": 30}}
+
     @staticmethod
-    def request(detector, rtype, recommendation="investigate", name="fabrikam-1"):
-        case = make_advice_case(detector=detector, resource_type=rtype, resource_name=name, recommendation=recommendation, facts={})
+    def request(detector, rtype, recommendation="investigate", name="fabrikam-1", facts=None):
+        case = make_advice_case(detector=detector, resource_type=rtype, resource_name=name, recommendation=recommendation, facts=facts or {})
         return case, make_advice(case_id=case.case_id, resource_name=name)
 
     def test_every_check_says_what_it_found_whether_a_look_or_a_deletion_is_asked(self):
         for detector, rtype, thing, why in self.FOUND:
-            # A kind that others share is never asked to be deleted, whichever check found it: a request that would have asked for the deletion asks for a look (brief.proposal_of).
-            for recommendation, what in (("investigate", "look closer at"), ("delete", "look closer at" if brief_mod.shared(rtype) else "delete")):
-                with self.subTest(detector=detector, recommendation=recommendation):
-                    case, plan = self.request(detector, rtype, recommendation)
+            # A kind that others share is never asked to be deleted, and no other kind is asked to be deleted on what nothing measured, whichever check found it: a request that would have asked for
+            # the deletion asks for a look (brief.proposal_of).
+            for recommendation, facts, what in (("investigate", {}, "look closer at"), ("delete", {}, "look closer at"), ("delete", self.MEASURED, "look closer at" if brief_mod.shared(rtype) else "delete")):
+                with self.subTest(detector=detector, recommendation=recommendation, measured=bool(facts)):
+                    case, plan = self.request(detector, rtype, recommendation, facts=facts)
                     self.assertEqual(brief_of(case, plan).asked, f"You are asked whether to {what} the {thing}, {why}.")
 
     def test_the_page_the_card_and_the_letter_say_it_and_the_name_of_the_resource_is_not_in_it(self):
