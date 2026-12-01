@@ -33,7 +33,7 @@ from .http import Client, HttpError, allowed_calls, default_transport, docs_call
 from .identity import Identity
 from .memory_store import parse, stamp
 from .modelcalls import ModelError, Models
-from .models import COST_DAYS, GROUP_FACT, CaseRecord, RunRecord, StoreError, members
+from .models import ADVISE, AUTOMATED, COST_DAYS, GROUP_FACT, CaseRecord, RunRecord, StoreError, members
 from .ownership import OwnerReader
 from .redact import Redactor
 from .roles import RoleError, clean_text
@@ -332,6 +332,40 @@ def _finish_lookups(s: Services, ranked: Sequence[Lead], lookups: Lookups, holds
     if tried:
         say(f"who changed the resource was looked up again for {tried} held finding{'s' if tried != 1 else ''}: {looked} found, {made} request{'s' if made != 1 else ''} made")
     return made
+
+
+def _finish_rhythms(s: Services, ranked: Sequence[Lead], lookups: "Lookups | None", say: Callable[[str], None], deadline: float) -> int:
+    """Keeps how far apart the runs are of what writes to the resource by itself, for each open request that carries the warning of an automation and whose case was judged before that was kept (its
+    owner record has no `automatedEvery`): the Activity Log is read again (investigate.owner_of) and only that field is put in the owner record, which the pages read (brief.heads_up_of). No model is
+    called, nothing is judged again and the request stands as it is. The dearest go first, at most FINISH_LOOKUPS in one Watch, none after the deadline, and a case is looked at once: the field is
+    kept even when there is no rhythm. Returns how many cases were updated."""
+    ex = s.extras
+    if ex is None or lookups is None:
+        return 0
+    try:
+        plans = [plan for plan in ex.store.plans_open() if plan.family == ADVISE and (plan.preconditions or {}).get(AUTOMATED)]
+    except StoreError:
+        return 0
+    found = {f"k{lead.lead_id}": lead for lead in ranked}
+    tried = kept = 0
+    for plan in sorted(plans, key=lambda plan: (-(plan.saving_usd_month or 0.0), plan.plan_id)):
+        if tried >= FINISH_LOOKUPS or s.monotonic() >= deadline:
+            break
+        try:
+            case = ex.store.case_get(plan.case_id)
+            owner = case.owner if case is not None and isinstance(case.owner, dict) else {}
+            if case is None or "automatedEvery" in owner or not owner.get("lookedUp"):
+                continue
+            tried += 1
+            looked = investigate.owner_of(s, lookups, found.get(case.case_id) or lead_of(case))
+            if looked.get("lookedUp") and ex.store.case_update(case.case_id, lambda stored, every=looked.get("automatedEvery", 0): None if "automatedEvery" in (stored.owner or {}) else
+                                                               replace(stored, owner={**(stored.owner or {}), "automatedEvery": every})):
+                kept += 1
+        except StoreError as error:
+            s.history.emit("run.note", note=clean_text(s.redact(f"how often something writes to a resource could not be kept: {error}"), 300))
+    if kept:
+        say(f"how often something that runs by itself writes to the resource was read again for {kept} open request{'s' if kept != 1 else ''}")
+    return kept
 
 
 def _currency_notes(contexts: Mapping[str, Context]) -> list[str]:
@@ -839,6 +873,7 @@ def execute(s: Services, trigger: str) -> Summary:
             summary.errors += 1
     if s.extras is not None:
         _finish_lookups(s, ranked, lookups, held_ids, say, deadline)  # the findings that wait for a person and were held back for want of who changed the resource: looked up again, and asked about
+        _finish_rhythms(s, ranked, lookups, say, deadline)  # the open requests with the warning of an automation that were made before its rhythm was kept: they get it, with no new judgment
         made = advisor.make(s, ranked, contexts, say, held_ids, [sub for sub, found in estate.collected.items() if found.advisor_read])  # every recommendation of Azure Advisor is a case that a person is asked about, and none is judged by a model
         summary.cases += made
         summary.needs_human += made

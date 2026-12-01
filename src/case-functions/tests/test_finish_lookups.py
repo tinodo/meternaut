@@ -2,6 +2,7 @@
 for want of it (cases/run.py _owner_for, _finish_lookups). A finding about a kind of resource that others share asks for a look and never for a deletion (cases/brief.py proposal_of).
 A fake of Azure (tests/support.py) answers; everything in it is invented.
 """
+import datetime as dt
 import unittest
 from dataclasses import replace
 from unittest import mock
@@ -143,6 +144,86 @@ class AHeldFindingIsLookedUpAgainAtEveryWatch(unittest.TestCase):
         _, events, _ = watch(estate, self.extras, self.clock)
         self.assertEqual([c for c in estate.calls if "eventtypes" in c["path"].lower()], [])
         self.assertEqual([e for e in events if e["type"] == "run.note" and "looked up again" in e["note"]], [])
+
+
+class TheRhythmOfAnAutomationIsKeptForTheRequestsThatWereMadeBeforeIt(unittest.TestCase):
+    """An open request that carries the warning of an automation and whose case has no `automatedEvery` gets it at the next Watch, from the Activity Log, with no new judgment (cases/run.py _finish_rhythms)."""
+    GUID = "aaaaaaaa-1111-4222-8333-444444444444"
+
+    def setUp(self):
+        self.clock = Moving()
+        self.extras = loop_for(self.clock)
+        self.store = self.extras.store
+
+    def estate(self, runs: int = 6) -> FakeEstate:
+        """An estate whose Activity Log shows an application that writes every two hours, the newest two hours ago, each run a write and a write of the tags in one request."""
+        estate = FakeEstate()
+        for run_number in range(runs):
+            when = (NOW - dt.timedelta(hours=2 + 2 * run_number)).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+            estate.activity += [{"operationName": {"value": operation}, "status": {"value": "Succeeded"}, "eventTimestamp": when, "caller": self.GUID, "correlationId": f"run-{run_number}"}
+                                for operation in ("Microsoft.Network/privateEndpoints/write", "Microsoft.Resources/tags/write")]
+        return estate
+
+    def request(self, n: int, owner=None, automated: bool = True, **more):
+        """An open request of advice about a private endpoint, made before the rhythm was kept."""
+        owner = {"lookedUp": True, "automatedAt": stamp(NOW - dt.timedelta(hours=2))} if owner is None else owner
+        case = held_endpoint(n, status="needs_human", recommendation="investigate", owner=owner, plan_id=f"popen{n:03d}", **more)
+        self.store.case_put(case)
+        self.store.plan_put(make_advice(plan_id=f"popen{n:03d}", case_id=case.case_id, resource_id=case.resource_id, resource_name=case.resource_name, resource_group="rg-app",
+                                        saving_usd_month=case.saving_usd_month or 0.0, created_at=stamp(NOW),
+                                        preconditions={"family": "advise", "caseStatus": "needs_human", **({"automated": stamp(NOW - dt.timedelta(hours=2))} if automated else {})}))
+        return case
+
+    def reads(self, estate) -> list:
+        return [call for call in estate.calls if "eventtypes" in call["path"].lower()]
+
+    def test_it_gets_the_rhythm_without_a_new_judgment_and_is_read_once(self):
+        case = self.request(1)
+        estate = self.estate()
+        _, events, _ = watch(estate, self.extras, self.clock)
+        self.assertEqual(self.store.case_get(case.case_id).owner["automatedEvery"], 120)
+        self.assertEqual(len(estate.chat_calls()), 0, "no model was asked: nothing is judged again")
+        self.assertIn("how often something that runs by itself writes to the resource was read again for 1 open request", [e["note"] for e in events if e["type"] == "run.note"])
+        (plan,) = self.store.plans_open()
+        self.assertEqual(plan.plan_id, case.plan_id, "the request stands as it was made")
+        self.assertIn("It keeps doing so, about every 2 hours.", brief.build_brief(self.store.case_get(case.case_id), plan, now=NOW).heads_up)
+        before = len(self.reads(estate))
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        self.assertEqual(len(self.reads(estate)), before, "the field is kept, so the case is not read again")
+
+    def test_a_single_write_keeps_no_rhythm_and_the_field_says_so(self):
+        case = self.request(1)
+        watch(self.estate(runs=1), self.extras, self.clock)
+        self.assertEqual(self.store.case_get(case.case_id).owner["automatedEvery"], 0)
+
+    def test_a_request_without_the_warning_or_with_the_rhythm_already_or_with_no_lookup_is_not_read(self):
+        self.request(1, automated=False)
+        self.request(2, owner={"lookedUp": True, "automatedAt": stamp(NOW), "automatedEvery": 0})
+        self.request(3, owner={})
+        estate = self.estate()
+        _, events, _ = watch(estate, self.extras, self.clock)
+        self.assertEqual(self.reads(estate), [])
+        self.assertEqual([e for e in events if e["type"] == "run.note" and "read again" in e["note"]], [])
+
+    def test_a_read_that_fails_keeps_nothing_and_is_tried_at_the_next_watch(self):
+        case = self.request(1)
+        estate = self.estate()
+        estate.failures["activity"] = 500
+        watch(estate, self.extras, self.clock)
+        self.assertNotIn("automatedEvery", self.store.case_get(case.case_id).owner)
+        del estate.failures["activity"]
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        self.assertEqual(self.store.case_get(case.case_id).owner["automatedEvery"], 120)
+
+    def test_no_more_than_ten_are_read_in_one_watch_and_the_dearest_go_first(self):
+        for n in range(12):
+            self.request(n, saving_usd_month=float(n + 1))
+        estate = self.estate()
+        watch(estate, self.extras, self.clock)
+        kept = sorted(case.case_id for case in self.store.cases_recent() if "automatedEvery" in case.owner)
+        self.assertEqual(kept, [f"kheld{n:03d}" for n in range(2, 12)], "the two cheapest wait for the next Watch")
 
 
 if __name__ == "__main__":
