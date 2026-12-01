@@ -23,7 +23,7 @@ from . import pricing
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
 from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, COST_AT_ASK, COST_SEEN, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord,
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord,
                      CaseRecord, DecisionRecord, PlanRecord, Readiness, started)
 
 if TYPE_CHECKING:
@@ -726,25 +726,43 @@ def automation_since(case: CaseRecord | None, now: dt.datetime) -> str:
     return when.strftime(TIME_FORMAT) if when is not None and _utc(now) - when <= dt.timedelta(days=AUTOMATION_DAYS) else ""
 
 
-def automation_words(since: object, now: dt.datetime) -> str:
-    """The warning for a request about a resource that something that runs by itself changed at `since` (a stamp): the guard's sentence of HOLD_WORDS with how long ago, and where to change it. Code's
-    words, with no name and no id; "" without a time that can be read."""
+def automation_every(case: CaseRecord | None) -> int:
+    """How far apart, in minutes, the runs of the thing that keeps writing to the resource are, as the owner record keeps it (`automatedEvery`, ownership.rhythm); 0 when it has none or the record is
+    from before it."""
+    owner = case.owner if case is not None and isinstance(case.owner, dict) else {}
+    every = owner.get("automatedEvery")
+    return every if isinstance(every, int) and not isinstance(every, bool) and every > 0 else 0
+
+
+def every_text(minutes: int) -> str:
+    """How far apart the runs of an automation are, in words: minutes below an hour and a half, hours below a day and a half, then days."""
+    if minutes < 90:
+        return f"{minutes} minute{'' if minutes == 1 else 's'}"
+    return f"{round(minutes / 60)} hours" if minutes < 36 * 60 else f"{round(minutes / 1440)} days"
+
+
+def automation_words(since: object, now: dt.datetime, every: object = 0) -> str:
+    """The warning for a request about a resource that something that runs by itself changed at `since` (a stamp): the guard's sentence of HOLD_WORDS with how long ago, that it keeps doing so and how
+    far apart its runs are when it has a rhythm (`every`, in minutes), and where to change it. Code's words, with no name and no id; "" without a time that can be read."""
     _, ago = ago_text(now, since) if isinstance(since, str) else (None, "")
-    return f"{HOLD_WORDS['automation'][1].format(when=ago)} {AUTOMATION_ACT}" if ago else ""
+    keeps = f" It keeps doing so, about every {every_text(every)}." if isinstance(every, int) and not isinstance(every, bool) and every > 0 else ""
+    return f"{HOLD_WORDS['automation'][1].format(when=ago)}{keeps} {AUTOMATION_ACT}" if ago else ""
 
 
 def automation_note(case: CaseRecord | None, now: dt.datetime) -> str:
     """The warning that goes with a request about this finding, or "" when nothing that runs by itself changed the resource within AUTOMATION_DAYS days. It holds nothing back: nothing changes in
     Azure when a person answers, and a change by hand on a resource that something rewrites would be undone, so the advice is to change it where it is defined. The caller exempts what Meternaut planted."""
-    return automation_words(automation_since(case, now), now)
+    return automation_words(automation_since(case, now), now, automation_every(case))
 
 
-def heads_up_of(plan: PlanRecord | None, now: dt.datetime, *, answered: bool = False) -> str:
+def heads_up_of(plan: PlanRecord | None, now: dt.datetime, *, answered: bool = False, case: CaseRecord | None = None) -> str:
     """The warning of an open request of advice, or of a change of the family that works on real resources, from the time that it kept (automation_words), as one safe line; "" for any other request.
-    `answered` asks for it of a request that a person answered too: the page that says what to do next after "worth acting on" still warns that a change by hand would not last."""
+    `answered` asks for it of a request that a person answered too: the page that says what to do next after "worth acting on" still warns that a change by hand would not last. A request that
+    was made before the rhythm was kept takes it from its case, when the Watch has looked at the resource since."""
     found = shown(plan.family) if plan is not None else None
     pre = plan.preconditions if plan is not None and (plan.family == ADVISE or found is not None and found.real) and (plan.state == "open" or answered) and isinstance(plan.preconditions, dict) else {}
-    return plain(automation_words(pre.get(AUTOMATED), now), 300)
+    every = pre.get(AUTOMATED_EVERY) or automation_every(case)
+    return plain(automation_words(pre.get(AUTOMATED), now, every), 300)
 
 
 def held_reason(case: CaseRecord | None, now: dt.datetime) -> str:
@@ -2264,7 +2282,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         cost_state=read, scope=scope, made_of=made_of_text(case), estimate=estimate_for(case, read, together), cost_url=cost_url, cost_scope=cost_scope,
         check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now) if kind == "advice" else None, advisor=advisor_of(case), by_code=_by_advisor(case),
         waiting=waiting_of(plan, saving, ladder, now) if plan is not None and state == "open" else None,
-        hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now), verb=verb_of(case, recommendation),
+        hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now, case=case), verb=verb_of(case, recommendation),
         asked=(asked_of(case, rtype, together) if kind == "advice" else ASKED_BY_STAGE.get(second.stage if second is not None else "", ASKED_CHANGE).format(
             what=said.ask if said is not None and said.ask else f"{headline[:1].lower()}{headline[1:]}") if kind == "change" else "") if state == "open" else "",
         worked=worked_of(case, saving, whole, cost),

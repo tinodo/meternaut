@@ -24,10 +24,12 @@ from cases.detectors import Lead
 from cases.families import digest as plan_digest
 from cases.families.gates import ChangeScope
 from cases.memory_store import MemoryStore, stamp
-from cases.models import ADVICE_OPEN_HARD, ADVISE, AUTOMATED, HELD, started
+from cases.models import ADVICE_OPEN_HARD, ADVISE, AUTOMATED, AUTOMATED_EVERY, HELD, started
 
 TWO_DAYS = ("An automation changed this 2 days ago and would change it back, so a change by hand would not last. "
             "Change it where it is defined (the template or pipeline that deploys it).")
+EVERY_TWO_HOURS = ("An automation changed this today and would change it back, so a change by hand would not last. It keeps doing so, about every 2 hours. "
+                   "Change it where it is defined (the template or pipeline that deploys it).")
 
 
 def lead_of(case, detector: str = "investigation") -> Lead:
@@ -53,6 +55,19 @@ class TheWarning(unittest.TestCase):
         old = automation(owner={"lookedUp": True, "changedBy": "aaaaaaaa-1111-4222-8333-444444444444", "changedAt": days_ago(2)})
         self.assertEqual(brief.automation_note(old, NOW), TWO_DAYS)
 
+    def test_a_rhythm_is_said_in_the_words_of_code_and_only_when_there_is_one(self):
+        for minutes, said in ((1, "1 minute"), (45, "45 minutes"), (89, "89 minutes"), (90, "2 hours"), (120, "2 hours"), (1000, "17 hours"), (36 * 60, "2 days"), (4320, "3 days")):
+            with self.subTest(minutes=minutes):
+                self.assertEqual(brief.every_text(minutes), said)
+        every = automation(owner={"lookedUp": True, "automatedAt": days_ago(0), "automatedEvery": 120})
+        self.assertEqual((brief.automation_every(every), brief.automation_note(every, NOW)), (120, EVERY_TWO_HOURS))
+        for odd in (0, -5, True, "120", None, 1.5):
+            with self.subTest(odd=odd):
+                case = automation(owner={"lookedUp": True, "automatedAt": days_ago(2), "automatedEvery": odd})
+                self.assertEqual((brief.automation_every(case), brief.automation_note(case, NOW)), (0, TWO_DAYS))
+        self.assertEqual((brief.automation_every(None), brief.automation_every(automation(owner={}))), (0, 0))
+        self.assertNotRegex(brief.automation_note(every, NOW), r"(?i)alice|platform-team|[0-9a-f]{8}-|/subscriptions/")
+
     def test_it_holds_no_name_and_no_id_and_the_old_words_of_the_hold_stay_as_they_were(self):
         for text in (brief.automation_note(automation(), NOW), brief.HEADS_UP):
             self.assertNotRegex(text, r"(?i)alice|platform-team|[0-9a-f]{8}-|/subscriptions/")
@@ -70,6 +85,24 @@ class AFindingThatAnAutomationManagesIsAsked(Base):
         self.assertEqual((plan.state, plan.family, plan.preconditions[AUTOMATED], HELD in plan.preconditions), ("open", ADVISE, days_ago(2), False))
         self.assertEqual((self.store.case_get(case.case_id).plan_id, self.store.plans_held(), self.store.plans_open()), (plan.plan_id, [], [plan]))
         self.assertEqual(plan_digest.problem(plan, plan.digest), "")
+
+    def test_the_rhythm_goes_into_the_request_and_a_request_from_before_it_takes_it_from_its_case(self):
+        case = automation(owner={"lookedUp": True, "automatedAt": days_ago(0), "automatedEvery": 120})
+        self.store.case_put(case)
+        plan = self.approvals.advise(case, (TINO,))
+        self.assertEqual((plan.preconditions[AUTOMATED], plan.preconditions[AUTOMATED_EVERY]), (days_ago(0), 120))
+        self.assertEqual(plan_digest.problem(plan, plan.digest), "")
+        self.assertEqual(brief.build_brief(case, plan, now=self.now).heads_up, EVERY_TWO_HOURS)
+        older = replace(plan, preconditions={key: value for key, value in plan.preconditions.items() if key != AUTOMATED_EVERY})
+        self.assertEqual(brief.heads_up_of(older, self.now, case=case), EVERY_TWO_HOURS, "a request that was made before the rhythm was kept takes it from its case")
+        self.assertNotIn("keeps doing so", brief.heads_up_of(older, self.now), "and with no case there is none")
+
+    def test_a_single_write_makes_no_rhythm_and_the_request_keeps_none(self):
+        case = automation()
+        self.store.case_put(case)
+        plan = self.approvals.advise(case, (TINO,))
+        self.assertNotIn(AUTOMATED_EVERY, plan.preconditions)
+        self.assertEqual(brief.build_brief(case, plan, now=self.now).heads_up, TWO_DAYS)
 
     def test_a_request_for_it_keeps_its_answers_and_has_no_approve_of_a_change(self):
         case = automation()
@@ -165,6 +198,29 @@ class TheWarningIsOneLineOnEveryChannel(unittest.TestCase):
         graph = desk(self.console)
         (line,) = listed(graph.sent[0][1]["body"]["content"])
         self.assertTrue(line.endswith(f"Heads-up: {TWO_DAYS}"), line)
+
+
+class TheRhythmIsOnEveryChannelToo(unittest.TestCase):
+    def setUp(self):
+        self.console = Console()
+        self.approvals = Approvals(self.console.store, ApprovalSettings(change_scopes=()), lambda: NOW)
+        self.case = automation(owner={"lookedUp": True, "automatedAt": days_ago(0), "automatedEvery": 120})
+        self.console.store.case_put(self.case)
+        self.plan = self.approvals.advise(self.case, (TINO,))
+        self.console.use(self.approvals)
+
+    def test_the_page_and_the_page_after_worth_acting_on_and_the_card_and_the_letter_say_how_often_it_comes_back(self):
+        path = f"/ok/{self.plan.plan_id}"
+        (line,) = [p.text() for p in self.console.get(path).main.find_all("p", class_="m") if p.text().startswith("Heads-up:")]
+        self.assertEqual(line, f"Heads-up: {EVERY_TWO_HOURS}")
+        answer = "Worth acting on: show me what to do"
+        reply = self.console.submit(self.console.get(path).form(path, has_button=answer), answer)
+        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Heads-up:")]
+        self.assertEqual(line, f"Heads-up: {EVERY_TWO_HOURS}", "the page that says what to do next says it too")
+        found = brief.build_brief(self.case, self.plan, now=NOW, may_answer=True)
+        card = cards.decision_card(found, cards.CardContext(page_url=f"https://meternaut.example/ok/{self.plan.plan_id}"))
+        self.assertEqual({block["id"]: block["text"] for block in walk_blocks(card)}["heads-up"], f"**Heads-up:** {EVERY_TWO_HOURS}")
+        self.assertEqual(letters.approval_letter(self.plan, self.case, PERSON, LETTER_BASE, NOW, CONTACTS).text.count(f"Heads-up: {EVERY_TWO_HOURS}"), 1)
 
 
 class NoChangePlanIsMadeForAManagedResource(unittest.TestCase):

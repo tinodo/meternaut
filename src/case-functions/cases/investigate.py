@@ -39,7 +39,7 @@ from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
 from .arm import scopes_of
-from .brief import MEASURED_DAYS, HELD_SHARED, HELD_UNPROVEN, IMPACT_VERDICTS, NOT_ASKED, about_use, says_nothing, shared, why_not_ask
+from .brief import AUTOMATION_DAYS, MEASURED_DAYS, HELD_SHARED, HELD_UNPROVEN, IMPACT_VERDICTS, NOT_ASKED, about_use, says_nothing, shared, why_not_ask
 from .detectors import Context, Lead
 from .foundry import SOFT_TIME_SHARE, FoundryError
 from .guards import Guards
@@ -47,7 +47,7 @@ from .harness import HarnessRefused
 from .http import HttpError
 from .memory_store import parse, stamp
 from .models import ADVISE, AUTOMATED, GROUP_FACT, CaseRecord, StoreError
-from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, owner_hints
+from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm
 from .roles import DetectiveAnswer, RoleError, SkepticAnswer, clean_text
 from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word
 
@@ -1369,12 +1369,13 @@ def _owner_of(s: "Services", out: Investigation, lead: Lead) -> dict:
     automation_note warns on it). It is shown to people and never goes to a model. A word that says why a read gave nothing (not visible, not in the window) is not a person: it is
     left out, so that the page says only what it knows."""
     reader = out.owners
-    writes = None
+    writes = events = None
     try:
         if reader is None:
             reader = out.owners = OwnerReader(s.arm, s.clock())
         hint = reader.hints(lead.resource_id, lead.tags)
         writes = reader.writes(lead.resource_id)
+        events = reader.log(lead.resource_id)[0]  # the events that the reads above kept: no read is made again
         # A read that was refused, that failed or that was not made (the reads of the run were used up) answers nothing: the page must then say that the lookup was not made, and not that
         # the resource has no owner.
         looked_up = hint.get("lastChangedBy") not in (UNAVAILABLE, NOT_VISIBLE)
@@ -1388,10 +1389,12 @@ def _owner_of(s: "Services", out: Investigation, lead: Lead) -> dict:
 
     own = _own_ids(s)
     automated = max((when for when, caller in writes or [] if "@" not in caller and caller.lower() not in own), default=None)
+    every = rhythm(automated_runs(events or [], own, s.clock(), AUTOMATION_DAYS))  # how far apart its runs are, in minutes: 0 when there is no rhythm
     tags = hint.get("tags") if isinstance(hint.get("tags"), dict) else {}
     name = next((tag for tag in ("owner", "contact", "team", "manager", "createdby") if tags.get(tag)), "")
     return {"tagOwner": tags.get(name, ""), "tagName": name, "createdBy": real(hint.get("createdBy")), "createdAt": real(hint.get("createdAt")),
-            "changedBy": real(hint.get("lastChangedBy")), "changedAt": real(hint.get("lastChangedAt")), "lookedUp": looked_up, "automatedAt": stamp(automated) if automated else ""}
+            "changedBy": real(hint.get("lastChangedBy")), "changedAt": real(hint.get("lastChangedAt")), "lookedUp": looked_up, "automatedAt": stamp(automated) if automated else "",
+            "automatedEvery": every}
 
 
 owner_of = _owner_of  # the same lookup for a case that the Watch makes itself (cases/run.py): `out` is anything that holds the run's reader in `owners`

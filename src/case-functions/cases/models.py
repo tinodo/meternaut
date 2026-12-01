@@ -45,6 +45,8 @@ PLAN_STATES = ("open", "approved", "consumed", "declined", "expired", "withdrawn
 HELD = "held"
 # The key, in the preconditions of an advice request, of the time (a stamp) when something that is no person last changed the resource (cases/brief.py automation_note): the warning of the request.
 AUTOMATED = "automated"
+# And how far apart its runs were, in minutes (cases/ownership.py rhythm), when it came back again and again: the warning then says so. Absent when there was no rhythm.
+AUTOMATED_EVERY = "automatedEvery"
 ADVISOR = "advisor-cost"  # the detector of Azure Advisor's own recommendations (cases/detectors.py makes the leads)
 COST_DAYS = 30  # the closed days of cost_usd_30d, and of the series that a case with an open plan carries (CaseRecord.cost_series)
 # The keys, in the preconditions of an advice request, of what a month cost by the cheapest of the whole weeks before the Watch first looked at the request (COST_AT_ASK), which the bill is held

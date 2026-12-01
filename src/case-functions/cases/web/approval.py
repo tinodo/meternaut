@@ -210,7 +210,7 @@ def _next_steps(ctx: Ctx, plan: PlanRecord | None) -> object:
     if plan is None:
         return ""
     case, _ = read(lambda: ctx.store.case_get(plan.case_id), None)
-    return brief_page.next_steps(brief_of(ctx, plan, case, ladder=False), heads_up_of(plan, ctx.now, answered=True))
+    return brief_page.next_steps(brief_of(ctx, plan, case, ladder=False), heads_up_of(plan, ctx.now, answered=True, case=case))
 
 
 def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:

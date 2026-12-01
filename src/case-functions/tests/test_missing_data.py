@@ -231,6 +231,23 @@ class AnAutomationsResourceIsAskedAboutWithAWarning(unittest.TestCase):
         self.assertEqual(h.of("case.held"), [], "no line says that it was held back")
         self.assertEqual(brief.build_brief(case, plan, now=NOW).heads_up, brief.automation_note(case, NOW))
 
+    def test_a_resource_that_an_automation_writes_again_and_again_says_how_often_and_a_single_write_does_not(self):
+        loop = []
+        for run in range(6):  # six runs, two hours apart, the newest two hours ago, each a write of the resource and a write of its tags in one request
+            when = (NOW - dt.timedelta(hours=2 + 2 * run)).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+            loop += [{**self.written(0, self.GUID), "eventTimestamp": when, "correlationId": f"run-{run}"},
+                     {**self.written(0, self.GUID), "eventTimestamp": when, "correlationId": f"run-{run}", "operationName": {"value": "Microsoft.Resources/tags/write"}}]
+        h = self.watch(loop)
+        (plan,) = h.store.plans_open()
+        (case,) = h.store.cases_recent()
+        self.assertEqual((case.owner["automatedEvery"], plan.preconditions["automatedEvery"]), (120, 120))
+        self.assertIn("It keeps doing so, about every 2 hours.", brief.build_brief(case, plan, now=NOW).heads_up)
+        once = self.watch([self.written(2, self.GUID)])
+        (plan,) = once.store.plans_open()
+        (case,) = once.store.cases_recent()
+        self.assertEqual((case.owner["automatedEvery"], "automatedEvery" in plan.preconditions), (0, False))
+        self.assertNotIn("keeps doing so", brief.build_brief(case, plan, now=NOW).heads_up)
+
     def test_a_change_by_a_person_by_meternaut_itself_or_longer_ago_than_14_days_has_no_warning(self):
         own = "99999999-8888-7777-6666-555555555555"  # AZURE_CLIENT_ID of the app in the tests
         for label, events in (("a person", [self.written(1, "alice@example.com")]), ("Meternaut itself", [self.written(1, own)]), ("15 days ago", [self.written(15, self.GUID)]),
