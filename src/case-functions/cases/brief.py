@@ -938,9 +938,10 @@ def _idle(case: CaseRecord) -> bool:
 
 
 def proposal_of(case: CaseRecord | None) -> str | None:
-    """What a case asks for. A finding of the investigation asks to delete a resource only on a measured zero, and never for a resource that others share (investigate.py makes the case so; this
-    holds a case that an earlier version made to the same). Any other case asks what it recorded: the older detectors are held by held_reason, and the waste that Meternaut planted keeps its words."""
-    if case is not None and case.detector == "investigation" and case.recommendation == "delete" and (shared(case.resource_type) or not measured_zero(case.facts)):
+    """What a case asks for. A resource that others share is never asked to be deleted, whichever check or AI found it: it asks for a look (the older checks judge a disconnected private endpoint worth
+    deleting, and a person is asked to look at it). A finding of the investigation asks to delete any other resource only on a measured zero (investigate.py makes the case so; this holds a case that an
+    earlier version made to the same). Any other case asks what it recorded: the older detectors are held by held_reason, and the waste that Meternaut planted keeps its words."""
+    if case is not None and case.recommendation == "delete" and (shared(case.resource_type) or (case.detector == "investigation" and not measured_zero(case.facts))):
         return "investigate"
     return case.recommendation if case is not None else None
 
@@ -1613,8 +1614,8 @@ def cost_link(subscription: str, resource_id: str, subscription_name: str, scope
 
 def _saving(case: CaseRecord | None, plan: PlanRecord | None, action: ActionRecord | None, state: str) -> Saving:
     figure = _figure(plan.saving_usd_month if plan is not None else (case.saving_usd_month if case is not None else None))
-    if case is not None and (plan is None or plan.family == ADVISE) and case.recommendation == "delete" and proposal_of(case) != "delete":
-        figure = None  # a finding that is only a look has no saving: a record from before this rule kept the cost as one
+    if case is not None and (plan is None or plan.family == ADVISE) and case.detector == "investigation" and case.recommendation == "delete" and proposal_of(case) != "delete":
+        figure = None  # a finding of the investigation that is only a look has no saving: a record from before this rule kept the cost as one. An older check states its own figure, which is its cost
     fam = shown(plan.family) if plan is not None else None
     priced = _priced(case) if fam is None else None  # what code computed from the bill lines that the finding names: the figure of the case as it stands now, the same as the rows of its evidence
     scenario = advisor_saving(case)  # what Azure Advisor's own figures add up to, for a case that holds what Advisor says

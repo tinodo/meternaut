@@ -165,7 +165,8 @@ class TheFindingOfACheckOfMeternaut(unittest.TestCase):
 
     def test_every_check_says_what_it_found_whether_a_look_or_a_deletion_is_asked(self):
         for detector, rtype, thing, why in self.FOUND:
-            for recommendation, what in (("investigate", "look closer at"), ("delete", "delete")):
+            # A kind that others share is never asked to be deleted, whichever check found it: a request that would have asked for the deletion asks for a look (brief.proposal_of).
+            for recommendation, what in (("investigate", "look closer at"), ("delete", "look closer at" if brief_mod.shared(rtype) else "delete")):
                 with self.subTest(detector=detector, recommendation=recommendation):
                     case, plan = self.request(detector, rtype, recommendation)
                     self.assertEqual(brief_of(case, plan).asked, f"You are asked whether to {what} the {thing}, {why}.")

@@ -99,7 +99,7 @@ class TheActionIsOfferedOnceAndRunsInTheOperatorAfterTheFunctionsAreListed(unitt
         self.assertIn("if: inputs.action == 'study-run'\n", step(STUDY))
         self.assertIn("id: study\n", step(STUDY))
         self.assertIn("if: always() && steps.study.outcome != 'skipped'\n", step(CLEANUP), "the second line behind the tool's own delete runs when the run was cancelled too, and only when the step started")
-        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'\n", step(WATCH), "a Study does not start a Watch or shadow job")
+        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow' || inputs.action == 'reset-count' || inputs.action == 'reset'\n", step(WATCH), "a Study does not start a Watch or shadow job")
 
     def test_no_other_step_runs_for_the_action_and_the_gate_of_ci_runs_for_every_action(self):
         runs_for_it = [title for title, body in blocks() if "inputs.action == 'study-run'" in body.split("        run: |")[0]]

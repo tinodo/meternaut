@@ -295,9 +295,9 @@ class AnOpenRequestThatTheRulesOfTodayHoldBackIsTakenBack(unittest.TestCase):
         self.store.plan_put(plan)
         return case, plan
 
-    def watch(self):
+    def watch(self, estate=None):
         from support import FakeEstate
-        return run_watch(FakeEstate(), self.extras, self.clock)
+        return run_watch(estate or FakeEstate(), self.extras, self.clock)
 
     def taken(self, case, plan):
         return self.store.plan_get(plan.plan_id), self.store.case_get(case.case_id)
@@ -330,12 +330,25 @@ class AnOpenRequestThatTheRulesOfTodayHoldBackIsTakenBack(unittest.TestCase):
         self.assertEqual(learning.lesson_of(after, kept, [], None, WEB_NOW), None, "a request that Meternaut took back is not one that nobody answered")
 
     def test_a_deletion_of_a_resource_that_nobody_looked_up_the_changes_of_is_taken_back_too(self):
+        from support import FakeEstate
+
         case, plan = self.open_request("Consider deleting the disk disk-demo in group rg-platform", dict(saving_usd_month=7.2), resource_id=DISK, resource_name="disk-demo",
                                        resource_type="microsoft.compute/disks", recommendation="delete", owner={},
                                        facts={"basis": "no-usage", "proposal": "delete", "metrics": {"M": 0}, "metricDaysWithData": {"M": 28}})
-        self.watch()
+        estate = FakeEstate()
+        estate.failures["activity"] = 500  # the look cannot be made: nothing shows who changed it
+        self.watch(estate)
         after, kept = self.taken(case, plan)
         self.assertEqual((after.state, after.preconditions["takenBack"]), ("expired", "unchecked"))
+
+    def test_a_deletion_that_nobody_had_looked_up_the_changes_of_is_looked_up_by_the_watch_and_its_request_stays(self):
+        case, plan = self.open_request("Consider deleting the disk disk-demo in group rg-platform", dict(saving_usd_month=7.2), resource_id=DISK, resource_name="disk-demo",
+                                       resource_type="microsoft.compute/disks", recommendation="delete", owner={},
+                                       facts={"basis": "no-usage", "proposal": "delete", "metrics": {"M": 0}, "metricDaysWithData": {"M": 28}})
+        summary, events, _ = self.watch()
+        after, kept = self.taken(case, plan)
+        self.assertEqual((after.state, kept.owner["lookedUp"], summary.held, [e for e in events if e["type"] == "case.held"]), ("open", True, 0, []))
+        self.assertIn("who changed the resource was looked up again for 1 held finding: 1 found, 0 requests made", [e["note"] for e in events if e["type"] == "run.note"])
 
     def test_a_judgment_after_the_take_back_loses_nothing_the_page_the_card_and_the_lessons_stay_as_they_were(self):
         case, plan = self.open_request("Consider deleting the private endpoint pe-apim-demo in group rg-platform", dict(saving_usd_month=7.2), recommendation="delete", saving_usd_month=7.2,
@@ -414,7 +427,9 @@ class TheOlderDetectorsAreHeldByTheSameRules(unittest.TestCase):
 
         clock = Moving()
         extras = loop_for(clock)
-        summary, events, _ = run_watch(estate_with(planted_disk=False, endpoints=1), extras, clock)
+        estate = estate_with(planted_disk=False, endpoints=1)
+        estate.failures["activity"] = 500  # who changed it cannot be read, and a deletion is not asked on nothing
+        summary, events, _ = run_watch(estate, extras, clock)
         self.assertEqual((summary.cases, summary.held, extras.store.plans_open()), (1, 1, []), "the Detective said delete, and no request is made")
         (case,) = extras.store.cases_recent()
         self.assertEqual((case.detector, case.recommendation), ("orphan-private-endpoint", "delete"))

@@ -251,6 +251,13 @@ class OwnerReader:
         other._kept, other.shared = self._kept, True
         return other
 
+    def inheriting(self, *, max_reads: int, seconds: float) -> "OwnerReader":
+        """A reader with a budget of its own that starts with what this one read, and with nothing that this one could not read: a read that failed, or that the budget of this reader did not allow, is
+        made again by the new one, within its own budget. What the new reader reads is not given back."""
+        other = OwnerReader(self.arm, self.now, days=self.days, max_pages=self.max_pages, max_reads=max_reads, seconds=seconds, monotonic=self.monotonic)
+        other._kept.update({key: found for key, found in self._kept.items() if found[0] is not None})
+        return other
+
     def writes(self, resource_id: str) -> list[tuple[dt.datetime, str]] | None:
         """Every successful write and delete of the resource that the Activity Log shows (see `changes`), newest first, and None when the log was not read: an unread log shows nothing."""
         events, _, _ = self._events(resource_id)

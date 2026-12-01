@@ -609,6 +609,16 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
         deleting = priced_case({"action": "remove", "effects": [{"handle": "r1", "meters": ["m1"], "remains": {"form": "none"}}]}, recommendation="delete")
         self.assertIsNotNone(brief.impact_of(deleting), "a deletion is always the question what depends on the resource")
 
+    def test_a_kind_that_others_share_is_never_asked_to_be_deleted_whichever_check_found_it_and_an_older_check_keeps_its_own_figure(self):
+        for detector in ("orphan-private-endpoint", "investigation"):
+            case = make_case(detector=detector, recommendation="delete", resource_type="microsoft.network/privateendpoints", saving_usd_month=7.2, cost_usd_30d=7.2,
+                             facts={"basis": "no-usage", "metrics": {"M": 0}, "metricDaysWithData": {"M": 30}})
+            self.assertEqual((brief.proposal_of(case), brief.verb_of(case)), ("investigate", brief.LOOK), detector)
+        older = make_case(detector="orphan-private-endpoint", recommendation="delete", resource_type="microsoft.network/privateendpoints", saving_usd_month=7.2, cost_usd_30d=7.2, facts={})
+        self.assertEqual(brief_of(older, make_plan(saving_usd_month=7.2)).saving.monthly, 7.2, "the figure of an older check is what it costs, and it stays")
+        disk = make_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={})
+        self.assertEqual(brief.proposal_of(disk), "delete", "a kind that others do not share is asked about as before")
+
     def test_the_risk_of_acting_on_a_resource_that_others_share_is_the_same_with_a_figure_and_without_one(self):
         shared = dict(detector="investigation", recommendation="investigate", resource_type="microsoft.network/privateendpoints")
         plain = priced_case(facts={"basis": "no-usage", "proposal": "investigate", "metrics": {}}, **shared)

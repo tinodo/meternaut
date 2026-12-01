@@ -22,7 +22,7 @@ from . import costs as cost_words
 from . import advisor, decide, detectors, escalation, evidence, guards, investigate, roles, upkeep, usage, verify, wiring
 from . import harness as harness_module
 from . import scope as scope_mod
-from .approvals import HELD_BACK, NOTHING_TO_SAY, is_fixture, is_own_part
+from .approvals import HELD_BACK, HELD_CASES, HELD_STATUSES, NOTHING_TO_SAY, is_fixture, is_own_part, lead_of
 from .arm import Arm, scopes_of
 from .detectors import DETECTOR_NAMES, Context, Estate, Lead
 from .events import History, collapse
@@ -33,6 +33,7 @@ from .identity import Identity
 from .memory_store import parse, stamp
 from .modelcalls import ModelError, Models
 from .models import COST_DAYS, GROUP_FACT, CaseRecord, RunRecord, StoreError, members
+from .ownership import OwnerReader
 from .redact import Redactor
 from .roles import RoleError, clean_text
 
@@ -47,6 +48,10 @@ SCOPES_SHOWN = 5  # the subscriptions that run.started names, at eight character
 COST_IDS = 50  # the resource ids that one Cost Management query asks about
 USE_MAX_RESOURCES = 30  # the resources whose use one Watch reads (one read of Azure Monitor for each of their metrics): the others wait for the next Watch
 USE_MIN_SECONDS = 30  # the use of a resource is not read when the run has less time than this left: one read of Azure Monitor may take that long
+# Who changed a resource is looked up with the Activity Log, for each finding that a person is to be asked about. The lookups of the Watch itself (the cases that it judges and the held findings that it
+# finishes) have a budget of their own, so that the investigation's reads do not use it up; and no more than FINISH_LOOKUPS held findings are finished in one Watch.
+LOOKUP_READS, LOOKUP_SECONDS = 30, 40.0
+FINISH_LOOKUPS = 10
 LOG = logging.getLogger("meternaut.run")
 
 
@@ -84,6 +89,13 @@ class Summary:
 
 class CaseEnded(Exception):
     """A case that cannot go on; the text says why."""
+
+
+@dataclass
+class Lookups:
+    """The reader of the Activity Log that the lookups of one Watch share. investigate.owner_of takes anything that holds a reader in `owners`, and makes one at the first lookup when there is none."""
+
+    owners: OwnerReader | None = None
 
 
 def utc_now() -> dt.datetime:
@@ -133,9 +145,10 @@ def _when(value: object) -> dt.datetime | None:
         return None
 
 
-def work_case(s: Services, number: int, lead: Lead, context: Context, tokens_before: int, held: list[str] | None = None) -> tuple[str, int]:
+def work_case(s: Services, number: int, lead: Lead, context: Context, tokens_before: int, held: list[str] | None = None, owners: "Lookups | None" = None) -> tuple[str, int]:
     """One case, from the evidence to the result. Returns its status and the tokens that it used. `held` collects the words of the History for each case whose request was not made because the finding
-    cannot say what to look at, or because a rule holds it back (cases/upkeep.py, cases/brief.py held_reason): the Watch counts them."""
+    cannot say what to look at, or because a rule holds it back (cases/upkeep.py, cases/brief.py held_reason): the Watch counts them. `owners` holds the reader of the Activity Log for the lookup of who
+    changed the resource, which a finding that asks to delete it needs before a request is made (cases/brief.py held_reason)."""
     h, st = s.history, s.settings
     case_id = f"{h.run_id[:8]}-c{number}"
     used = 0
@@ -154,12 +167,13 @@ def work_case(s: Services, number: int, lead: Lead, context: Context, tokens_bef
         now = stamp(s.clock())
         try:
             old = ex.store.case_get(f"k{lead.lead_id}")
+            owner = _owner_for(s, owners, lead, old) if status in ("proposed", "needs_human") else {}  # a case that nobody is asked about takes no lookup: the reads of the Activity Log are few
             record = CaseRecord(
                 case_id=f"k{lead.lead_id}", resource_id=lead.resource_id, resource_name=clean_text(lead.name, 120), resource_type=clean_text(lead.resource_type, 120),
                 resource_group=clean_text(lead.resource_group, 90), subscription_id=lead.subscription_id, detector=lead.detector, run_id=h.run_id, status=status,
                 recommendation=recommendation, confidence=confidence, saving_usd_month=saving, summary=clean_text(summary, 600),
                 objections=tuple(clean_text(o, 300) for o in objections), guards=tuple(flags_on), models=dict(models), steps=tuple(steps), facts=facts,
-                first_seen_at=old.first_seen_at if old and old.first_seen_at else now, updated_at=now, runs_seen=(old.runs_seen + 1) if old else 1, learned={"skeptic": skeptic},
+                first_seen_at=old.first_seen_at if old and old.first_seen_at else now, updated_at=now, runs_seen=(old.runs_seen + 1) if old else 1, owner=owner, learned={"skeptic": skeptic},
                 subscription_name=lead.subscription_name or (old.subscription_name if old else ""), advice=lead.advice or (old.advice if old else {}), **upkeep.cost_fields(lead, old))
             ex.store.case_put(record)
             if status in ("proposed", "needs_human"):
@@ -242,6 +256,59 @@ def _recently_judged(s: Services, lead: Lead) -> bool:
         return False
     age = s.clock() - dt.datetime.strptime(old.updated_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
     return age < dt.timedelta(days=ex.settings.recheck_days)
+
+
+def _owner_for(s: Services, owners: "Lookups | None", lead: Lead, old: CaseRecord | None) -> dict:
+    """Who the resource probably belongs to, read for a finding that a person is to be asked about (investigate.owner_of: its tags and its Activity Log). A look that failed this time (the read was refused,
+    failed or was not made) keeps what an earlier look at the same case found: a deletion is not asked on nothing, and it is not asked on less than it was."""
+    found = investigate.owner_of(s, owners if owners is not None else Lookups(), lead)
+    kept = old.owner if old is not None and isinstance(old.owner, dict) else {}
+    return kept if kept.get("lookedUp") and not found.get("lookedUp") else found
+
+
+def _lookup_reader(s: Services, investigation: "investigate.Investigation") -> OwnerReader:
+    """The reader of the Activity Log for the lookups of the Watch itself. It has a budget of its own and starts with what the investigation read (nothing is read twice), but not with a read that the
+    investigation could not make: its reads were used up, or one failed, and these lookups try again (OwnerReader.inheriting)."""
+    base = getattr(investigation, "owners", None)
+    if isinstance(base, OwnerReader):
+        return base.inheriting(max_reads=LOOKUP_READS, seconds=LOOKUP_SECONDS)
+    return OwnerReader(s.arm, s.clock(), max_reads=LOOKUP_READS, seconds=LOOKUP_SECONDS)
+
+
+def _finish_lookups(s: Services, ranked: Sequence[Lead], lookups: Lookups, holds: list[str], say: Callable[[str], None], deadline: float) -> int:
+    """Looks up who changed the resource of each finding that waits for a person and is held back because nobody did (cases/brief.py held_reason `unchecked`: the read failed, the reads of a run were
+    used up, or the case was made by a Watch that never looked), and asks about it as a judgment does, so that what the page of a held finding says (Meternaut looks it up at its next search) is true at
+    every Watch. No model is called and nothing is judged again: the case that stands keeps its judgment and gets its owner. The dearest go first, at most FINISH_LOOKUPS in one Watch, and none after
+    the deadline. Returns how many requests were made."""
+    ex = s.extras
+    if ex is None:
+        return 0
+    try:
+        waiting = [case for status in HELD_STATUSES for case in ex.store.cases_recent(HELD_CASES, status)]
+    except StoreError:
+        return 0
+    wanted = sorted((case for case in waiting if case.detector != detectors.ADVISOR and ex.approvals.held_why(case) == "unchecked"), key=lambda case: (-(case.cost_usd_30d or 0.0), case.case_id))
+    found = {f"k{lead.lead_id}": lead for lead in ranked}
+    tried = looked = made = 0
+    for case in wanted:
+        if tried >= FINISH_LOOKUPS or s.monotonic() >= deadline:
+            break
+        tried += 1
+        lead = found.get(case.case_id) or lead_of(case)
+        owner = investigate.owner_of(s, lookups, lead)
+        if not owner.get("lookedUp"):
+            continue
+        looked += 1
+        try:
+            if ex.store.case_update(case.case_id, lambda kept, owner=owner: None if (kept.owner or {}).get("lookedUp") else replace(kept, owner=owner)):
+                fresh = ex.store.case_get(case.case_id)
+                if fresh is not None and upkeep.ask(ex, s.history, fresh, lead, holds) is not None:
+                    made += 1
+        except StoreError as error:
+            s.history.emit("run.note", note=clean_text(s.redact(f"a held finding could not be finished: {error}"), 300))
+    if tried:
+        say(f"who changed the resource was looked up again for {tried} held finding{'s' if tried != 1 else ''}: {looked} found, {made} request{'s' if made != 1 else ''} made")
+    return made
 
 
 def _currency_notes(contexts: Mapping[str, Context]) -> list[str]:
@@ -694,15 +761,19 @@ def execute(s: Services, trigger: str) -> Summary:
         say(f"{covered} lead{'s' if covered != 1 else ''} about a resource that Azure Advisor also names {'are' if covered != 1 else 'is'} held by Advisor's case, which says that both found it")
     candidates = judgeable
     if investigation.ran or investigation.held:
-        # The investigation found the waste by itself, so the leads of the fixed detectors that are real resources are left to it. They stay in the History as leads. When the harness held
-        # the investigation (a pulled switch, a lock that does not hold, a stored definition that differs) no new case of the investigation is opened, and these leads are not judged by the
-        # two roles either: only the waste that Meternaut planted itself goes on, so that the loop stays proved.
-        candidates = [lead for lead in judgeable if planted(lead)]
+        # The investigation found the waste by itself, so a lead of a fixed detector about a resource that one of its findings names is left to it. It stays in the History as a lead. A real resource that no finding
+        # names is not left to it: its lead goes through the two roles, as on a day that the investigation does not run, so that no lead falls between the two. When the harness held the investigation (a pulled
+        # switch, a lock that does not hold, a stored definition that differs) no new case of the investigation is opened, and these leads are not judged by the two roles either: only the waste that Meternaut
+        # planted itself goes on, so that the loop stays proved.
+        candidates = [lead for lead in judgeable if planted(lead) or (investigation.ran and not investigate.names(investigation, lead.resource_id))]
         left_to_it = len(judgeable) - len(candidates)
+        unnamed = sum(1 for lead in candidates if not planted(lead))
         if investigation.held:
             say(f"the investigation is held: {investigation.note}")
         if left_to_it:
             say(f"{left_to_it} lead{'s were' if left_to_it != 1 else ' was'} left to the investigation and not judged by the Detective and the Skeptic")
+        if unnamed:
+            say(f"{unnamed} lead{'s' if unnamed != 1 else ''} that no finding of the investigation names {'go' if unnamed != 1 else 'goes'} to the Detective and the Skeptic, as on a day that it does not run")
     else:
         say(f"the investigation did not run: {investigation.note}")
 
@@ -721,6 +792,7 @@ def execute(s: Services, trigger: str) -> Summary:
         notes.append(note)
         h.emit("run.note", note=note)
     held_ids: list[str] = []
+    lookups = Lookups(_lookup_reader(s, investigation)) if s.extras is not None else None  # the reads of the Activity Log for who changed a resource, which a deletion is not asked without
     for number, lead in enumerate(wanted, 1):
         left = len(wanted) - number + 1
         if s.monotonic() >= deadline:
@@ -729,7 +801,7 @@ def execute(s: Services, trigger: str) -> Summary:
         if tokens + st.max_completion_tokens + PROMPT_TOKEN_RESERVE > st.max_tokens_per_run:
             h.emit("run.note", note=f"the token budget of {st.max_tokens_per_run} for the run was reached; {_cases(left)} not taken up")
             break
-        status, used = work_case(s, number, lead, contexts.get(lead.subscription_id, Context()), tokens, held_ids)
+        status, used = work_case(s, number, lead, contexts.get(lead.subscription_id, Context()), tokens, held_ids, lookups)
         tokens += used
         summary.cases += 1
         if status == "proposed":
@@ -741,6 +813,7 @@ def execute(s: Services, trigger: str) -> Summary:
         else:
             summary.errors += 1
     if s.extras is not None:
+        _finish_lookups(s, ranked, lookups, held_ids, say, deadline)  # the findings that wait for a person and were held back for want of who changed the resource: looked up again, and asked about
         made = advisor.make(s, ranked, contexts, say, held_ids, [sub for sub, found in estate.collected.items() if found.advisor_read])  # every recommendation of Azure Advisor is a case that a person is asked about, and none is judged by a model
         summary.cases += made
         summary.needs_human += made

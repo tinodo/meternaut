@@ -886,6 +886,64 @@ class ResearchShadow(unittest.TestCase):
             send.assert_not_called()
 
 
+class ResetCommand(unittest.TestCase):
+    def run_check(self, args, *events):
+        target = object()
+        out = io.StringIO()
+        with (mock.patch.object(cc.rc, "only_in_actions") as guard, mock.patch.object(cc.rc, "choose_query_path"),
+              mock.patch.object(cc.rc, "send_control_message") as send, mock.patch.object(cc, "wait_for_run", return_value=events) as wait,
+              mock.patch.object(cc.uuid, "uuid4", return_value=mock.Mock(hex=ID)), redirect_stdout(out)):
+            result = cc.main(["reset", "--storage-account", ACCOUNT, "--insights", INSIGHTS, *args], target)
+        guard.assert_called_once_with()
+        wait.assert_called_once()
+        self.assertTrue(wait.call_args.kwargs["counts_only"])
+        return result, out.getvalue(), send, target
+
+    def table(self, name, rows, cleared, kept, **more):
+        return event("reset.table", table=name, rows=rows, cleared=cleared, kept=kept, **more)
+
+    def test_a_count_puts_the_count_job_in_the_queue_and_reads_back_counts_and_no_name(self):
+        code, out, send, target = self.run_check(["--count-only"], self.table("mnplans", 9, 3, 6), self.table("mnsecret", 1, 1, 0, private=SECRET),
+                                                 event("reset.finished", state="counted", mode="count", rows=35, cleared=16, plansCleared=3, plansKept=6, casesCleared=5, casesKept=6, private=SECRET))
+        self.assertEqual(code, 0)
+        send.assert_called_once_with(target, ACCOUNT, "reset-count", ID, queue="cases-control")
+        self.assertIn("mnplans: 9 rows, 3 to clear, 6 kept", out)
+        self.assertIn("Requests cleared: 3, kept: 6. Cases cleared: 5, kept: 6. Rows cleared in all: 16.", out)
+        self.assertIn("Nothing was changed.", out)
+        for word in (SECRET, "mnsecret"):
+            self.assertNotIn(word, out)
+
+    def test_a_clearing_puts_the_clear_job_in_the_queue_and_says_what_was_copied_and_deleted(self):
+        code, out, send, target = self.run_check([], self.table("mncases", 11, 5, 6, archived=5, deleted=5),
+                                                 event("reset.finished", state="cleared", mode="clear", rows=35, cleared=16, plansCleared=3, plansKept=6, casesCleared=5, casesKept=6, deleted=16, remaining=0))
+        self.assertEqual(code, 0)
+        send.assert_called_once_with(target, ACCOUNT, "reset-clear", ID, queue="cases-control")
+        self.assertIn("mncases: 11 rows, 5 to clear, 6 kept; copied 5, deleted 5", out)
+        self.assertIn("deleted 16, left 0.", out)
+
+    def test_every_state_but_a_count_and_a_clearing_fails_and_says_why_in_words_of_the_tool(self):
+        for state in ("paused", "watch-running", "archive-incomplete", "unreadable-rows", "partial", "store-unavailable", SECRET, "not-a-state"):
+            code, out, _, _ = self.run_check([], event("reset.finished", state=state, mode="clear", private=SECRET))
+            self.assertEqual(code, 1, state)
+            self.assertNotIn(SECRET, out)
+            self.assertTrue(out.strip().splitlines()[-1].endswith("."), state)
+
+    def test_no_result_is_a_failure_and_starts_no_second_try(self):
+        code, out, send, _ = self.run_check([], event("run.failed", reason=SECRET))
+        self.assertEqual(code, 1)
+        self.assertIn("No result of the reset arrived", out)
+        self.assertNotIn(SECRET, out)
+        send.assert_called_once()
+
+    def test_the_wait_goes_on_until_the_line_of_each_table_has_arrived_when_the_reset_looked_at_the_tables(self):
+        tables = [event("reset.table", table=name, rows=1, cleared=0, kept=1) for name in cc.RESET_TABLES]
+        for state, wait in (("counted", True), ("cleared", True), ("partial", True), ("archive-incomplete", True), ("paused", False), ("watch-running", False), ("store-unavailable", False)):
+            finished = event("reset.finished", state=state)
+            self.assertEqual(bool(cc.reset_missing([finished, *tables[:3]])), wait, state)
+            self.assertEqual(cc.reset_missing([finished, *tables]), [], state)
+        self.assertEqual(cc.reset_missing(tables), [], "no end yet: wait_for_run waits for it")
+
+
 class TheStudy(unittest.TestCase):
     """The action study-run: the Operator puts the control message of the job study in the queue and reads the History of that request from the telemetry, and the public log gets counts and plain words."""
 

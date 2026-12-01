@@ -35,6 +35,8 @@ TEAMS_KINDS = ("teams.test.step", "teams.test.finished")
 PRICE_KINDS = ("prices.read",)
 SHADOW_KINDS = ("shadow.started", "shadow.finished", "shadow.skipped")
 RESEARCH_KINDS = ("research.started", "research.finished", "research.skipped")
+# The lines of the reset (cases\reset.py): its start, one line for each table that it looked at, and its end. Counts and words of a closed list only: no name and no text of a finding.
+RESET_KINDS = ("reset.started", "reset.table", "reset.finished")
 
 LOGGER = logging.getLogger("meternaut.history")
 
@@ -85,7 +87,7 @@ class History:
         self.told: set[str] = set()  # the notes that came more than once and whose count was written at the end
 
     def emit(self, kind: str, **fields: object) -> dict:
-        if kind not in KINDS + LOOP_KINDS + INVESTIGATION_KINDS + STUDY_KINDS + READY_KINDS + TEAMS_KINDS + PRICE_KINDS + SHADOW_KINDS + RESEARCH_KINDS:
+        if kind not in KINDS + LOOP_KINDS + INVESTIGATION_KINDS + STUDY_KINDS + READY_KINDS + TEAMS_KINDS + PRICE_KINDS + SHADOW_KINDS + RESEARCH_KINDS + RESET_KINDS:
             raise ValueError(f"{kind} is not a kind of History line")
         event = {"v": VERSION, "ts": self.clock().strftime("%Y-%m-%dT%H:%M:%SZ"), "runId": self.run_id, "requestId": self.request_id, "type": kind, **fields}
         if kind == "run.note" and isinstance(fields.get("note"), str):

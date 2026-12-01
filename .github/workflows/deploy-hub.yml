@@ -44,6 +44,8 @@ on:
           - teams-test
           - billing-shadow
           - research-shadow
+          - reset-count
+          - reset
           - page-latency
           - plant
           - loop-check
@@ -1000,7 +1002,7 @@ jobs:
 
       - name: Find the Operator, which runs the check from inside the network
         id: operator
-        if: inputs.action == 'cases-run' || inputs.action == 'page-latency' || inputs.action == 'teams-test' || inputs.action == 'study-run' || inputs.action == 'agents-ready' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'
+        if: inputs.action == 'cases-run' || inputs.action == 'page-latency' || inputs.action == 'teams-test' || inputs.action == 'study-run' || inputs.action == 'agents-ready' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow' || inputs.action == 'reset-count' || inputs.action == 'reset'
         run: |
           # The control message that starts a Watch is put in the queue, and the telemetry that says how it went is read, by the check tool running inside the network, in a container group of the Operator
           # (docs/proposals/07-private-by-default.md): the storage account has no public endpoint once the action base has deployed its template, and a request from this runner cannot reach its queue. So the Operator has to be there first.
@@ -1655,7 +1657,7 @@ jobs:
 
       - name: Start one Watch and read its History
         id: watch
-        if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'
+        if: inputs.action == 'cases-run' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow' || inputs.action == 'reset-count' || inputs.action == 'reset'
         # The check waits up to 38 minutes for the end of the Watch (a Watch of eight beats takes about 32 minutes typically and 36 at the most, and about 39 with the slowest reading and all of the 1,440 seconds of the investigation: proposal 25), and the container group is given 45 (2700 seconds); the tool deletes the group at the end of every run, and the limit of the step is a second line behind that.
         timeout-minutes: 50
         env:
@@ -1688,6 +1690,15 @@ jobs:
           elif [[ "${ACTION:-}" == research-shadow ]]; then
             tool=(--env "TOOL_ARGS=research-shadow --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 12")
             deadline=(--timeout-seconds 900)
+          elif [[ "${ACTION:-}" == reset-count ]]; then
+            # The job reads the tables of the app and says counts: what a clearing would clear and keep. It writes nothing and calls no model.
+            tool=(--env "TOOL_ARGS=reset --count-only --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 8")
+            deadline=(--timeout-seconds 600)
+          elif [[ "${ACTION:-}" == reset ]]; then
+            # The job copies the requests that nobody answered, the cases that stand on none that stays, the ladder rows of those requests, the record of the runs and what each investigation looked at to
+            # tables of the day, reads the copies back and deletes the rows. What a person answered or acted on stays. It calls no model and changes no resource of the estate (cases/reset.py).
+            tool=(--env "TOOL_ARGS=reset --storage-account $STORAGE_ACCOUNT --insights $insights --minutes 10")
+            deadline=(--timeout-seconds 720)
           fi
           python3 tools/operator-run.py run --resource-group "$ENV_RESOURCE_GROUP" --name "op-check-$GITHUB_RUN_ID" \
             --subnet-id "$OPERATOR_SUBNET_ID" --identity-id "$OPERATOR_IDENTITY_ID" --image "$OPERATOR_IMAGE" --script operator/run-tool.sh \
@@ -3538,6 +3549,8 @@ jobs:
               case "$ACTION" in
                 billing-shadow) echo "Billing evidence was not confirmed. The check changed no estate resource and sent no notification. The private evidence table may contain partial receipts; a missing finish checkpoint does not count as a pass." ;;
                 research-shadow) echo "The Operator could not confirm a completed shadow inquiry. The private research record, if saved, says what blocked it. No change or notification was made." ;;
+                reset-count) echo "The count did not finish. It reads the tables of the app and writes nothing, so nothing was changed. The lines above say whether the store could not be read. Running \`reset-count\` again is safe." ;;
+                reset) echo "The clearing did not finish cleanly. Each row that goes is copied to a table of the day (\`<table>bak<yyyymmdd>\`) and the copy is read back before anything is deleted, so nothing is lost; the lines above say which state it ended in (paused, a Watch that is still running, an incomplete copy, or a deletion that stopped). Running \`reset\` again is safe: it clears what is left." ;;
                 what-if) echo "A what-if changes nothing." ;;
                 model-side) echo "Part of the network may exist now: the virtual network, its subnets and their network security groups, and the budget. Running \`model-side\` again is safe and repeats only what is missing (an existing network is left alone). \`what-if\` shows what is there." ;;
                 base) echo "Part of the base may exist now: the Log Analytics workspace, the Application Insights component, the storage account and its private endpoints. They cost money while they exist, the private endpoints most (about 5 euros a month each). Once the template has been deployed the storage account takes no public traffic, so this runner can no longer reach its queue: the Operator does. If the lines above stop at the step that reads the storage account back, Azure did not show the account as private and without a key. If they stop at the wait for the landing zone's policy, the endpoints are made and the lines say which endpoint is not registered yet. Running \`base\` again is safe and repeats only what is missing; \`what-if\` shows what is there." ;;
@@ -3570,6 +3583,8 @@ jobs:
               case "$ACTION" in
                 billing-shadow) echo "The app's managed identity reconciled its grouped billing reads and read back the checkpoint in its private store. No Watch, model, notification or resource change was started by this check." ;;
                 research-shadow) echo "One bill-selected inquiry returned an Investigator answer in shadow. Any hypotheses are held for evidence and review. This run proves neither a saving nor an approved change." ;;
+                reset-count) echo "The app counted what a reset would clear and what it would keep, from its own tables. Nothing was written, deleted or sent, and no model was called." ;;
+                reset) echo "The app copied every request that nobody answered, every case that no kept request stands on, the ladder rows of those requests, the record of the runs and what each investigation looked at to tables of the day (\`<table>bak<yyyymmdd>\`), read the copies back, and deleted the rows. What a person answered or acted on stayed. No model was called, nothing was sent, and no resource of the estate was changed." ;;
                 what-if) echo "Nothing was changed. Read the lists above: what the next steps would create or change in the project's resource group." ;;
                 model-side) echo "The network is in resource group \`$ENV_RESOURCE_GROUP\`: the virtual network and its subnets (made once and then left alone, so the landing zone's route tables stay on them), their network security groups, and the budget. The model account that this action used to make was removed on 2026-11-07 (the action \`retire-old\` deletes it): nothing called it. Nothing of the owner's API Management instance was touched." ;;
                 base) echo "The base is in resource group \`$ENV_RESOURCE_GROUP\`: a storage account (public network access Disabled, no Shared Key, its private endpoint connections Approved: read back from Azure) with the containers that every Functions host of the account shares, a Log Analytics workspace and an Application Insights component (no key), and three private endpoints that the landing zone has registered in its central zones: the storage account's. No app, no Cosmos DB account, no Event Hubs namespace and no event hub is made here: the cases app makes its own control queue in the storage account. This runner cannot reach the queue, and the Operator puts the control message in it. The Event Hubs namespace that the base used to make, and the usage recording, are not made any more; the actions \`retire-event-hubs\` and \`retire-old\` delete what is left of them." ;;

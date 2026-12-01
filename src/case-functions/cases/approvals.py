@@ -705,8 +705,9 @@ class Approvals:
                             self._link(case, plan.plan_id)  # a judgment writes the case again with no link to a request: it keeps this one, whether it is made an open request now or later
                             managed.append((plan, case))
                             continue
-                    elif not why and case.updated_at > plan.created_at:
-                        # Judged again, and nothing holds it back now: the normal path asks about it, and the request ends when there is a real one. Until then it stays shown (the places for requests may be full),
+                    elif not why and (case.updated_at > plan.created_at or brief.held_of(plan) == "unchecked"):
+                        # Judged again (or, for a finding that was held for want of who changed the resource, looked up since: the Watch does that without judging, cases/run.py _finish_lookups), and nothing
+                        # holds it back now: the normal path asks about it, and the request ends when there is a real one. Until then it stays shown (the places for requests may be full),
                         # unless nobody is to be asked: why_not_ask holds it back, or a person answered it lately.
                         why = "" if why_not_ask(case) is not None or any(about_the_same(p, case) for p in answered) else "waiting"
                         how = "" if why else "released"
@@ -1054,6 +1055,9 @@ def _lead_of(case: CaseRecord) -> Lead:
     return Lead(detector=case.detector, resource_id=case.resource_id, resource_type=case.resource_type, name=case.resource_name, resource_group=case.resource_group,
                 subscription_id=case.subscription_id, location="", tags={}, managed_by="", facts=case.facts if isinstance(case.facts, dict) else {}, cost_usd_30d=case.cost_usd_30d,
                 subscription_name=case.subscription_name)
+
+
+lead_of = _lead_of  # for the Watch (cases/run.py), which looks up again who changed the resource of a finding that was held back for want of it
 
 
 def _plan_with(plan: PlanRecord, **changes) -> PlanRecord:

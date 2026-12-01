@@ -2618,9 +2618,9 @@ class OperatorChecksWorkflow(unittest.TestCase):
             self.assertLess(self.names.index("Work out the settings"), positions[0], "after the settings, whose outputs the steps use")
             self.assertLess(positions[-1], self.names.index("What was done"))
             self.assertIn(f"if: inputs.action == '{action}'\n", self.step(listing))
-            self.assertIn(f"if: inputs.action == '{action}' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'\n", self.step(check))
+            self.assertIn(f"if: inputs.action == '{action}' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow' || inputs.action == 'reset-count' || inputs.action == 'reset'\n", self.step(check))
         # teams-test: replaced by the owner's ruling of 2026-11-13 (his plain yes of 2026-11-13): the Operator is found for the Teams test too.
-        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'page-latency' || inputs.action == 'teams-test' || inputs.action == 'study-run' || inputs.action == 'agents-ready' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow'\n", self.step(self.FIND))
+        self.assertIn("if: inputs.action == 'cases-run' || inputs.action == 'page-latency' || inputs.action == 'teams-test' || inputs.action == 'study-run' || inputs.action == 'agents-ready' || inputs.action == 'billing-shadow' || inputs.action == 'research-shadow' || inputs.action == 'reset-count' || inputs.action == 'reset'\n", self.step(self.FIND))
         self.assertIn("id: operator\n", self.step(self.FIND))
         self.assertIn("id: watch\n", self.step(self.CASES))
         self.assertNotIn("copy_jobs", self.text, "the copy jobs of the usage recording were removed on 2026-11-07")

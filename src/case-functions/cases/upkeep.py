@@ -86,18 +86,20 @@ def held(history: History, case: CaseRecord, why: str = "") -> str:
     return reason
 
 
-def ask(ex, history: History, record: CaseRecord, lead: Lead, holds: list[str] | None) -> None:
+def ask(ex, history: History, record: CaseRecord, lead: Lead, holds: list[str] | None) -> PlanRecord | None:
     """Makes the request for a case that a person has to look at (the plan of a change when Meternaut may make one, else the advise plan) and says so in the History; when none is made, a finding
-    that a rule holds back or that cannot say what to look at is said, and counted in `holds` (the rules of cases/brief.py held_reason, whichever detector or AI made the case)."""
+    that a rule holds back or that cannot say what to look at is said, and counted in `holds` (the rules of cases/brief.py held_reason, whichever detector or AI made the case). Returns the request that
+    was made, or None."""
     plan = ex.approvals.plan_for(record, lead, ex.approvers())
     if plan is not None:
         record = learning.remember(ex.store, record, plan)  # how past requests like this were answered: the one line of the brief
         history.emit("plan.created", planId=plan.plan_id, caseKey=record.case_id, family=plan.family, approvers=len(plan.approvers))
         ex.on_plan(plan, ex.store.case_get(record.case_id) or record)
-        return
+        return plan
     why = ex.approvals.held_why(record) or (brief.NO_FIGURE if brief.why_not_ask(record) == brief.NO_FIGURE and not ex.approvals.has_request(record) else "")
     if (why or brief.says_nothing(record)) and holds is not None:
         holds.append(held(history, record, why))
+    return None
 
 
 def upgrade(ex, history: History) -> list[str]:
