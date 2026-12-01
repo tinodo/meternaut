@@ -17,7 +17,8 @@ approver's token (the family's `recheck`), and in the runner before any call is 
 
 The family `change-setting` (setting.py) is held by neither of the first two: it changes a resource that Meternaut did not plant, and it does so only when `REAL_CHANGES_ALLOWED` (the owner's line
 below) is True and the resource is in a group of `REAL_CHANGE_SCOPES`, a list of its own. The groups of that list are the owner's real ones and never the groups of CHANGE_SCOPES, where Meternaut's own
-waste lives and where the rules of asking leave a case alone: a group in both lists is a problem of the settings (loop_config.py).
+waste lives and where the rules of asking leave a case alone: a group in both lists is a problem of the settings (loop_config.py). The family `delete-unused-resource` (real_delete.py) is held the same way
+by a line of its own, `REAL_DELETES_ALLOWED`, and by the same list of groups.
 """
 from __future__ import annotations
 
@@ -39,6 +40,14 @@ CHANGE_REQUIRES_PLANTED_TAG = True
 # no environment variable reaches it, so no deployment, no agent and no person at the console can turn it on or off. While it is False no real resource can be changed, whatever the list of groups
 # holds, and while the list of groups is empty none can be changed, whatever this line says. A test pins it True, and pins this comment.
 REAL_CHANGES_ALLOWED = True
+
+# Whether a resource that Meternaut did not plant may be DELETED, by the family `delete-unused-resource` (real_delete.py), in a group of REAL_CHANGE_SCOPES, after a person approved it with their own
+# sign-in and only while the resource is one of a closed list of kinds that nothing uses (an address that is not assigned, a network interface, a NAT gateway, a load balancer and a private endpoint,
+# each read from Azure itself, at the plan and again right before the delete); never a disk or a snapshot, which hold data that a delete loses for good. It is False, and it stays False until the owner turns it on in writing:
+# ONLY THE OWNER MAY CHANGE THIS LINE, in a pull request that he reviews himself. It is not a setting and no environment variable reaches it, so no deployment, no agent and no person at the console can
+# turn it on or off. While it is False no real resource can be deleted, whatever the list of groups holds, and while the list of groups is empty none can be, whatever this line says; it does not
+# touch the line above, which only lowers numbers. A test pins it False, and pins this comment.
+REAL_DELETES_ALLOWED = False
 
 # The planted list: the resource types that environment/cases/planted.bicep makes, with the shape of the name that the template gives each (`planted-<kind>-<id>`, the id being the word
 # of the planting, 1 to 12 lower-case letters or digits). A type that is not here has no planted resource, so no family changes it. tools/tests/test_environment_template.py holds this list
@@ -158,4 +167,11 @@ class Gates:
         if self.real_scope_of(subscription_id, resource_group) is None:
             return "outside"
         return None if REAL_CHANGES_ALLOWED else "switch-off"
+
+    def why_not_real_delete(self, subscription_id: str | None, resource_group: str | None) -> str | None:
+        """None only when REAL_DELETES_ALLOWED is True and the resource is in a group of REAL_CHANGE_SCOPES; else the key of cases/proposals.py CANNOT that says which gate holds it: `outside` (the group
+        is not listed) or, when it is listed, `delete-off` (the line is False). The groups of CHANGE_SCOPES are Meternaut's own and are never real ones."""
+        if self.real_scope_of(subscription_id, resource_group) is None:
+            return "outside"
+        return None if REAL_DELETES_ALLOWED else "delete-off"
 

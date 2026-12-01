@@ -23,8 +23,8 @@ Meternaut holds no right to change Azure. The flow is the OAuth 2.0 authorizatio
    the change once more. A second challenge is final, and a person who cancels the check ends the request: nothing was changed.
 
 The access token lives in memory for this one request. It is never stored, never logged and never put in a page, and what the code may do with it is the list of
-calls in runner.py (`change_calls`) or, for a change of a real resource (the family `change-setting`), the client of that one request, which holds one write: the plan's own PUT
-(families/calls.py `one_write`). Errors say what went wrong in plain words and never carry a token or the text of an error description. The claims request lives in the
+calls in runner.py (`change_calls`) or, for a change of a real resource (the families `change-setting` and `delete-unused-resource`), the client of that one request, which holds one write: the plan's own
+PUT or DELETE (families/calls.py `one_write`, `one_delete`). Errors say what went wrong in plain words and never carry a token or the text of an error description. The claims request lives in the
 state of the second sign-in until it is used (ten minutes at most) and nowhere else: it is not in a record, a page, a log or a line of the History.
 """
 from __future__ import annotations

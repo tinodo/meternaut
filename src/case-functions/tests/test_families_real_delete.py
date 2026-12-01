@@ -1,0 +1,494 @@
+"""The family `delete-unused-resource`: it deletes a resource that Meternaut did not plant, in a group that the owner listed, when nothing uses it, after a person approved it with their own token.
+
+Everything here is invented: the subscription, the groups, the names and the ids. The fake Azure and the states that say what nothing uses and what uses (IDLE, IN_USE) are those of the planted families
+(familysupport, test_families_disk_and_idle), because the readers are the same ones; what is new is the owner's line for deletes, the list of real groups, a plan that names no planted tag, and the client of
+the one DELETE. The line is never edited by a test: a test leaves it as it is in the repository (False), or turns it on in memory for the time of the test only.
+"""
+import re
+import unittest
+from dataclasses import replace
+from unittest import mock
+
+import familysupport as fs
+from familysupport import APPROVER, NOW, OID, SCOPES
+from support import APP_ROOT, REPO_ROOT
+from test_families_disk_and_idle import IDLE, IN_USE
+
+from cases import brief as brief_mod
+from cases import proposals
+from cases.approvals import UNUSED, Approvals, ApprovalSettings
+from cases.detectors import Lead
+from cases.families import calls, registry, words
+from cases.families import digest as plan_digest
+from cases.families import gates as gates_module
+from cases.families.azure import Azure
+from cases.families.base import Stop
+from cases.families.gates import ChangeScope, Gates
+from cases.families.real_delete import READERS
+from cases.http import Client, Refused
+from cases.memory_store import MemoryStore, stamp
+from cases.models import CaseRecord, DecisionRecord, NoteRecord
+from cases.runner import RunnerServices, execute, read_calls
+
+REAL_SUB = "dddddddd-4444-4555-8666-777777777777"
+REAL_GROUP = "rg-owner-real"
+REAL = ChangeScope(REAL_SUB, REAL_GROUP)
+LINE, OTHER_LINE = "cases.families.gates.REAL_DELETES_ALLOWED", "cases.families.gates.REAL_CHANGES_ALLOWED"
+GATES_SOURCE = (APP_ROOT / "cases" / "families" / "gates.py").read_text(encoding="utf-8")
+IP_USES = [{"ipConfiguration": {"id": "/x"}}, {"natGateway": {"id": "/x"}}, {"linkedPublicIPAddress": {"id": "/x"}}]
+# short name -> (what a resource that nothing uses looks like, what shows a use, the title of the plan, the address of the kind, its api-version)
+KINDS = {"ip": ({}, IP_USES, "Delete an unassigned public IP address", "Microsoft.Network/publicIPAddresses", "2024-05-01"),
+         **{kind: (IDLE[kind][0], IN_USE[kind], IDLE[kind][3], IDLE[kind][2], IDLE[kind][1]) for kind in ("nic", "nat", "lb", "pe")}}
+
+
+def real(kind: str, properties: dict | None = None, name: str | None = None, group: str = REAL_GROUP, subscription: str = REAL_SUB) -> dict:
+    """A resource of the owner's as Azure shows it: no tag of the planting and no name of it."""
+    name = name or f"orphan-{kind}-1"
+    return fs.simple(kind, name, tags={"team": "blue"}, properties=KINDS[kind][0] if properties is None else properties, id=fs.rid(kind, name, group, subscription))
+
+
+def sentences(plan) -> str:
+    return " ".join((plan.title, plan.what_changes, plan.could_go_wrong, plan.undo, plan.evidence_level))
+
+
+class LaterArm(fs.Arm):
+    """Azure as the network providers answer a delete (Learn, Private Endpoints - Delete: 200, 202 with Location and Retry-After, or 204): 202, with the address of the operation under the subscription's
+    locations of the provider in one header, and the resource gone after the next read."""
+
+    def __init__(self, header: str = "Azure-AsyncOperation") -> None:
+        super().__init__()
+        self.header = header
+
+    def write(self, method: str, key: str, body):
+        if method == "DELETE" and key in self.resources:
+            self.effects[key] = fs.Effect(self.reads_before_effect, lambda found: None)
+            return 202, {"Retry-After": "1", self.header: f"https://management.azure.com/subscriptions/{REAL_SUB}/providers/Microsoft.Network/locations/swedencentral/operations/op-1?api-version=2026-01-01"}, b""
+        return super().write(method, key, body)
+
+
+class Owned:
+    """The loop around the family: a store, the approvals with a reader that may read the real group, the services of the one request that an approval makes, and the fake Azure."""
+
+    def __init__(self, listed=(REAL,), arm: fs.Arm | None = None) -> None:
+        self.clock = fs.Clock()
+        self.store = MemoryStore(clock=self.clock)
+        self.arm = arm or fs.Arm()
+        self.settings = ApprovalSettings(change_scopes=SCOPES, real_change_scopes=tuple(listed))
+        self.sleeps: list[float] = []
+        self.person_tokens: list[str] = []
+        self.regroup(listed)
+
+    def regroup(self, listed) -> None:
+        """The owner lists other groups: the settings, the reader and the approvals are made again, over the same records."""
+        self.settings = replace(self.settings, real_change_scopes=tuple(listed))
+        self.reader = Azure(self.client(read_calls(SCOPES, tuple(listed))), lambda resource: "reader-token")
+        self.approvals = Approvals(self.store, self.settings, self.clock, reader=self.reader)
+
+    def client(self, patterns) -> Client:
+        return Client(patterns, lambda text: text, transport=self.arm.transport, sleep=lambda seconds: None, monotonic=lambda: 0.0)
+
+    def services(self, plan, token: str = "person-token") -> RunnerServices:
+        """What the sign-in's code builds for the approved plan: the client of the one request."""
+        client = calls.one_delete(plan.resource_id, self.settings.gates, lambda text: text, transport=self.arm.transport, sleep=lambda seconds: None, monotonic=lambda: 0.0)
+        return RunnerServices(self.store, client, lambda resource: (self.person_tokens.append(token), token)[1], self.settings, clock=self.clock, sleep=self.sleeps.append)
+
+    @staticmethod
+    def lead(resource: dict, kind: str, detector: str = "investigation") -> Lead:
+        return Lead(detector=detector, resource_id=resource["id"], resource_type=fs.KINDS[kind][2], name=resource["name"], resource_group=REAL_GROUP, subscription_id=REAL_SUB,
+                    location=fs.REGION, tags=dict(resource.get("tags") or {}), managed_by="", facts={}, age_days=60, cost_usd_30d=12.0)
+
+    def case(self, lead: Lead, status: str = "proposed", **more) -> CaseRecord:
+        values = dict(case_id="k" + lead.lead_id, resource_id=lead.resource_id, resource_name=lead.name, resource_type=lead.resource_type, resource_group=lead.resource_group,
+                      subscription_id=lead.subscription_id, detector=lead.detector, run_id="r1", status=status, recommendation="delete", confidence=0.9, cost_usd_30d=12.0,
+                      saving_usd_month=12.0, summary="the model said so", facts=lead.facts, updated_at=stamp(NOW), first_seen_at=stamp(NOW), owner={"lookedUp": True, "automatedAt": ""})
+        values.update(more)
+        case = CaseRecord(**values)
+        self.store.case_put(case)
+        return case
+
+    def plan(self, resource: dict, kind: str, detector: str = "investigation"):
+        lead = self.lead(resource, kind, detector)
+        return self.approvals.create(self.case(lead), lead, (OID,))
+
+    def plan_for(self, resource: dict, kind: str, detector: str = "investigation"):
+        lead = self.lead(resource, kind, detector)
+        return self.approvals.plan_for(self.case(lead), lead, (OID,))
+
+    def approve(self, plan):
+        checked, refusal = self.approvals.check_approve(APPROVER, plan.plan_id, plan.code)
+        assert refusal is None, refusal
+        result, action = self.approvals.record_approval(APPROVER, checked, "")
+        assert result.kind == "recorded", result
+        return action
+
+    def run(self, plan):
+        self.approve(plan)
+        return execute(self.services(plan), self.store.action_get(plan.plan_id), approved_digest=plan.digest)
+
+    def state(self, plan):
+        return self.store.plan_get(plan.plan_id).state, self.store.action_get(plan.plan_id).state, self.store.case_get(plan.case_id).status
+
+    def url(self, resource: dict, kind: str) -> str:
+        return f"https://management.azure.com{resource['id']}?api-version={KINDS[kind][4]}"
+
+
+class OnlyWhenTheLineIsOpen(unittest.TestCase):
+    """The tests of a family that changes real resources run with the owner's line for deletes on, in memory, for the time of each test."""
+
+    def setUp(self):
+        patcher = mock.patch(LINE, True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TheOwnersLineForDeletes(unittest.TestCase):
+    def test_it_is_false_and_the_line_and_its_comment_say_that_only_the_owner_may_change_it(self):
+        self.assertIs(gates_module.REAL_DELETES_ALLOWED, False)
+        self.assertEqual([line for line in GATES_SOURCE.splitlines() if line.startswith("REAL_DELETES_ALLOWED")], ["REAL_DELETES_ALLOWED = False"])
+        comment = GATES_SOURCE.split("REAL_DELETES_ALLOWED = False")[0].rsplit("\n\n", 1)[-1]
+        for text in ("ONLY THE OWNER MAY CHANGE THIS LINE", "in a pull request that he reviews himself", "It is not a setting", "no environment variable reaches it", "no real resource can be deleted",
+                     "the list of groups is empty none can be", "never a disk or a snapshot", "A test pins it False, and pins this comment"):
+            self.assertIn(text, comment)
+
+    def test_no_other_module_no_setting_no_template_and_no_workflow_can_reach_it(self):
+        users = sorted(path.relative_to(APP_ROOT).as_posix() for path in (APP_ROOT / "cases").rglob("*.py") if "REAL_DELETES_ALLOWED" in path.read_text(encoding="utf-8"))
+        self.assertEqual(users, ["cases/families/gates.py"])
+        for folder, pattern in (("environment", "**/*"), (".github", "**/*"), ("tools", "*.py")):
+            for path in (REPO_ROOT / folder).glob(pattern):
+                if path.is_file() and path.suffix in (".bicep", ".json", ".yml", ".yaml", ".py", ".sh", ".md") and "tests" not in path.parts:
+                    self.assertNotIn("REAL_DELETES_ALLOWED", path.read_text(encoding="utf-8", errors="ignore"), path.as_posix())
+
+    def test_the_line_and_the_list_are_its_two_gates_and_the_line_for_numbers_opens_nothing_here(self):
+        gates = Gates(SCOPES, real_scopes=(REAL,))
+        with mock.patch(LINE, False):
+            self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "listed, and the owner's line for deletes is off: nothing real can be deleted")
+            with mock.patch(OTHER_LINE, True):
+                self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "the line for numbers does not open the line for deletes")
+        with mock.patch(LINE, True):
+            self.assertIsNone(gates.why_not_real_delete(REAL_SUB, REAL_GROUP))
+            with mock.patch(OTHER_LINE, False):
+                self.assertIsNone(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "nor does it need that line")
+                self.assertEqual(gates.why_not_real(REAL_SUB, REAL_GROUP), "switch-off")
+            self.assertEqual(gates.why_not_real_delete(REAL_SUB, "another-group"), "outside")
+            self.assertEqual(gates.why_not_real_delete(fs.OTHER_SUB, REAL_GROUP), "outside", "the same name in another subscription is not it")
+            self.assertEqual(Gates(SCOPES).why_not_real_delete(REAL_SUB, REAL_GROUP), "outside", "no list, no real delete")
+            self.assertEqual(gates.why_not_real_delete(fs.SUB, fs.GROUP), "outside", "a group of Meternaut's own is not a real one")
+
+
+class WhileTheLineIsClosed(unittest.TestCase):
+    """The line is turned off in memory for these tests, so that they hold whatever the repository has: what a closed line does is true on the day that the owner closes it again."""
+
+    def setUp(self):
+        patcher = mock.patch(LINE, False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_finding_that_asks_to_delete_gets_a_request_that_says_why_meternaut_cannot_and_nothing_is_read(self):
+        world = Owned()
+        plan = world.plan_for(world.arm.add(real("pe")), "pe")
+        self.assertEqual((plan.family, plan.state, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "open", "delete-off"))
+        self.assertEqual(world.arm.calls, [], "a closed gate needs no read of the owner's resource")
+        said = brief_mod.advice_words(world.store.case_get(plan.case_id), plan)[0]
+        self.assertEqual(said, brief_mod.ADVICE_CANNOT.format(why=f" {proposals.CANNOT['delete-off']}"))
+        self.assertNotIn("only lowers a count", said)
+
+    def test_a_group_that_is_not_listed_is_said_to_be_outside_with_no_read_either(self):
+        world = Owned(listed=())
+        plan = world.plan_for(world.arm.add(real("pe")), "pe")
+        self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "outside"))
+        self.assertEqual(world.arm.calls, [])
+
+    def test_the_client_of_one_delete_holds_no_address_to_delete_and_the_sentence_of_what_meternaut_changes_does_not_name_the_family(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        client = calls.one_delete(resource["id"], world.settings.gates, lambda text: text, transport=world.arm.transport)
+        self.assertIsNone(client.delete_url)
+        with self.assertRaises(Refused):
+            client.request("DELETE", world.url(resource, "pe"))
+        self.assertEqual(world.arm.calls, [])
+        self.assertNotIn(registry.get(UNUSED).summary, registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
+
+
+class WhenTheOwnerHasOpenedTheLine(OnlyWhenTheLineIsOpen):
+    def test_an_idle_resource_of_each_kind_gets_a_plan_in_its_own_words_with_no_word_of_the_planting(self):
+        for kind, (properties, uses, title, path, version) in KINDS.items():
+            with self.subTest(kind):
+                world = Owned()
+                plan = world.plan(world.arm.add(real(kind)), kind)
+                self.assertEqual((plan.family, plan.state, plan.title), (UNUSED, "open", f"{title} in resource group {REAL_GROUP}"))
+                self.assertEqual(plan.target, {})
+                self.assertEqual(plan.preconditions, {"family": UNUSED, "resourceType": fs.KINDS[kind][2], "resourceGroup": REAL_GROUP})
+                said = sentences(plan)
+                for planting in ("planted", "test tag", "meternaut-planted"):
+                    self.assertNotIn(planting, said.lower(), planting)
+                for text in ("with your own permissions", "management lock", "do-not-touch", "still in this resource group"):
+                    self.assertIn(text, plan.what_changes)
+                self.assertEqual(world.store.case_get(plan.case_id).status, "awaiting_ok")
+                self.assertTrue(plan_digest.sealed(plan).digest == plan.digest, "the digest binds every field of the plan")
+
+    def test_a_resource_that_something_uses_gets_no_plan_and_the_request_that_asks_says_so(self):
+        for kind, (properties, uses, title, path, version) in KINDS.items():
+            for state in uses:
+                with self.subTest(kind=kind, use=state):
+                    world = Owned()
+                    asked = world.plan_for(world.arm.add(real(kind, state)), kind)
+                    self.assertEqual((asked.family, asked.preconditions[proposals.CANNOT_KEY]), ("advise", "in-use"))
+
+    def test_the_call_of_each_kind_is_one_delete_with_the_api_version_of_learn_and_with_the_approvers_token(self):
+        for kind, (properties, uses, title, path, version) in KINDS.items():
+            with self.subTest(kind):
+                world = Owned()
+                resource = world.arm.add(real(kind))
+                plan = world.plan(resource, kind)
+                done = world.run(plan)
+                self.assertEqual((done.kind, done.action.state), ("ran", "done"), done.action.result)
+                (delete,) = [(m, u) for m, u in world.arm.calls if m == "DELETE"]
+                self.assertEqual(delete[1], f"https://management.azure.com/subscriptions/{REAL_SUB}/resourceGroups/{REAL_GROUP}/providers/{path}/{resource['name']}?api-version={version}")
+                index = world.arm.calls.index(delete)
+                self.assertEqual((world.arm.bodies[index], world.arm.headers[index]["Authorization"]), (None, "Bearer person-token"))
+                self.assertEqual(world.arm.headers[index]["x-ms-correlation-request-id"], done.action.correlation_id)
+                self.assertEqual(done.action.result, "Deleted. Azure no longer lists the resource.")
+                self.assertNotIn(resource["id"].lower(), world.arm.resources)
+                self.assertEqual(world.state(plan), ("consumed", "done", "done"))
+
+    def test_a_delete_that_azure_carries_out_later_is_followed_with_the_approvers_token_on_the_status_address_of_its_provider(self):
+        for kind, (properties, uses, title, path, version) in KINDS.items():
+            for header in ("Azure-AsyncOperation", "Location"):
+                with self.subTest(kind=kind, header=header):
+                    arm = LaterArm(header)
+                    world = Owned(arm=arm)
+                    resource = arm.add(real(kind))
+                    done = world.run(world.plan(resource, kind))
+                    self.assertEqual((done.kind, done.action.state), ("ran", "done"), done.action.result)
+                    self.assertGreaterEqual(arm.operation_looks, 1, "the status of the operation was read")
+                    self.assertEqual(len(arm.writes()), 1, "one DELETE and no other write")
+                    self.assertNotIn(resource["id"].lower(), arm.resources)
+                    self.assertEqual(set(world.person_tokens), {"person-token"})
+
+    def test_the_line_for_numbers_is_not_needed(self):
+        with mock.patch(OTHER_LINE, False):
+            world = Owned()
+            plan = world.plan(world.arm.add(real("nat")), "nat")
+            self.assertEqual(world.run(plan).action.state, "done")
+
+    def test_a_lead_of_an_older_detector_for_one_of_these_kinds_leads_to_the_family_as_well_and_only_for_a_delete(self):
+        names = lambda detector, kind, rec="delete": [family.name for family in registry.candidates(detector, fs.KINDS[kind][2], rec)]  # noqa: E731
+        self.assertEqual(names("orphan-private-endpoint", "pe"), [UNUSED])
+        self.assertEqual(names("orphan-public-ip", "ip"), ["delete-public-ip", UNUSED], "the planted family keeps its place before the family of real resources")
+        self.assertEqual(names("orphan-private-endpoint", "vm"), [])
+        self.assertEqual(names("orphan-private-endpoint", "pe", "change"), [])
+
+    def test_a_disk_and_a_snapshot_are_left_to_their_owner_because_they_hold_data_that_a_delete_loses(self):
+        self.assertEqual({kind.type for kind in registry.get(UNUSED).kinds}, {fs.KINDS[kind][2] for kind in KINDS})
+        self.assertEqual({call.kind.type for call in calls.DELETES} - {kind.type for kind in registry.get(UNUSED).kinds}, {fs.KINDS["disk"][2], fs.KINDS["snapshot"][2]})
+        self.assertEqual({fs.KINDS["disk"][2], fs.KINDS["snapshot"][2]}, set(calls.HOLDS_DATA))
+        for kind in ("disk", "snapshot"):
+            with self.subTest(kind):
+                world = Owned()
+                resource = world.arm.add(fs.simple(kind, f"orphan-{kind}-1", tags={}, properties={"diskState": "Unattached"}, id=fs.rid(kind, f"orphan-{kind}-1", REAL_GROUP, REAL_SUB)))
+                self.assertNotIn(UNUSED, [family.name for family in registry.candidates("investigation", fs.KINDS[kind][2], "delete")])
+                self.assertNotIn(UNUSED, [family.name for family in registry.candidates("orphan-managed-disk", fs.KINDS[kind][2], "delete")])
+                with self.assertRaises(Stop):
+                    registry.get(UNUSED).locate(resource["id"], world.settings.gates)
+                self.assertIsNone(calls.one_delete(resource["id"], world.settings.gates, lambda text: text).delete_url)
+                self.assertNotEqual(world.plan_for(resource, kind).family, UNUSED)
+        self.assertEqual(set(READERS), {kind.type for kind in registry.get(UNUSED).kinds}, "every kind that it deletes has its reader, and no other")
+
+    def test_a_resource_in_a_group_of_meternauts_own_is_never_one_of_these(self):
+        world = Owned(listed=(ChangeScope(fs.SUB, fs.GROUP),))
+        resource = world.arm.add(fs.simple("pe", tags={}, properties=IDLE["pe"][0]))
+        lead = replace(world.lead(resource, "pe"), resource_group=fs.GROUP, subscription_id=fs.SUB)
+        self.assertIsNone(world.approvals.create(world.case(lead), lead, (OID,)), "the gate of the planted families holds it, and the real family is never offered it")
+        self.assertEqual(world.arm.writes(), [])
+
+
+class TheRecheckRightBeforeTheDelete(OnlyWhenTheLineIsOpen):
+    def setUp(self):
+        super().setUp()
+        self.world = Owned()
+        self.resource = self.world.arm.add(real("pe"))
+        self.plan = self.world.plan(self.resource, "pe")
+
+    def stopped(self, why: str, plan=None):
+        done = self.world.run(plan or self.plan)
+        self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
+        self.assertIn(why, done.action.result)
+        self.assertEqual(self.world.arm.writes(), [], "nothing was deleted")
+        self.assertEqual(self.world.state(plan or self.plan), ("open", "withdrawn", "awaiting_ok"), "a refusal before the change leaves the request open")
+
+    def test_it_stops_when_something_uses_the_resource_by_then(self):
+        for state in IN_USE["pe"]:
+            with self.subTest(state):
+                self.setUp()
+                self.resource["properties"] = dict(state)
+                self.stopped("shows no connection to judge" if not state else "is not Disconnected")
+
+    def test_it_stops_on_a_lock_of_the_resource_or_of_its_group(self):
+        self.world.arm.locks[self.resource["id"].lower()] = [{"name": "keep"}]
+        self.stopped("management lock")
+        self.setUp()
+        self.world.arm.locks[f"/subscriptions/{REAL_SUB}/resourcegroups/{REAL_GROUP}".lower()] = [{"name": "keep"}]
+        self.stopped("management lock")
+
+    def test_it_stops_on_a_note_of_a_person_that_the_resource_is_do_not_touch(self):
+        self.world.store.note_put(NoteRecord(note_id="n", oid=OID, kind="do_not_touch", text="no", scope_resource_id=self.resource["id"], expires_at="2099-01-01T00:00:00Z"))
+        self.stopped("do-not-touch")
+
+    def test_it_stops_when_the_owner_closes_the_line_or_takes_the_group_off_the_list_after_the_approval(self):
+        with mock.patch(LINE, False):
+            self.stopped("the owner has not allowed Meternaut to delete real resources")
+        self.setUp()
+        self.world.regroup(())
+        self.stopped("not in a resource group on the owner's list")
+
+    def test_it_stops_on_a_plan_that_does_not_fit_the_resource_that_it_names(self):
+        for field, value in (("resourceGroup", "elsewhere"), ("resourceType", "microsoft.network/natgateways"), ("family", "delete-idle-resource")):
+            with self.subTest(field):
+                self.setUp()
+                plan = plan_digest.sealed(replace(self.plan, preconditions={**self.plan.preconditions, field: value}))
+                self.world.store.plan_put(plan)
+                self.stopped("do not fit the resource", plan)
+
+    def test_a_delete_that_azure_refuses_changes_nothing_and_says_so(self):
+        self.world.arm.write_answers.append((403, {}, b'{"error":{"code":"AuthorizationFailed","message":"no right"}}'))
+        done = self.world.run(self.plan)
+        self.assertEqual(done.action.state, "failed")
+        self.assertIn("your account has no right", done.action.result)
+        self.assertIn(self.resource["id"].lower(), self.world.arm.resources)
+
+
+class TheClientOfTheOneDelete(OnlyWhenTheLineIsOpen):
+    def setUp(self):
+        super().setUp()
+        self.world = Owned()
+        self.resource = self.world.arm.add(real("pe"))
+        self.plan = self.world.plan(self.resource, "pe")
+        self.client = calls.one_delete(self.resource["id"], self.world.settings.gates, lambda text: text, transport=self.world.arm.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        self.world.arm.calls.clear()
+        self.url = self.world.url(self.resource, "pe")
+
+    def refuse(self, method, url):
+        before = len(self.world.arm.calls)
+        with self.assertRaises(Refused):
+            self.client.request(method, url)
+        self.assertEqual(len(self.world.arm.calls), before, f"{method} {url} was refused before it was sent")
+
+    def test_it_makes_the_one_delete_and_the_reads_of_the_real_group_and_nothing_else(self):
+        self.client.request("DELETE", self.url)
+        self.assertEqual(self.world.arm.writes(), [("DELETE", self.url)])
+        self.client.request("GET", self.url)
+        self.client.request("GET", f"https://management.azure.com{self.resource['id']}/providers/Microsoft.Authorization/locks?api-version=2016-09-01")
+
+    def test_a_delete_of_another_resource_group_subscription_name_kind_or_version_is_refused_before_it_is_sent(self):
+        base = f"https://management.azure.com/subscriptions/{REAL_SUB}/resourceGroups/{REAL_GROUP}/providers/Microsoft.Network"
+        name = self.resource["name"]
+        for url in (f"{base}/privateEndpoints/another?api-version=2026-01-01", f"{base}/natGateways/{name}?api-version=2026-01-01",
+                    f"https://management.azure.com/subscriptions/{REAL_SUB}/resourceGroups/another/providers/Microsoft.Network/privateEndpoints/{name}?api-version=2026-01-01",
+                    f"https://management.azure.com/subscriptions/{fs.OTHER_SUB}/resourceGroups/{REAL_GROUP}/providers/Microsoft.Network/privateEndpoints/{name}?api-version=2026-01-01",
+                    f"https://management.azure.com/subscriptions/{REAL_SUB}/resourceGroups/{REAL_GROUP}/providers/Microsoft.Compute/disks/{name}?api-version=2024-03-02",
+                    self.url.replace("2026-01-01", "2023-11-01"), self.url + "&x=1", self.url.split("?")[0], self.url.upper(), self.url.replace("https:", "http:"),
+                    self.url.replace("management.azure.com", "example.test"), self.url.replace(f"/{name}?", f"/{name}/../another?"), self.url + "#x",
+                    self.url.replace(f"/{name}?", f"/{name}/providers/Microsoft.Authorization/locks?")):
+            with self.subTest(url):
+                self.refuse("DELETE", url)
+
+    def test_every_other_method_is_refused_even_on_the_same_address(self):
+        for method in ("PUT", "POST", "PATCH", "HEAD", "delete"):
+            with self.subTest(method):
+                self.refuse(method, self.url)
+
+    def test_a_read_outside_the_real_groups_is_refused(self):
+        self.refuse("GET", f"https://management.azure.com/subscriptions/{fs.SUB}/resourceGroups/{fs.GROUP}/providers/Microsoft.Network/privateEndpoints/x?api-version=2026-01-01")
+        self.refuse("GET", f"https://management.azure.com/subscriptions/{REAL_SUB}/resourceGroups/other/providers/Microsoft.Network/privateEndpoints/x?api-version=2026-01-01")
+
+    def test_it_makes_no_delete_for_an_id_that_is_not_in_a_real_group_or_of_a_kind_that_the_family_deletes(self):
+        gates = self.world.settings.gates
+        for resource_id in ("", self.resource["id"] + "/child/x", self.resource["id"].replace(REAL_GROUP, "elsewhere"), fs.rid("pe"), fs.rid("vm", "x", REAL_GROUP, REAL_SUB), fs.rid("p2s", "x", REAL_GROUP, REAL_SUB),
+                            fs.rid("disk", "x", REAL_GROUP, REAL_SUB), fs.rid("snapshot", "x", REAL_GROUP, REAL_SUB)):
+            with self.subTest(resource_id):
+                self.assertIsNone(calls.one_delete(resource_id, gates, lambda text: text).delete_url)
+
+    def test_its_list_holds_reads_only_and_the_static_clients_gain_no_real_group(self):
+        self.assertEqual({method for method, _ in self.client.allowed}, {"GET"})
+        with self.assertRaises(ValueError):
+            calls.OneDelete(None, (("DELETE", re.compile("x")),), lambda text: text)
+        from cases.runner import change_calls
+        text = "".join(pattern.pattern for _, pattern in change_calls(SCOPES))
+        self.assertNotIn(REAL_SUB, text)
+        self.assertEqual(len(calls.WRITES), 11, "the named writes are as they were")
+
+
+class WhenAFindingIsAskedAboutBeforeAndAfterTheLineOpens(OnlyWhenTheLineIsOpen):
+    def test_a_request_that_asks_is_taken_back_for_the_change_when_the_line_opens_and_back_again_when_it_closes(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        with mock.patch(LINE, False):
+            asked = world.plan_for(resource, "pe")
+        self.assertEqual((asked.family, asked.preconditions[proposals.CANNOT_KEY]), ("advise", "delete-off"))
+        [(taken, change, case)] = world.approvals.upgrade((OID,))
+        self.assertEqual((taken.plan_id, taken.state, taken.preconditions["takenBack"], change.family, change.state), (asked.plan_id, "expired", "upgraded", UNUSED, "open"))
+        self.assertEqual((world.store.case_get(case.case_id).status, world.store.case_get(case.case_id).plan_id), ("awaiting_ok", change.plan_id))
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a request of the change that still holds is left alone")
+        with mock.patch(LINE, False):
+            [(back, again, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.plan_id, back.preconditions["takenBack"], again.family, again.preconditions[proposals.CANNOT_KEY]), (change.plan_id, "changed", "advise", "delete-off"))
+
+    def test_a_request_of_the_change_is_taken_back_when_something_uses_the_resource_and_never_when_azure_cannot_be_read(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        plan = world.plan(resource, "pe")
+        world.arm.read_status = 500
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a failed read takes nothing back")
+        self.assertEqual(world.store.plan_get(plan.plan_id).state, "open")
+        world.arm.read_status = 200
+        resource["properties"] = {"privateLinkServiceConnections": [{"properties": {"privateLinkServiceConnectionState": {"status": "Approved"}}}]}
+        [(back, again, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.preconditions["takenBack"], again.family, again.preconditions[proposals.CANNOT_KEY]), ("changed", "advise", "in-use"))
+
+    def test_a_request_that_a_person_answered_is_never_touched(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        with mock.patch(LINE, False):
+            asked = world.plan_for(resource, "pe")
+        world.store.decision_put(DecisionRecord(asked.plan_id, OID, "Tino", "ask", stamp(NOW), asked.code, note="is it used?"))
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a person's note is on it: Meternaut does not turn it into another request under their hands")
+        self.assertEqual(world.store.plan_get(asked.plan_id).state, "open")
+
+
+class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
+    def test_the_button_says_what_it_deletes_and_is_red_and_the_page_asks_once_more(self):
+        world = Owned()
+        plan = world.plan(world.arm.add(real("pe")), "pe")
+        b = brief_mod.build_brief(world.store.case_get(plan.case_id), plan, None, [], now=NOW, may_answer=True)
+        self.assertEqual(words.act_of(plan, UNUSED), ("Delete the private endpoint", True))
+        self.assertEqual((b.act, b.destroys, b.act_short, b.undo.reversible), ("Delete the private endpoint", True, "Delete it", False))
+        self.assertEqual(b.headline, f"Delete the disconnected private endpoint {plan.resource_name} in group {REAL_GROUP}")
+        self.assertIn("not locked and not marked do-not-touch", b.rechecked)
+        self.assertNotIn("planted", f"{b.rechecked} {b.change} {b.risk.text}".lower())
+
+    def test_every_key_of_the_table_that_this_family_makes_is_made_by_a_case_here_and_says_a_whole_sentence(self):
+        made = {}
+        with mock.patch(LINE, False):
+            world = Owned()
+            made["delete-off"] = world.plan_for(world.arm.add(real("pe")), "pe").preconditions[proposals.CANNOT_KEY]
+        world = Owned()
+        made["in-use"] = world.plan_for(world.arm.add(real("pe", IN_USE["pe"][0])), "pe").preconditions[proposals.CANNOT_KEY]
+        self.assertEqual(set(made), {"delete-off", "in-use"})
+        for key, found in made.items():
+            self.assertEqual(found, key)
+            sentence = proposals.CANNOT[key]
+            self.assertTrue(sentence[:1].isupper() and sentence.endswith(".") and len(sentence.split()) >= 6, sentence)
+
+    def test_the_sentence_of_what_meternaut_changes_names_the_family_only_while_its_line_is_on_and_a_group_is_listed(self):
+        summary = registry.get(UNUSED).summary
+        self.assertIn(summary, registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
+        self.assertNotIn(summary, registry.acts_on("meternaut-planted", SCOPES, ()))
+        with mock.patch(LINE, False):
+            self.assertNotIn(summary, registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
+
+    def test_the_family_is_real_and_says_a_delete_that_loses_something_for_good(self):
+        self.assertEqual((words.shown(UNUSED).real, words.shown(UNUSED).destroys, words.called_of(UNUSED)), (True, True, "delete"))
+
+
+if __name__ == "__main__":
+    unittest.main()

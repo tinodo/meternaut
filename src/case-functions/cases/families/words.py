@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from ..models import PlanRecord
@@ -168,6 +168,44 @@ def deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, str], W
             change=f"Azure deletes the {w.noun} {label} in resource group {group or 'this group'}. Nothing else changes.",
             rechecked=(f"Right before it acts, Meternaut reads the {w.noun} again. It stops unless the {w.noun} is still {w.state}, still tagged as planted by "
                        "Meternaut, still in this resource group and not locked."),
+            risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
+    return words
+
+
+def _real_wording(kind: str, observed: str, still: str) -> Wording:
+    """The words of a delete of a resource that Meternaut did not plant (the family `delete-unused-resource`): those of the same kind that was planted, with no word of the planting. What was read says
+    what Azure shows; the re-check says what is read again right before the delete (the resource is still unused, still in its group, not locked and not marked do-not-touch by a person)."""
+    return replace(DELETE_WORDING[kind], observed=observed, recheck=f"{still}, it is still in this resource group, it has no management lock and nobody marked it do-not-touch")
+
+
+# Learn, "What is a private endpoint?" (read on 2026-12-01): a connection that is Disconnected "was removed by the private-link resource owner. The private endpoint becomes informative and should be
+# deleted for cleanup."
+REAL_DELETE_WORDING = {
+    "microsoft.network/publicipaddresses": _real_wording(
+        "microsoft.network/publicipaddresses", "Azure shows the address as unassigned: no network interface, NAT gateway or other address uses it.", "the address is still unassigned"),
+    "microsoft.network/networkinterfaces": _real_wording(
+        "microsoft.network/networkinterfaces", "Azure shows the network interface as belonging to no machine, no private endpoint and no load balancer.",
+        "the network interface still belongs to no machine, no private endpoint and no load balancer"),
+    "microsoft.network/natgateways": _real_wording("microsoft.network/natgateways", "Azure shows the NAT gateway as serving no subnet.", "the NAT gateway still serves no subnet"),
+    "microsoft.network/loadbalancers": _real_wording(
+        "microsoft.network/loadbalancers", "Azure shows the load balancer as having no rules and no backend that has a member.", "the load balancer still has no rules and no backend with a member"),
+    "microsoft.network/privateendpoints": _real_wording(
+        "microsoft.network/privateendpoints", "Azure shows every connection of the private endpoint as Disconnected: the owner of the service removed the connection, and Azure says that such an endpoint "
+        "should be deleted for cleanup.", "every connection of the private endpoint is still Disconnected"),
+}
+
+
+def real_deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, str], Words]:
+    """The words of the family that deletes what nothing uses in a group of the owner's real resources: those of `deletes`, with the re-check of a resource that was not planted. Every delete of it asks
+    twice, and says that it cannot be undone (`reversible` is False)."""
+    def words(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Words:
+        pre = plan.preconditions if plan is not None and isinstance(plan.preconditions, dict) else {}
+        w = REAL_DELETE_WORDING.get(str(pre.get("resourceType", "")).lower()) or REAL_DELETE_WORDING.get((rtype or "").lower()) or REAL_DELETE_WORDING.get(default_type) or UNLISTED
+        label = name or "this resource"
+        return Words(
+            headline=f"{w.verb} {label}{_place(group)}",
+            change=f"Azure deletes the {w.noun} {label} in resource group {group or 'this group'}. Nothing else changes.",
+            rechecked=f"Right before it acts, Meternaut reads the {w.noun} again. It stops unless the {w.noun} is still {w.state}, still in this resource group, not locked and not marked do-not-touch.",
             risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
     return words
 
@@ -586,6 +624,9 @@ SHOWN: dict[str, Shown] = {
     "change-setting": Shown(
         change_setting, "change", summary="lower a number of a resource, in a group that the owner listed, to a smaller one that a finding proposes", real=True,
         act="Lower the setting of the {noun}", short="Lower the setting"),
+    "delete-unused-resource": Shown(
+        real_deletes(""), "delete", cost_ends=True, real=True, summary="delete a public IP address, a network interface, a NAT gateway, a load balancer or a private endpoint that nothing uses, "
+        "in a group that the owner listed", act="Delete the {noun}", short="Delete it", destroys=True),
 }
 
 

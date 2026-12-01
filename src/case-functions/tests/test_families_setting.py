@@ -1838,7 +1838,7 @@ class EveryReasonThatAChangeCannotBeMadeHasItsKeyAndItsWords(unittest.TestCase):
         case = world.case(lead)
         self.assertIsNone(world.approvals.plan_for(case, lead, ()), "with nobody to ask nothing is made")
         made["approvers"] = world.approvals._reason(case, ())
-        self.assertEqual(set(made), set(proposals.CANNOT), "a key of the table that no case here makes has no test")
+        self.assertEqual(set(made) | {"delete-off", "in-use"}, set(proposals.CANNOT), "a key of the table that no case here makes has no test (the two of the family that deletes are made in test_families_real_delete.py)")
         for key, found in made.items():
             self.assertEqual(found, key)
             sentence = proposals.CANNOT[key]
@@ -1861,9 +1861,9 @@ def self_key(plan):
 
 
 class TheOldFamiliesAreAsTheyWere(unittest.TestCase):
-    def test_the_registry_holds_the_new_family_last_and_its_words_and_it_is_the_only_one_that_is_real(self):
-        self.assertEqual(registry.names()[-1], SETTING)
-        self.assertEqual([f.name for f in registry.REGISTRY if f.real], [SETTING])
+    def test_the_registry_holds_the_real_families_last_with_their_words_and_they_are_the_only_ones_that_are_real(self):
+        self.assertEqual(registry.names()[-2:], (SETTING, "delete-unused-resource"))
+        self.assertEqual([f.name for f in registry.REGISTRY if f.real], [SETTING, "delete-unused-resource"])
         self.assertEqual(words.shown(SETTING).summary, registry.get(SETTING).summary)
         self.assertEqual({name: words.shown(name).real for name in registry.names()}, {name: registry.get(name).real for name in registry.names()}, "the two flags cannot drift apart")
         self.assertEqual([name for name in registry.names() if words.words_of(name, None, "", "x", "g").confirm], [SETTING], "only the family of real resources asks once more although it can be undone")
@@ -1885,7 +1885,7 @@ class TheOldFamiliesAreAsTheyWere(unittest.TestCase):
         self.assertNotIn("lower a number", planted)
         self.assertEqual(registry.acts_on("meternaut-planted", SCOPES, ()), planted)
         self.assertIn("lower a number of a resource", registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
-        with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False):
+        with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False), mock.patch("cases.families.gates.REAL_DELETES_ALLOWED", False):
             self.assertEqual(registry.acts_on("meternaut-planted", SCOPES, (REAL,)), planted)
 
     def test_the_words_of_a_kind_come_from_the_type_segment_of_the_id(self):

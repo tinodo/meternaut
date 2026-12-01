@@ -4,6 +4,8 @@ This is the one module of the families that names a method that writes. A person
 each on one kind of resource, each in a resource group of `CHANGE_SCOPES` (gates.py), each made with the token of the person who approved it and no other (AGENTS.md rule 29), and then one write more,
 `RESOURCE_PUT`: the PUT of the one resource that an approved plan of the family `change-setting` names, in a group of `REAL_CHANGE_SCOPES`, which is on no list of kinds. It is made only by the client of
 that one request (`one_write`), whose list holds no write and no other address than that resource's own, at the plan's own api-version, and which is never built while the owner's line in gates.py is off.
+The deletes of `WRITES` are also made in a group of `REAL_CHANGE_SCOPES`, for a resource that nothing uses, by the family `delete-unused-resource`: only by the client of that one request (`one_delete`),
+whose one write is the DELETE of that resource's own address, and which is never built while the owner's line for deletes in gates.py is off.
 `READS` are what the checks before and after a change read. The lists that the HTTP client holds (`patterns`) are built from these tuples and from nothing else, so a call that is not here
 cannot leave the app: the client refuses it before it is sent.
 
@@ -114,6 +116,14 @@ WRITES = (
     Call(PUT, P2S_GATEWAY),  # Learn: P 2 s Vpn Gateways - Create Or Update. The one PUT: the body is the gateway as it was read, with one number changed (gateway.py). 200, or 201 with Azure-AsyncOperation.
 )
 DELETES = tuple(call for call in WRITES if call.method == DELETE)
+# The kinds that hold data which a delete loses for good: Meternaut never deletes a real one of them. The design says that a deletion gets a snapshot first (docs/05-recommend-act-verify.md), and that copy is a
+# write that nothing here makes, so a real disk or snapshot is left to the person who owns it (the planted ones, which hold nothing of value, are deleted by their own families).
+HOLDS_DATA = frozenset({DISK.type, SNAPSHOT.type})
+# The kinds of a real resource that the family `delete-unused-resource` may delete: a closed list of its own, each of them a DELETE of WRITES (the import fails when one is not) and none of them a kind that holds data.
+# A delete that is added to WRITES for another family is no kind of this list until it is written here, with its reader (families/real_delete.py) and its words (families/words.py).
+DELETED_KINDS = (PUBLIC_IP, NETWORK_INTERFACE, NAT_GATEWAY, LOAD_BALANCER, PRIVATE_ENDPOINT)
+if any(kind not in {call.kind for call in DELETES} or kind.type in HOLDS_DATA for kind in DELETED_KINDS):
+    raise RuntimeError("every kind of DELETED_KINDS has to be a DELETE of WRITES and has to hold no data")
 
 # The one write that no list of kinds holds: Learn, "Resources - Create Or Update By Id" (the PUT of one resource, in the api-version that its provider lists). The body is the resource as it was read with
 # the numbers of an approved plan changed (setting.py). It is made only through `one_write` below.
@@ -271,3 +281,38 @@ def one_write(resource_id: str, api: str, gates: Gates, redact: Callable[[str], 
         if gates.why_not_real(scope.subscription, scope.group) is None:
             put = Call(PUT, replace(kind, api=api)).url(scope, name)
     return OneWrite(put, _once(allowed), redact, **options)
+
+
+class OneDelete(Client):
+    """The client of the ONE request that deletes the resource of an approved plan of the family `delete-unused-resource` (AGENTS.md rule 29, with the approver's own token). Its list holds reads only, and
+    its one write is a DELETE to one address that is compared as a whole: the plan's own resource, of one of the kinds that the family deletes (DELETED_KINDS), at the api-version of that kind. Any other method, host, path, id
+    or api-version is refused before it is sent. With no address (the owner's line for deletes is off, the group is not listed, or the plan names no kind that is deleted) it makes no write at all."""
+
+    def __init__(self, delete_url: str | None, allowed: Sequence[tuple[str, "re.Pattern[str]"]], redact: Callable[[str], str], **options) -> None:
+        if any(method != GET for method, _ in allowed):
+            raise ValueError("the list of the client of one change holds reads only")
+        super().__init__(tuple(allowed), redact, **options)
+        self.delete_url = delete_url
+
+    def check(self, method: str, url: str) -> None:
+        if method == DELETE:
+            if self.delete_url is None or url != self.delete_url:
+                parts = urlsplit(url)
+                raise Refused(f"the app makes no {method} call to {parts.netloc}{parts.path[:80]}")
+            return
+        super().check(method, url)
+
+
+def one_delete(resource_id: str, gates: Gates, redact: Callable[[str], str], **options) -> OneDelete:
+    """The client for the delete of one approved plan: reads of the real groups, the status of that resource's operations, and the one DELETE of `resource_id`, only while the owner's line for deletes is on
+    and the resource is in a real group (Gates.why_not_real_delete) and of a kind that the family deletes (DELETED_KINDS). Otherwise it holds the reads and no write."""
+    found = located_for(resource_id, gates)
+    allowed = real_reads(gates.real_scopes)
+    delete = None
+    if found is not None:
+        scope, kind, name = found
+        allowed += operation_reads(scope, kind.provider, kind.collection, name)
+        listed = next((deleted for deleted in DELETED_KINDS if deleted.type == kind.type), None)
+        if listed is not None and gates.why_not_real_delete(scope.subscription, scope.group) is None:
+            delete = Call(DELETE, listed).url(scope, name)
+    return OneDelete(delete, _once(allowed), redact, **options)

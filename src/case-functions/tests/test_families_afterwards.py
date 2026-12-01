@@ -208,7 +208,7 @@ class ScenarioA(unittest.TestCase):
                     self.assertNotIn("no cost", saving.basis, "a resource that still bills never shows no cost")
 
     def test_the_words_of_no_cost_belong_to_the_families_whose_cost_ends(self):
-        self.assertEqual({name for name, entry in SHOWN.items() if entry.cost_ends}, {"delete-disk", "delete-public-ip", "stop-vm", "delete-idle-resource"})
+        self.assertEqual({name for name, entry in SHOWN.items() if entry.cost_ends}, {"delete-disk", "delete-public-ip", "stop-vm", "delete-idle-resource", "delete-unused-resource"})
         for name in registry.names():
             family = registry.get(name)
             self.assertEqual(family.cost_ends, SHOWN[name].cost_ends)
