@@ -24,6 +24,7 @@ from . import harness as harness_module
 from . import scope as scope_mod
 from .approvals import HELD_BACK, HELD_CASES, HELD_STATUSES, NOTHING_TO_SAY, is_fixture, is_own_part, lead_of
 from .arm import Arm, scopes_of
+from .brief import held_of, taken_back
 from .detectors import DETECTOR_NAMES, Context, Estate, Lead
 from .events import History, collapse
 from .evidence import EvidenceError
@@ -244,15 +245,19 @@ def work_case(s: Services, number: int, lead: Lead, context: Context, tokens_bef
 
 
 def _recently_judged(s: Services, lead: Lead) -> bool:
-    """A lead whose case was judged within the last days (and did not end in an error or a failed change) is not taken up again: the slot goes to a lead that was not judged."""
+    """A lead whose case was judged within the last days (and did not end in an error or a failed change) is not taken up again: the slot goes to a lead that was not judged. A case whose request was
+    taken back because the rules changed is taken up again at the next search, as the page of the held finding says: the rules of today may ask about it."""
     ex = s.extras
     if ex is None:
         return False
     try:
         old = ex.store.case_get(f"k{lead.lead_id}")
+        if old is None or old.status in ("error", "failed") or not old.updated_at:
+            return False
+        plan = ex.store.plan_get(old.plan_id) if old.plan_id else None
     except StoreError:
         return False
-    if old is None or old.status in ("error", "failed") or not old.updated_at:
+    if "rules" in (held_of(plan), taken_back(plan, old)):
         return False
     age = s.clock() - dt.datetime.strptime(old.updated_at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
     return age < dt.timedelta(days=ex.settings.recheck_days)

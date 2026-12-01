@@ -223,6 +223,21 @@ class WhatTheLoopDoesNotRepeat(unittest.TestCase):
         runs = self.store.runs_recent()
         self.assertIn("3 leads were judged within the last 7 days and not taken up again", runs[0].notes)
 
+    def test_a_lead_whose_request_was_taken_back_because_the_rules_changed_is_judged_again_at_the_next_watch(self):
+        estate = estate_with(planted_disk=False)
+        estate.graph["orphan-managed-disk"] = [disk_row("disk-x", "rg-app")]
+        watch(estate, self.extras, self.clock)
+        (case,) = self.store.cases_recent()
+        plan = self.store.plan_get(case.plan_id)
+        self.assertEqual((plan.state, plan.title), ("open", "Look at the disk disk-x in group rg-app"), "nothing measured its use, so it asks for a look")
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        self.assertEqual(self.store.case_get(case.case_id).runs_seen, 1, "its request stands: the lead is not taken up again within the days")
+        self.store.plan_put(replace(plan, state="expired", expires_at=stamp(self.clock()), preconditions={**plan.preconditions, "takenBack": "rules"}))
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        self.assertEqual(self.store.case_get(case.case_id).runs_seen, 2, "its request was taken back because the rules changed: the page says that Meternaut looks again at the next search")
+
     def test_after_the_days_have_passed_a_lead_is_judged_again_and_the_case_counts_the_runs(self):
         estate = estate_with(planted_disk=False, endpoints=1)
         watch(estate, self.extras, self.clock)
