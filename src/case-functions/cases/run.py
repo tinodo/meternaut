@@ -19,7 +19,7 @@ from typing import Callable, Mapping, Sequence
 
 from . import config as cfg
 from . import costs as cost_words
-from . import advisor, decide, detectors, escalation, evidence, guards, investigate, roles, upkeep, usage, verify, wiring
+from . import advisor, decide, detectors, escalation, evidence, follow, guards, investigate, roles, upkeep, usage, verify, wiring
 from . import harness as harness_module
 from . import scope as scope_mod
 from .approvals import HELD_BACK, HELD_CASES, HELD_STATUSES, NOTHING_TO_SAY, is_fixture, is_own_part, lead_of
@@ -33,7 +33,7 @@ from .http import Client, HttpError, allowed_calls, default_transport, docs_call
 from .identity import Identity
 from .memory_store import parse, stamp
 from .modelcalls import ModelError, Models
-from .models import ADVISE, AUTOMATED, COST_DAYS, GROUP_FACT, CaseRecord, RunRecord, StoreError, members
+from .models import ADVISE, AUTOMATED, COST_DAYS, GROUP_FACT, CaseRecord, PlanRecord, RunRecord, StoreError, members
 from .ownership import OwnerReader
 from .redact import Redactor
 from .roles import RoleError, clean_text
@@ -661,10 +661,9 @@ def _revive(s: Services, say: Callable[[str], None]) -> None:
         say(f"the requests that a clock closed could not be opened again ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
-def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> dict[str, str]:
-    """Takes back the open requests whose resource is not in Azure any more (cases/escalation.py existence), and only in a subscription that this Watch read in full: one that was read in part, whose read
-    failed or was asked to wait is never judged, and the note says how many requests were not checked and why. Returns what the check said of each open request (`gone`, `there` or the word of why not),
-    which cases/verify.py reads. It never fails the run."""
+def _existence_of(s: Services, estate: "detectors.Estate", plans: Sequence[PlanRecord]) -> dict[str, str]:
+    """What the read of Resource Graph says of the resource of each request (cases/escalation.py existence): `gone`, `there` or the word of why nobody knows. Only a subscription that this Watch read
+    in full is judged: one that was read in part, whose read failed or was asked to wait never is. A request of a group is gone only when every resource of it is."""
     def full(subscription: str) -> bool:
         found = estate.collected.get(subscription)
         return found is not None and found.sources_failed == 0 and found.context.recent is not None and found.context.managed_groups is not None
@@ -672,8 +671,15 @@ def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str]
         case = s.extras.store.case_get(plan.case_id)
         grouped = case is not None and isinstance(case.facts, dict) and GROUP_FACT in case.facts
         return members(case) if grouped else [plan.resource_id]  # a group is gone only when every resource of it is
+    return escalation.existence(s.arm, plans, full, ids_of)
+
+
+def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> dict[str, str]:
+    """Takes back the open requests whose resource is not in Azure any more (cases/escalation.py existence), and only in a subscription that this Watch read in full: one that was read in part, whose read
+    failed or was asked to wait is never judged, and the note says how many requests were not checked and why. Returns what the check said of each open request (`gone`, `there` or the word of why not),
+    which cases/verify.py reads. It never fails the run."""
     try:
-        answer = escalation.existence(s.arm, [plan for plan in s.extras.store.plans_open() if plan.state == "open"], full, ids_of)
+        answer = _existence_of(s, estate, [plan for plan in s.extras.store.plans_open() if plan.state == "open"])
         closed = s.extras.approvals.take_back_gone([plan_id for plan_id, word in answer.items() if word == "gone"])
         if closed:
             say(f"{len(closed)} request{'s were' if len(closed) != 1 else ' was'} taken back: the resource is gone")
@@ -683,6 +689,37 @@ def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str]
     except Exception as error:  # noqa: BLE001 (this step never stops the run)
         say(f"whether the resources of the open requests are still there could not be checked ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
         return {}
+
+
+FOLLOW_LOOK = 400  # how many of the newest requests are looked through for the ones that a person answered "worth acting on"
+
+
+def _follow(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> None:
+    """After the requests that wait: what became of the requests that a person answered "worth acting on" (cases/follow.py). Their resource is read again, with the read that the open requests get, and
+    the plan keeps whether it is still there, gone, or back (it was gone and is listed again). The notes say what changed and how many could not be looked at, never a name or an id. It changes nothing in
+    Azure, closes nothing and never fails the run."""
+    try:
+        store = s.extras.store
+        now = s.clock()
+        plans = follow.due(store.plans_recent(FOLLOW_LOOK), store.decisions_of_plan, now)
+        if not plans:
+            return
+        answer = _existence_of(s, estate, plans)
+        today = now.astimezone(dt.timezone.utc).date().isoformat()
+        changes = {}
+        for plan in plans:
+            word = answer.get(plan.plan_id)
+            new = follow.after(follow.kept(plan), word, today) if word in (follow.THERE, follow.GONE) else None
+            if new is not None:
+                changes[plan.plan_id] = new
+        became = Counter(plan.preconditions[follow.FOLLOWED]["state"] for before, plan in s.extras.approvals.keep_followed(changes) if before != plan.preconditions[follow.FOLLOWED]["state"])
+        for state, said in ((follow.GONE, "gone from Azure now"), (follow.BACK, "back in Azure: the resource was made again")):
+            if became[state]:
+                say(f"{became[state]} request{'s' if became[state] != 1 else ''} that a person answered \"worth acting on\" {'are' if became[state] != 1 else 'is'} {said}")
+        for word, count in Counter(word for word in answer.values() if word in escalation.UNCHECKED).items():
+            say(f"{count} request{'s' if count != 1 else ''} that a person answered \"worth acting on\": whether the resource is still there was not checked ({escalation.UNCHECKED[word]})")
+    except Exception as error:  # noqa: BLE001 (this step never stops the run)
+        say(f"what became of the requests that were answered \"worth acting on\" could not be read ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
 def execute(s: Services, trigger: str) -> Summary:
@@ -887,6 +924,7 @@ def execute(s: Services, trigger: str) -> Summary:
         held.update(_take_back_empty(s, say))  # the requests that cannot say what to look at, that a rule holds back or that were made under rules that have changed, are taken back before the cost of the others is read
         _upgrade(s, say)  # a request that only asks whether a change is worth it becomes the request of the change when Meternaut can make it, and a request of a change that does not hold any more is made again
         there = _take_back_gone(s, estate, say)  # after the revival: a request that comes back for a resource that is gone is taken back at once
+        _follow(s, estate, say)  # what became of the requests that a person answered "worth acting on": is the resource still there, gone, or back
         if not s.extras.escalating:
             h.emit("escalation.off", reason="no mail sender")  # a request that nobody answers is not passed on without one: the History says so at each Watch
     summary.held += sum(held.values())

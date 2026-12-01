@@ -43,12 +43,19 @@ It is refused, with the reason on the request that asks instead (`proposals.CANN
 
 The named writes (`calls.WRITES`) are unchanged: eleven. This family adds none: its DELETEs are five of the seven that were there, made by a client of its own for one request. The static client of the console holds nothing of the real groups. Reads of a real group are those of proposal 32.
 
+## What follows "Worth acting on"
+
+Advice changes nothing in Azure ([rule 29](../../AGENTS.md)), so a person who answers "worth acting on" does the change by hand, and until 2026-12-01 nothing looked at what became of it: the request was closed and the Watch never came back. Now it does ([`cases/follow.py`](../../src/case-functions/cases/follow.py)). After the other checks of a Watch it looks again, for 120 days after the answer and at most 50 requests a Watch (the ones never looked at first, then the ones looked at longest ago), whether the resource is still in Azure, with the read that the open requests get already (Resource Graph, only a subscription that the Watch read in full, and a request of a group only when every resource of it is gone). The plan keeps what it saw (`followed`): `there`, `gone`, or `back`, which is a resource that was gone and that Azure lists again: something made it again, as an automation does (the design's "boomerang"), each with the day it was first seen so and the day of the last look.
+
+The page of the request says it at the top ("Worth acting on: gone from Azure", with the day, and that Meternaut changed nothing), the list of what was decided shows "Gone from Azure" or "Back in Azure", and the History says how many requests changed, never a name or an id. It changes nothing in Azure, makes, opens and closes no request, never moves the case (it stays "worth acting on") and claims no saving: a resource that is gone is seen gone, and what its cost does afterwards is for the bill.
+
 ## What is not proved
 
 - It has never deleted a real resource. It is built and tested against fakes. A read-only look at one subscription on 2026-12-01 showed four private endpoints with only `Disconnected` connections among seventy: the reader would call each of them unused, and the first real delete is the owner's decision, with the group listed for it.
 - Whether the approver's role allows the delete (`Microsoft.Network/privateEndpoints/delete` and the others): when it does not, Azure refuses and nothing changes.
 - Whether the owner's rule that a resource of another project is never a target is lifted for a given group. The list is his, and a group of another project is on it only if he says so in writing ([rule 26 (a)](../../AGENTS.md)).
 - That a network interface that a deleted private endpoint leaves is found and deleted next: it is a second request.
+- That a resource that is gone by an id is gone for good: a resource that was moved or made again under another id looks gone, and one made again under the same id is `back`. The bill is what says whether anything was saved.
 
 ## The text proposed for the rule of AGENTS.md
 

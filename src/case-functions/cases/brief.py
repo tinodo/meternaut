@@ -23,8 +23,8 @@ from . import pricing
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
 from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord,
-                     CaseRecord, DecisionRecord, PlanRecord, Readiness, started)
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, FOLLOWED_BACK, FOLLOWED_GONE, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT,
+                     TWO_PEOPLE_CLASS, ActionRecord, CaseRecord, DecisionRecord, PlanRecord, Readiness, followed, started)
 
 if TYPE_CHECKING:
     from . import proposals  # the shape of what a finding proposes reads the toolbox, which reads the approvals, which read this module: it is imported where it is used, never at the top
@@ -2049,7 +2049,7 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
     at = found.at if found else ""
     first = _confirmed_line(plan, decisions)
     if advice:
-        return Outcome("answered", "Worth acting on", (f"{who} said this is worth acting on.", "Nothing was changed in Azure."), "Worth acting on", who, at)
+        return _answered_advice(who, at, plan)
     if state == "approved":
         waiting = action is not None and action.state == "queued" and action.step_up
         return Outcome("approved", "Approved", (f"Approved by {by}.", *first, WAITING_FOR_THE_CHECK if waiting else "The change is being made now."), "Being made now", who, at)
@@ -2072,6 +2072,25 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
                        "Done, with a difference" if differs else "Done" if action.state == "done" else "Done, not confirmed yet", who, action.finished_at or at)
     detail = text_of(action.error or action.result, 300) or "The change could not be finished."
     return Outcome("failed", "Not made", (detail, LOOK_IN_AZURE), "Not made", who, action.finished_at or at)
+
+
+def _answered_advice(who: str, at: str, plan: PlanRecord) -> Outcome:
+    """What became of advice that a person answered "worth acting on": that Meternaut changed nothing and, when the step after the answer saw the resource (cases/follow.py), what it saw. Still in Azure:
+    the day it was seen, and that Meternaut looks again at every run. Gone: the day it was seen gone, that Meternaut changed nothing (somebody did, or it went by itself) and that the bill shows later what it
+    saves. Back: it was gone, and Azure lists it again, so something made it again, which an automation does. Nothing more when the step saw nothing (the subscription was not read in full, or the answer is new)."""
+    said = f"{who} said this is worth acting on."
+    seen = followed(plan)
+    if seen is None:
+        return Outcome("answered", "Worth acting on", (said, "Nothing was changed in Azure."), "Worth acting on", who, at)
+    since, checked = day_text(seen["since"]), day_text(seen.get("checked", seen["since"]))
+    if seen["state"] == FOLLOWED_GONE:
+        return Outcome("answered", "Worth acting on: gone from Azure", (said, "Meternaut changed nothing.", f"Azure no longer lists the resource. Meternaut saw that on {since}.",
+                                                                       "What it saves shows on the bill after a few days."), "Gone from Azure", who, at)
+    if seen["state"] == FOLLOWED_BACK:
+        return Outcome("answered", "Worth acting on: it is back", (said, "Meternaut changed nothing.", f"The resource was gone on {day_text(seen['goneOn'])}, and Azure lists it again since {since}: something made it again.",
+                                                                  "If an automation manages it, change it where it is defined."), "Back in Azure", who, at)
+    return Outcome("answered", "Worth acting on", (said, "Nothing was changed in Azure.", f"On {checked}, Meternaut found the resource still in Azure. It looks again at every run, and says here when it is gone."),
+                   "Worth acting on", who, at)
 
 
 def _decided(outcome: Outcome, decisions: Sequence[DecisionRecord]) -> Outcome:

@@ -310,7 +310,8 @@ def next_steps(brief: Brief, warning: str = "") -> Safe:
     """What a person can do after they said that advice is worth acting on: Meternaut changes nothing in Azure for it, so the change is theirs or its owner's. The warning that an automation changed
     the resource comes first, because a change by hand would not last; then what to check, what could be done, and whose the resource is, with the link to it. All of it is what the page of the request
     said, in the words of code."""
-    parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make.")]
+    parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make."),
+                           paragraph("Meternaut looks again at every run whether the resource is still in Azure, and says so at the top of this page when it is gone.")]
     if warning:
         parts.append(paragraph(fmt("<strong>{label}:</strong> {text}", label=HEADS_UP, text=warning)))
     parts += [_check_first(brief), _impact(brief), _options(brief), _whose(brief)]

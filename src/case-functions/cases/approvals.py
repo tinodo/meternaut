@@ -23,7 +23,8 @@ from .families.gates import ChangeScope, Gates, on_planted_list
 from .families.real_delete import DeleteUnusedResource
 from .families.setting import Cannot, ChangeSetting
 from .memory_store import parse, stamp, utc_now
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, GROUP_FACT, HELD, INVESTIGATION,
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, FOLLOWED, GROUP_FACT, HELD,
+                     INVESTIGATION,
                      ActionRecord, CaseRecord, DecideResult, DecisionRecord, EscalationRecord, PlanRecord, Principal, Store, StoreError, TwoPeopleRule, escalated_to, may_answer, started)
 from .roles import clean_text
 
@@ -632,6 +633,24 @@ class Approvals:
                 self.store.plan_put(_resealed(fresh, {COST_AT_ASK: round(usd, 2), COST_SPREAD: round(spread, 2), COST_OF: subject}))
         except StoreError:
             pass
+
+    def keep_followed(self, changes: Mapping[str, Mapping[str, str]]) -> list[tuple[str, PlanRecord]]:
+        """Keeps in each request of advice that a person answered "worth acting on" what Meternaut saw of the resource since (`FOLLOWED`: cases/follow.py says what and when), sealed again with its code
+        (_resealed): advice changes nothing in Azure, and a card or a letter that was sent before keeps working. It is read again first, and written only while the request is still that answered advice,
+        and it never touches the case or the answer. Returns, for each plan that it wrote, the state that it kept before ("" for none) and the plan as it is now, for the notes of the Watch."""
+        written: list[tuple[str, PlanRecord]] = []
+        try:
+            for plan_id, seen in changes.items():
+                fresh = self.store.plan_get(plan_id)
+                if fresh is None or fresh.family != ADVISE or fresh.state != "consumed":
+                    continue
+                before = (fresh.preconditions or {}).get(FOLLOWED)
+                kept = _resealed(fresh, {FOLLOWED: dict(seen)})
+                self.store.plan_put(kept)
+                written.append((before.get("state", "") if isinstance(before, dict) else "", kept))
+        except StoreError:
+            pass
+        return written
 
     def take_back_verified(self, seen: Mapping[str, float]) -> list[PlanRecord]:
         """Takes back, as expired and ending now with the reason `verified`, the open requests of advice whose cost has gone down as they suggested (cases/verify.py says which, with what a month cost by
