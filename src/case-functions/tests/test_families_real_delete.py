@@ -51,13 +51,28 @@ def sentences(plan) -> str:
     return " ".join((plan.title, plan.what_changes, plan.could_go_wrong, plan.undo, plan.evidence_level))
 
 
+class LaterArm(fs.Arm):
+    """Azure as the network providers answer a delete (Learn, Private Endpoints - Delete: 200, 202 with Location and Retry-After, or 204): 202, with the address of the operation under the subscription's
+    locations of the provider in one header, and the resource gone after the next read."""
+
+    def __init__(self, header: str = "Azure-AsyncOperation") -> None:
+        super().__init__()
+        self.header = header
+
+    def write(self, method: str, key: str, body):
+        if method == "DELETE" and key in self.resources:
+            self.effects[key] = fs.Effect(self.reads_before_effect, lambda found: None)
+            return 202, {"Retry-After": "1", self.header: f"https://management.azure.com/subscriptions/{REAL_SUB}/providers/Microsoft.Network/locations/swedencentral/operations/op-1?api-version=2026-01-01"}, b""
+        return super().write(method, key, body)
+
+
 class Owned:
     """The loop around the family: a store, the approvals with a reader that may read the real group, the services of the one request that an approval makes, and the fake Azure."""
 
-    def __init__(self, listed=(REAL,)) -> None:
+    def __init__(self, listed=(REAL,), arm: fs.Arm | None = None) -> None:
         self.clock = fs.Clock()
         self.store = MemoryStore(clock=self.clock)
-        self.arm = fs.Arm()
+        self.arm = arm or fs.Arm()
         self.settings = ApprovalSettings(change_scopes=SCOPES, real_change_scopes=tuple(listed))
         self.sleeps: list[float] = []
         self.person_tokens: list[str] = []
@@ -145,9 +160,10 @@ class TheOwnersLineForDeletes(unittest.TestCase):
 
     def test_the_line_and_the_list_are_its_two_gates_and_the_line_for_numbers_opens_nothing_here(self):
         gates = Gates(SCOPES, real_scopes=(REAL,))
-        self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "listed, and the owner's line for deletes is off: nothing real can be deleted")
-        with mock.patch(OTHER_LINE, True):
-            self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "the line for numbers does not open the line for deletes")
+        with mock.patch(LINE, False):
+            self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "listed, and the owner's line for deletes is off: nothing real can be deleted")
+            with mock.patch(OTHER_LINE, True):
+                self.assertEqual(gates.why_not_real_delete(REAL_SUB, REAL_GROUP), "delete-off", "the line for numbers does not open the line for deletes")
         with mock.patch(LINE, True):
             self.assertIsNone(gates.why_not_real_delete(REAL_SUB, REAL_GROUP))
             with mock.patch(OTHER_LINE, False):
@@ -160,6 +176,13 @@ class TheOwnersLineForDeletes(unittest.TestCase):
 
 
 class WhileTheLineIsClosed(unittest.TestCase):
+    """The line is turned off in memory for these tests, so that they hold whatever the repository has: what a closed line does is true on the day that the owner closes it again."""
+
+    def setUp(self):
+        patcher = mock.patch(LINE, False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_finding_that_asks_to_delete_gets_a_request_that_says_why_meternaut_cannot_and_nothing_is_read(self):
         world = Owned()
         plan = world.plan_for(world.arm.add(real("pe")), "pe")
@@ -228,6 +251,20 @@ class WhenTheOwnerHasOpenedTheLine(OnlyWhenTheLineIsOpen):
                 self.assertNotIn(resource["id"].lower(), world.arm.resources)
                 self.assertEqual(world.state(plan), ("consumed", "done", "done"))
 
+    def test_a_delete_that_azure_carries_out_later_is_followed_with_the_approvers_token_on_the_status_address_of_its_provider(self):
+        for kind, (properties, uses, title, path, version) in KINDS.items():
+            for header in ("Azure-AsyncOperation", "Location"):
+                with self.subTest(kind=kind, header=header):
+                    arm = LaterArm(header)
+                    world = Owned(arm=arm)
+                    resource = arm.add(real(kind))
+                    done = world.run(world.plan(resource, kind))
+                    self.assertEqual((done.kind, done.action.state), ("ran", "done"), done.action.result)
+                    self.assertGreaterEqual(arm.operation_looks, 1, "the status of the operation was read")
+                    self.assertEqual(len(arm.writes()), 1, "one DELETE and no other write")
+                    self.assertNotIn(resource["id"].lower(), arm.resources)
+                    self.assertEqual(set(world.person_tokens), {"person-token"})
+
     def test_the_line_for_numbers_is_not_needed(self):
         with mock.patch(OTHER_LINE, False):
             world = Owned()
@@ -284,7 +321,7 @@ class TheRecheckRightBeforeTheDelete(OnlyWhenTheLineIsOpen):
             with self.subTest(state):
                 self.setUp()
                 self.resource["properties"] = dict(state)
-                self.stopped("")
+                self.stopped("shows no connection to judge" if not state else "is not Disconnected")
 
     def test_it_stops_on_a_lock_of_the_resource_or_of_its_group(self):
         self.world.arm.locks[self.resource["id"].lower()] = [{"name": "keep"}]
@@ -432,7 +469,8 @@ class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
     def test_every_key_of_the_table_that_this_family_makes_is_made_by_a_case_here_and_says_a_whole_sentence(self):
         made = {}
         with mock.patch(LINE, False):
-            made["delete-off"] = Owned().plan_for(Owned().arm.add(real("pe")), "pe").preconditions[proposals.CANNOT_KEY]
+            world = Owned()
+            made["delete-off"] = world.plan_for(world.arm.add(real("pe")), "pe").preconditions[proposals.CANNOT_KEY]
         world = Owned()
         made["in-use"] = world.plan_for(world.arm.add(real("pe", IN_USE["pe"][0])), "pe").preconditions[proposals.CANNOT_KEY]
         self.assertEqual(set(made), {"delete-off", "in-use"})
