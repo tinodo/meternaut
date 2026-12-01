@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import typing
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -54,6 +55,10 @@ COST_DAYS = 30  # the closed days of cost_usd_30d, and of the series that a case
 # other resources has another cost to be held against), and of what a month cost by the dearer of the two newest weeks when the bill showed the fall that the request suggested (COST_SEEN): US
 # dollars to a cent, written by cases/approvals.py (cases/verify.py says when).
 COST_AT_ASK, COST_SPREAD, COST_OF, COST_SEEN = "costAtAsk", "costSpread", "costOf", "costSeen"
+# The key, in the preconditions of an advice request that a person answered "worth acting on", of what Meternaut saw of the resource afterwards: {state: there, gone or back, since: the day that state was first
+# seen, checked: the day of the last look, goneOn: the day it was gone, for `back`} (cases/follow.py says when, cases/approvals.py writes it).
+FOLLOWED = "followed"
+FOLLOWED_THERE, FOLLOWED_GONE, FOLLOWED_BACK = FOLLOWED_STATES = ("there", "gone", "back")
 # `later` is a person's "not now": it records nothing but that the person has seen the request, leaves the plan open, and a later answer replaces it (like `ask`).
 DECISIONS = ("approve", "decline", "ask", "not_mine", "later", "confirm")
 # `confirm` is the first of two people on a request that needs two (cases/twopeople.py): it records that the person read the plan and agrees with it, bound to the plan's digest. It
@@ -280,6 +285,21 @@ def members(case: CaseRecord) -> list[str]:
         return [case.resource_id.lower()]
     ids = group.get("resourceIds")
     return [i.lower() for i in ids] if isinstance(ids, list) and len(ids) == group.get("count") and all(isinstance(i, str) for i in ids) else []
+
+
+FOLLOWED_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def followed(plan: PlanRecord | None) -> dict | None:
+    """What a request that a person answered "worth acting on" keeps of what Meternaut saw of its resource afterwards (FOLLOWED, cases/follow.py), as typed values, or None when it keeps nothing that is valid:
+    a state of FOLLOWED_STATES and days of the form YYYY-MM-DD, with the day that the resource was gone for `back` (a record that was damaged shows nothing)."""
+    found = plan.preconditions.get(FOLLOWED) if plan is not None and isinstance(plan.preconditions, dict) else None
+    if not isinstance(found, dict) or found.get("state") not in FOLLOWED_STATES:
+        return None
+    days = {key: found[key] for key in ("since", "checked", "goneOn") if isinstance(found.get(key), str) and FOLLOWED_DAY.fullmatch(found[key])}
+    if "since" not in days or (found["state"] == FOLLOWED_BACK and "goneOn" not in days):
+        return None
+    return {"state": found["state"], **days}
 
 
 @dataclass(frozen=True)
