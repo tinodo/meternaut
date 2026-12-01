@@ -129,6 +129,6 @@ The second Watch promotes five more, so a person with ten requests is written to
 - The Watch looks up who changed the resource when it judges a finding that a person is to be asked about (`run._owner_for`), and a look that fails keeps what an earlier look found.
 - Every Watch looks up again, for at most 10 held findings, dearest first, with no model and no new judgment, and asks about each as a judgment does (`run._finish_lookups`). The reader of the Activity Log has a budget of its own (30 reads, 40 seconds).
 - A kind that others share asks for a look, whichever check or AI found the finding (`brief.proposal_of`): a disconnected private endpoint is asked about as "Look at the private endpoint ...".
-- On a day that the investigation ran, a lead of a fixed detector is left to it only when a finding names the resource (`investigate.names`); the other leads go through the two roles, as on any other day.
+- On a day that the investigation ran, a lead of a fixed detector is left to it only when a request already stands for the resource, or for a group that includes it (`run._asked_ids`); the other leads go through the two roles, as on any other day. A finding that names a resource and that no request came of (nothing priced, the second AI did not agree) is no reason to drop a fact that code read.
 
 **What is not proved.** That the Decisions page shows the private endpoints after a fresh Watch on the real estate, and what the investigation itself finds there.
