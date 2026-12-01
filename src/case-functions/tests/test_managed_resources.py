@@ -129,8 +129,18 @@ class TheWarningIsOneLineOnEveryChannel(unittest.TestCase):
                 (line,) = [p.text() for p in reply.main.find_all("p", class_="m") if p.text().startswith("Heads-up:")]
                 self.assertEqual(line, f"Heads-up: {TWO_DAYS}")
                 self.assertEqual(reply.main.text().count("Heads-up:"), 1, "one distinct line, said once")
-                self.assertFalse(reply.has_button("Approve"))
-                self.assertTrue(reply.has_button("Worth acting on"))
+                self.assertFalse(reply.has_button("Approve this change"))
+                self.assertTrue(reply.has_button("Worth acting on: show me what to do"))
+
+    def test_the_page_after_worth_acting_on_says_what_to_do_next_and_keeps_the_warning(self):
+        path = f"/ok/{self.plan.plan_id}"
+        answer = "Worth acting on: show me what to do"
+        reply = self.console.submit(self.console.get(path).form(path, has_button=answer), answer)
+        self.assertEqual((reply.status, reply.problems), (200, []))
+        self.assertIn("What to do next", reply.headings(2))
+        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Heads-up:")]
+        self.assertEqual(line, f"Heads-up: {TWO_DAYS}", "a change by hand would not last, and the person who is about to make one is told")
+        self.assertEqual(reply.main.text().count("Heads-up:"), 1)
 
     def test_the_card_has_it_as_one_block_and_a_request_without_it_has_none(self):
         card = cards.decision_card(self.brief, cards.CardContext(page_url=f"https://meternaut.example/ok/{self.plan.plan_id}"))
@@ -279,7 +289,7 @@ class TheHeldRequestsOfTheOldReasonBecomeRequests(Base):
         console.use(self.approvals)
         reply = console.get(f"/why/{waiting[0].case_id}")
         self.assertIn(brief.HOLD_WORDS["automation"][0], reply.content)
-        for label in ("Not worth it", "Ask or tell", "Decide later", "This is not mine"):
+        for label in ("Not worth it: close this request", "Ask or tell: record my note", "Decide later: leave it in the list", "Not mine: do not bring it up for a month"):
             self.assertTrue(reply.has_button(label), label)
 
     def test_a_request_that_waits_for_a_place_says_so_and_is_linked_to_its_case_and_so_is_one_when_nobody_can_answer(self):
@@ -301,12 +311,12 @@ class TheHeldRequestsOfTheOldReasonBecomeRequests(Base):
         case, held = self.legacy(1, 120.0)
         console = Console(store=self.store)
         console.use(self.approvals)
-        form = console.get(f"/why/{case.case_id}").form(has_button="Not worth it")  # a page that was opened while the request was held
+        form = console.get(f"/why/{case.case_id}").form(has_button="Not worth it: close this request")  # a page that was opened while the request was held
         self.settle()
         plan = self.store.plan_get(held.plan_id)
         self.assertEqual((plan.state, plan.code), ("open", held.code))
         self.assertNotEqual(plan_digest.code_of(plan.digest), plan.code, "it is the code that the request had, not the code of what it is now: advice changes nothing in Azure, and nothing checks its digest")
-        self.assertEqual(console.submit(form, "Not worth it", reason="handled").status, 200)
+        self.assertEqual(console.submit(form, "Not worth it: close this request", reason="handled").status, 200)
         self.assertEqual((self.store.plan_get(held.plan_id).state, self.store.case_get(case.case_id).status), ("declined", "declined"))
 
     def test_a_finding_that_nobody_is_to_be_asked_about_is_closed_and_not_promoted(self):

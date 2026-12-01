@@ -156,7 +156,7 @@ class TheCardOfARequest(unittest.TestCase):
         self.world.open_plan(cs.change_plan("p3change", case_id="c3", expires_at="2026-12-01T00:00:00Z"))
         self.world.run()
         card = next(c for c in self.fake.cards() if "p3change" in str(c))
-        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Approve", "Decline", "Open the request"])
+        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Delete the disk", "Do not delete it", "Open the request"])
         self.assertEqual(by_id(card)["decisions"]["actions"][2]["url"], f"{cs.BASE}/ok/p3change")
         self.assertEqual(by_id(card)["sure-yes"]["title"], "Yes, delete it", "a delete cannot be undone, so the card asks twice")
         self.assertEqual(sorted(m.kind for m in self.world.tries()), ["advice-card", "approval-card"])
@@ -164,7 +164,7 @@ class TheCardOfARequest(unittest.TestCase):
     def test_the_card_of_advice_has_worth_acting_on_and_not_worth_it(self):
         self.world.run()
         (card,) = self.fake.cards()
-        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Worth acting on", "Not worth it", "Open the request"])
+        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Worth acting on: show me what to do", "Not worth it: close this request", "Open the request"])
 
     def test_a_pause_of_the_changes_is_said_on_the_card_of_a_change(self):
         self.world.store.plan_put(dataclasses.replace(self.world.store.plan_get(cs.PLAN_ID), state="declined"))

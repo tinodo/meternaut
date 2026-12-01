@@ -16,13 +16,29 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{20,64}")
 ANSWER_ADDRESS = re.compile(rf"(?P<page>{PAGE_ADDRESS.pattern})/(?P<verb>{'|'.join(VERBS)})\?code=(?P<code>[A-Za-z0-9]{{4,16}})&token=(?P<token>{TOKEN.pattern})")
 MIN_SECONDS = 900  # a token lives at least a quarter of an hour: a request about to expire still has its buttons
 
-# The words on the buttons, by kind of request: the same on the card, on the page that sends the answer and on the page of the request.
-LABEL = {
-    "change": {"approve": "Approve", "confirm": "Confirm", "decline": "Decline"},
-    "advice": {"approve": "Worth acting on", "decline": "Not worth it"},
+# The words on the buttons: a button says what pressing it does, and they are the same on the card, on the page that sends the answer and on the page of the request. The answer that approves a change
+# says the change ("Delete the disk": the words of its family, Brief.act), and the one that declines it says that it is not made ("Do not delete it").
+STATIC = {
+    "change": {"confirm": "Confirm: a second person approves next", "not_mine": "Not mine: find the right owner", "ask": "Ask or tell: record my note", "later": "Decide later: leave it in the list"},
+    "advice": {"approve": "Worth acting on: show me what to do", "decline": "Not worth it: close this request", "not_mine": "Not mine: pass it on", "ask": "Ask or tell: record my note",
+               "later": "Decide later: leave it in the list"},
 }
+HELD_NOT_MINE = "Not mine: do not bring it up for a month"  # a finding that a guard holds back has nobody to pass on to: it is not brought up again for a month (web/approval.py)
+UNNAMED = ("Approve this change", "Do not make this change")  # the two answers about a change whose family has no words of its own (a plan that an older or a damaged store holds)
 PAGE_LABEL = "Open the request"
 BACK_LABEL = "No, go back"
+
+
+def label(kind: str, answer: str, act: str = "", held: bool = False) -> str:
+    """The words of the button of an answer to a request of this kind. `act` is what the change does as a verb and a thing ("Delete the disk"), for the answers about a change; `held` that the request is
+    the one of a finding that a guard holds back (nothing is asked of anybody, and "not mine" does not pass it on). KeyError for an answer that the kind has no button for."""
+    if kind == "change" and answer == "approve":
+        return act or UNNAMED[0]
+    if kind == "change" and answer == "decline":
+        return f"Do not {act.split()[0].lower()} it" if act else UNNAMED[1]
+    if held and answer == "not_mine":
+        return HELD_NOT_MINE
+    return STATIC[kind][answer]
 
 
 class Link(NamedTuple):

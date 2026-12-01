@@ -9,7 +9,7 @@ from test_web_support import ACTS_ON, MAYA, NOW, OPS, OWNER, STRANGER, TINO, Con
 from cases.models import CheckRecord, StoreError, SwitchRecord, TwoPeopleRule
 from cases.people import People, Person
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 BUTTONS = ["Pause everything", "Pause changes", "Pause all messages", "Pause the investigation"]
 
 

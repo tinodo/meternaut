@@ -288,12 +288,14 @@ def page(ctx: Ctx, title: str, body: Safe, *, status: int = 200, current: str = 
     return respond(status, document, headers=headers, sends=sends)
 
 
-def message_page(ctx: Ctx, status: int, title: str, *lines: object, back: tuple[str, str] | None = None, ai: bool = False, why: str = "", current: str = "", kind: str = "") -> Response:
+def message_page(ctx: Ctx, status: int, title: str, *lines: object, back: tuple[str, str] | None = None, ai: bool = False, why: str = "", current: str = "", kind: str = "",
+                 after: object = "") -> Response:
     """A short page of the guide: a title, one box that says in its edge, its colour and its place what kind of news the lines are (information, success, warning or error; when the caller
-    does not say, the status decides: success below 300, error from 500, warning between), and one main button back."""
+    does not say, the status decides: success below 300, error from 500, warning between), what comes after the box when there is something (`after`: for example what to do next), and one main
+    button back."""
     kind = kind or ("success" if status < 300 else "error" if status >= 500 else "warning")
     way = fmt('<p class="acts"><a class="btn primary" href="{href}">{label}</a></p>', href=ctx.url(back[0]), label=back[1]) if back else Safe("")
-    body = fmt("<h1>{title}</h1>{box}{back}", title=title, box=notice(kind, "", *lines), back=way)
+    body = fmt("<h1>{title}</h1>{box}{after}{back}", title=title, box=notice(kind, "", *lines), after=after, back=way)
     return page(ctx, title, body, status=status, ai=ai, why=why, current=current)
 
 

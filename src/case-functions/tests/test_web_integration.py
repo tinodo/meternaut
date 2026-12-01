@@ -17,7 +17,7 @@ from cases.memory_store import stamp
 from cases.models import CaseRecord, SwitchRecord
 from cases.runner import RunnerServices, change_calls
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 TENANT = "cccccccc-3333-4444-8555-666666666666"
 CLIENT = "dddddddd-4444-4555-8666-777777777777"
 ASSERTION_CLIENT = "eeeeeeee-5555-4666-8777-888888888888"
@@ -332,14 +332,14 @@ class WithTheRealLoop(unittest.TestCase):
 
     def test_a_question_then_an_approval_leaves_one_answer(self):
         ask = self.console.get(self.path).form(self.path)
-        self.assertEqual(self.console.submit(ask, "Ask or tell", note="Is it the standby?").headings(1), ["Recorded: your words"])
+        self.assertEqual(self.console.submit(ask, "Ask or tell: record my note", note="Is it the standby?").headings(1), ["Recorded: your words"])
         self.assertEqual([d.decision for d in self.console.store.decisions_of_plan(self.plan.plan_id)], ["ask"])
         self.assertEqual(self.approve()[1].headings(1), ["The change was made"])
         answers = self.console.store.decisions_of_plan(self.plan.plan_id)
         self.assertEqual([d.decision for d in answers], ["approve"])
 
     def test_a_decline_closes_the_request_and_the_case(self):
-        declined = self.console.submit(self.form(button="Decline"), "Decline", note="Not now", reason="handled")
+        declined = self.console.submit(self.form(button="Do not delete it"), "Do not delete it", note="Not now", reason="handled")
         self.assertEqual(declined.headings(1), ["Declined"])
         self.assertEqual(self.console.store.plan_get(self.plan.plan_id).state, "declined")
         self.assertEqual(self.console.store.case_get("k1").status, "declined")

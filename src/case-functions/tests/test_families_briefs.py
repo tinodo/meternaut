@@ -26,7 +26,10 @@ from cases.web import figures
 BASE = "https://meternaut.example"
 CONTACTS = ("Maya (maya@example.com)", "Ops (ops@example.com)")
 PERSON = Person(TINO, "Tino", ("approver", "owner"), "tino@example.com")
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
+# What the button that approves each family's change says: the verb of the change and the thing that it changes, and nothing else.
+BUTTON = {"stop-vm": "Stop the virtual machine", "resize-vm": "Resize the virtual machine", "change-disk-tier": "Move the disk one tier down", "delete-disk": "Delete the disk",
+          "delete-public-ip": "Delete the public IP address", "delete-idle-resource": "Delete the network interface", "scale-vpn-gateway": "Scale the point-to-site gateway down"}
 
 
 def machine(world, **more):
@@ -223,7 +226,7 @@ class ThePageIsARenderOfTheBrief(unittest.TestCase):
                 self.assertEqual(found["Checked again"], expected.rechecked)
                 self.assertEqual(found["Undo"], expected.undo.how if expected.undo.reversible else "This cannot be undone.")
                 self.assertEqual(found["What could go wrong"], expected.risk.text)
-                self.assertEqual([text for _, _, text in reply.forms()[0].buttons][0], APPROVE)
+                self.assertEqual([text for _, _, text in reply.forms()[0].buttons][0], BUTTON[name], "the button says what the family does")
                 self.assertIn(f"{expected.where.kind} · resource group {fs.GROUP}", reply.main.text())
 
     def test_a_change_that_cannot_be_undone_says_so_in_bold_and_one_that_can_does_not(self):

@@ -16,6 +16,7 @@ import datetime as dt
 import json
 
 from ..brief import ADVISOR_KEY, CHANGE, COULD_NOT_LOOK, GUID, HEADS_UP, IF_ACTED, IMPACT, IMPACT_VERDICTS, IN_PLACE, LOOKS_AGAIN, NOT_MADE_BEFORE, NOT_NOW_NEXT, NOT_NOW_TITLE, OPTIONS_END, PAUSED_ADVICE, PAUSED_CHANGES, TWO_PEOPLE, ago_text, group_things, not_now_reason, plan_headline, taken_back, text_of, times_text, waited_text, way_note, why_a_person, ways_sentences, Brief
+from ..cardlinks import label
 from ..models import ADVISE, GROUP_FACT, HELD, READY, REFUSED, UNKNOWN, ActionRecord, CaseRecord, DecisionRecord, PlanRecord
 from . import words
 from .common import action_block, confidence, detector_cell, kind_text, off_notice, read
@@ -305,15 +306,30 @@ def _whose(brief: Brief) -> Safe:
     return join([Safe("<h2>Whose is it</h2>"), paragraph(brief.owner.text), portal])
 
 
+def next_steps(brief: Brief, warning: str = "") -> Safe:
+    """What a person can do after they said that advice is worth acting on: Meternaut changes nothing in Azure for it, so the change is theirs or its owner's. The warning that an automation changed
+    the resource comes first, because a change by hand would not last; then what to check, what could be done, and whose the resource is, with the link to it. All of it is what the page of the request
+    said, in the words of code."""
+    parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make.")]
+    if warning:
+        parts.append(paragraph(fmt("<strong>{label}:</strong> {text}", label=HEADS_UP, text=warning)))
+    parts += [_check_first(brief), _options(brief), _whose(brief)]
+    return join(parts)
+
+
 # -- the answer ----------------------------------------------------------------------------------------------------------------------------------
 
 def answer_form(ctx: Ctx, plan: PlanRecord, brief: Brief, values: dict[str, str], errors: dict[str, str]) -> Safe:
     """The one form of the page: one text box (a question, an objection or something to remember), the reason of a decline, and a button for each answer that exists now. The
     plan code and a one-time token are hidden fields. When a switch holds the answer that approves, the form says so and leaves that button out."""
-    labels = words.ANSWER_LABEL[brief.kind]
-    primary = [button(labels[name], name="decision", value=name, kind="primary" if name in ("approve", "confirm") else "secondary")
-               for name in ("confirm", "approve", "decline") if name in brief.answers]
-    other = [button(labels[name], name="decision", value=name, kind="subtle sm") for name in ("not_mine", "ask", "later") if name in brief.answers]
+    def say(name: str) -> str:
+        return label(brief.kind, name, brief.act, brief.state == HELD)  # a button says what pressing it does, and the card and the page that sends its answer say the same
+
+    def kind_of(name: str) -> str:
+        return "destroy" if name == "approve" and brief.destroys else "primary" if name in ("approve", "confirm") else "secondary"  # solid red for a change that loses something for good
+
+    primary = [button(say(name), name="decision", value=name, kind=kind_of(name)) for name in ("confirm", "approve", "decline") if name in brief.answers]
+    other = [button(say(name), name="decision", value=name, kind="subtle sm") for name in ("not_mine", "ask", "later") if name in brief.answers]
     fields = [
         textarea("note", "note", "A question, an objection or something to remember", values.get("note", ""),
                  hint=f"You can leave this empty, but \"Ask or tell\" needs it. It can hold up to {MAX_NOTE} characters. Meternaut records it with your name. It approves nothing, and Meternaut does not answer it yet.",

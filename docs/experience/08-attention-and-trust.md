@@ -145,7 +145,7 @@ None of this helps when a signed-in device is stolen; the approver's own Azure r
 
 Friction rises with risk ([approval classes](../design/06-security-and-governance.md#approval-classes)), and the reason to doubt comes before the reason to agree.
 
-- **Labels that say what they do on approvals:** "Approve", "Open the page to approve", never "Yes" alone; the sign-in to Azure is never on a button.
+- **Labels that say what they do on approvals:** the change itself ("Delete the disk", red), never "Yes" alone; the sign-in to Azure is on no button.
 - **"What could go wrong" is always visible.** (An invented example.) E2: "Month-end peak is 70 to 90 % processor. If it stays above 85 % for ten minutes, my safety check stops and asks you whether to restore the old size. Restoring is a new approval on the page."
 - **No bulk approve;** the approval page's Decline takes an optional reason.
 - **Two independent approvers for a purchase,** asked in parallel; neither sees the other's answer until both have decided. One directory object never fills both roles. (Invented.) E4: Tomasz and Lars.

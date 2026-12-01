@@ -904,7 +904,7 @@ class WhatAPersonSees(unittest.TestCase):
         self.assertIn("Covers 60 private endpoints in 14 resource groups Azure Resource Graph Together they cost $1,830 in the last 30 days Azure cost lines "
                       "Charges it would shrink 60 charges, $1,830 a month Azure cost lines "
                       "Examples pe-60, pe-59, pe-58, pe-57, pe-56, pe-55 and 54 more Azure Resource Graph", self.text)
-        self.assertTrue(self.reply.form(has_button="Worth acting on").has_button("Not worth it"))
+        self.assertTrue(self.reply.form(has_button="Worth acting on: show me what to do").has_button("Not worth it: close this request"))
         self.assertEqual(self.reply.problems, [])
 
     def test_the_line_under_the_title_and_the_owner_say_it_of_the_many_and_not_of_one(self):
@@ -922,7 +922,7 @@ class WhatAPersonSees(unittest.TestCase):
         single, _ = page_of(only_case(one), one.store.plans_open()[0])
         self.assertEqual(self.reply.headings(2), single.headings(2))
         self.assertEqual(self.reply.headings(3), single.headings(3))
-        self.assertEqual([button for _, _, button in self.reply.form(has_button="Worth acting on").buttons], [button for _, _, button in single.form(has_button="Worth acting on").buttons])
+        self.assertEqual([button for _, _, button in self.reply.form(has_button="Worth acting on: show me what to do").buttons], [button for _, _, button in single.form(has_button="Worth acting on: show me what to do").buttons])
 
     def test_the_details_do_not_say_that_an_ai_saw_the_group_that_code_made(self):
         facts = {row["Fact"] for row in self.reply.table("facts").rows}

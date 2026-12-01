@@ -11,7 +11,7 @@ from cases.web import Request, handle, parse_request
 
 FORM = "application/x-www-form-urlencoded"
 LOGIN_ORIGIN = "https://login.microsoftonline.com"
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 REQUIRED = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://login.microsoftonline.com; frame-ancestors 'none'; base-uri 'none'",
     "X-Frame-Options": "DENY",
@@ -241,7 +241,8 @@ class NoActiveContent(unittest.TestCase):
                     self.assertNotIn("<script", reply.text.lower())
                     self.assertEqual(reply.problems, [])
                     for href in reply.links():
-                        self.assertRegex(href, r"^(/|#)")
+                        # The one address outside the console is the link to the resource in the Azure portal, under "What to do next" after "worth acting on": it is made from the id of the resource.
+                        self.assertRegex(href, r"^(/|#|https://portal\.azure\.com/#resource/)" if kind == "acknowledged" else r"^(/|#)")
 
     def test_the_style_loads_nothing(self):
         reply = seeded().get("/")
@@ -568,7 +569,7 @@ class XssEverywhere(unittest.TestCase):
         console = self.console(state="open")
         text = "<script>alert(1)</script>" * 20
         form = console.get("/ok/plan0001").form("/ok/plan0001")
-        reply = console.submit(form, "Ask or tell", note=text)
+        reply = console.submit(form, "Ask or tell: record my note", note=text)
         self.assertEqual(reply.status, 400)
         self.assertNotIn("<script", reply.text.lower())
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", reply.text)
@@ -594,8 +595,8 @@ class XssEverywhere(unittest.TestCase):
     def test_what_the_decider_says_is_escaped_and_the_note_goes_to_it_as_text(self):
         console = self.console(state="open")
         console.decider.result = DecideResult(False, "error", XSS)
-        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button="Decline")
-        reply = console.submit(form, "Decline", note=XSS)
+        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button="Do not make this change")  # the family is not one: the words of a change without words of its own
+        reply = console.submit(form, "Do not make this change", note=XSS)
         self.assertNotIn(XSS, reply.text)
         self.assertIn(XSS_ESCAPED, reply.text)
         self.assertEqual(active_content(reply), [])
@@ -604,12 +605,13 @@ class XssEverywhere(unittest.TestCase):
     def test_what_the_delegate_says_is_escaped_on_the_page_of_the_return_and_on_the_refusal_of_an_approval(self):
         console = self.console(state="open")
         console.store.switch_put(SwitchRecord("changes"))
-        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
+        approve = "Approve this change"  # the family is not one: the words of a change without words of its own
+        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button=approve)
         for kind in RESULT_KINDS:
             result = DecideResult(False, kind, XSS, console.store.plan_get("plan0001"))
             console.delegate.finished = result
             console.delegate.begun = Begun(refusal=result)
-            for step, reply in (("return", console.get(RETURN)), ("begin", console.submit(form, APPROVE))):
+            for step, reply in (("return", console.get(RETURN)), ("begin", console.submit(form, approve))):
                 with self.subTest(kind=kind, step=step):
                     self.assertNotIn(XSS, reply.text)
                     self.assertNotIn("<script", reply.text.lower())
@@ -641,7 +643,7 @@ class XssEverywhere(unittest.TestCase):
     def test_a_hostile_name_in_the_header_goes_to_the_delegate_as_data_and_is_shown_nowhere(self):
         console = self.console(state="open")
         console.store.switch_put(SwitchRecord("changes"))
-        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
+        form = console.get("/ok/plan0001").form("/ok/plan0001", has_button="Approve this change")  # the family is not one: the words of a change without words of its own
         headers = {"x-ms-client-principal-id": TINO, "x-ms-client-principal-name": XSS}
         reply = console.send("POST", "/ok/plan0001", form={**form.fields, "decision": "approve"}, oid=None, headers=headers)
         self.assertEqual(reply.status, 303)

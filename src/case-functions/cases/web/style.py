@@ -20,7 +20,7 @@ STYLE = r"""/* Meternaut UI, version 1 (2026-11-09): the one stylesheet of every
 --colorNeutralStroke1:#d1d1d1;--colorNeutralStroke2:#e0e0e0;--colorNeutralStrokeAccessible:#616161;
 --colorBrandBackground:#0f6cbd;--colorBrandBackgroundHover:#115ea3;--colorBrandBackground2:#ebf3fc;--colorBrandStroke1:#0f6cbd;--colorBrandForeground1:#0f6cbd;--colorBrandForegroundLink:#115ea3;
 --colorStrokeFocus1:#ffffff;--colorStrokeFocus2:#000000;
---colorPaletteRedBackground1:#fdf3f4;--colorPaletteRedForeground1:#b10e1c;--colorPaletteRedBorder1:#d13438;
+--colorPaletteRedBackground1:#fdf3f4;--colorPaletteRedForeground1:#b10e1c;--colorPaletteRedBorder1:#d13438;--colorPaletteRedBackground3:#d13438;--colorPaletteRedBackground3Hover:#b10e1c;
 --colorPaletteGreenBackground1:#f1faf1;--colorPaletteGreenForeground1:#0e700e;--colorPaletteGreenBorder1:#107c10;
 --colorPaletteYellowBackground1:#fffbe6;--colorPaletteYellowForeground1:#835b00;--colorPaletteYellowBorder1:#c19c00;
 --colorPaletteDarkOrangeBackground1:#fdf6f3;--colorPaletteDarkOrangeForeground1:#bc4b09;--colorPaletteDarkOrangeBorder1:#f7630c;
@@ -31,7 +31,7 @@ STYLE = r"""/* Meternaut UI, version 1 (2026-11-09): the one stylesheet of every
 --colorNeutralStroke1:#666666;--colorNeutralStroke2:#525252;--colorNeutralStrokeAccessible:#adadad;
 --colorBrandBackground:#115ea3;--colorBrandBackgroundHover:#0f6cbd;--colorBrandBackground2:#082338;--colorBrandStroke1:#479ef5;--colorBrandForeground1:#479ef5;--colorBrandForegroundLink:#479ef5;
 --colorStrokeFocus1:#292929;--colorStrokeFocus2:#ffffff;
---colorPaletteRedBackground1:#3f1011;--colorPaletteRedForeground1:#e37d80;--colorPaletteRedBorder1:#dc626d;
+--colorPaletteRedBackground1:#3f1011;--colorPaletteRedForeground1:#e37d80;--colorPaletteRedBorder1:#dc626d;--colorPaletteRedBackground3:#b10e1c;--colorPaletteRedBackground3Hover:#d13438;
 --colorPaletteGreenBackground1:#052505;--colorPaletteGreenForeground1:#54b054;--colorPaletteGreenBorder1:#54b054;
 --colorPaletteYellowBackground1:#4a3500;--colorPaletteYellowForeground1:#f2c661;--colorPaletteYellowBorder1:#f2c661;
 --colorPaletteDarkOrangeBackground1:#411200;--colorPaletteDarkOrangeForeground1:#f98845;--colorPaletteDarkOrangeBorder1:#f98845;
@@ -98,6 +98,8 @@ details.more>div{padding:0 var(--spacingL) var(--spacingL)}
 .btn.subtle,button.subtle{border-color:transparent;background:transparent;color:var(--colorBrandForegroundLink)}
 .btn.subtle:hover,button.subtle:hover{background:var(--colorBrandBackground2)}
 .btn.danger,button.danger{border-color:var(--colorPaletteRedBorder1);color:var(--colorPaletteRedForeground1)}
+.btn.destroy,button.destroy{border-color:var(--colorPaletteRedBackground3);background:var(--colorPaletteRedBackground3);color:var(--colorNeutralForegroundOnBrand);text-transform:uppercase;letter-spacing:.02em}
+.btn.destroy:hover,button.destroy:hover{border-color:var(--colorPaletteRedBackground3Hover);background:var(--colorPaletteRedBackground3Hover)}
 .btn.sm,button.sm{min-height:2rem;min-width:0;padding:var(--spacingXS) var(--spacingM)}
 form{margin:var(--spacingL) 0}
 label,legend{display:block;margin:var(--spacingM) 0 var(--spacingXS);font-weight:var(--fontWeightSemibold)}

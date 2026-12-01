@@ -64,9 +64,9 @@ class WhenTheTagIsGoneBeforeThePageIsOpened(TheStory):
         text = page.main.text()
         self.assertIn(NOT_NOW, text)
         self.assertIn(f"It {TAG_REASON[3:]}. Nothing was changed.", text)
-        self.assertIn("Meternaut looks again every time this page opens, and offers Approve again when the change can be made.", text)
+        self.assertIn("Meternaut looks again every time this page opens, and offers the change again when it can be made.", text)
         self.assertFalse(page.has_button(APPROVE))
-        self.assertEqual(self.buttons(page), ["Decline", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual(self.buttons(page), ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
         self.assertEqual(self.person_calls(), [], "the person has signed in to nothing, and nothing was asked with their token")
         self.assertEqual(self.world.entra.redemptions, [])
         self.assertEqual(self.stored(plan), ("open", None, "awaiting_ok"))
@@ -108,7 +108,7 @@ class WhenTheTagIsTakenOffAfterThePageWasShown(TheStory):
         self.assertEqual((refused.status, refused.headings(1)), (409, ["The change was not made"]))
         text = refused.main.text()
         self.assertIn(f"Meternaut did not change the disk: {TAG_REASON}. Nothing was changed.", text)
-        self.assertIn("The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers Approve again.", text)
+        self.assertIn("The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers the change again.", text)
         for jargon in ("Stopped before the change", "precondition", "gate", "digest"):
             self.assertNotIn(jargon, text)
         self.assertTrue(self.world.resources.exists)
@@ -123,7 +123,7 @@ class WhenTheTagIsTakenOffAfterThePageWasShown(TheStory):
         self.assertEqual(page.status, 200)
         self.assertIn(NOT_NOW, page.main.text())
         self.assertFalse(page.has_button(APPROVE))
-        self.assertIn("Decline", self.buttons(page))
+        self.assertIn("Do not delete it", self.buttons(page))
         self.assertIn("Change not made", self.browser.send("GET", "/history").main.text())
 
     def test_a_later_approval_works_with_a_new_sign_in_and_the_old_sign_in_never_works_again(self):

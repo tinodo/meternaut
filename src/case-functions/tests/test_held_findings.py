@@ -551,9 +551,9 @@ class ThePageOfAHeldFinding(unittest.TestCase):
         self.assertIn(brief.HOLD_WORDS["unchecked"][2], reply.main.text())
         self.assertIn("Meternaut has not looked up who owns this resource yet.", reply.main.text())
         self.assertIn("Held back from a request", reply.main.find("p", class_="chips").text())
-        for label in ("Worth acting on", "Approve", "Confirm this request"):
+        for label in ("Worth acting on: show me what to do", "Approve this change", "Confirm: a second person approves next"):
             self.assertFalse(reply.has_button(label), label)
-        for label in ("Not worth it", "Ask or tell", "Decide later", "This is not mine"):
+        for label in ("Not worth it: close this request", "Ask or tell: record my note", "Decide later: leave it in the list", "Not mine: do not bring it up for a month"):
             self.assertTrue(reply.has_button(label), label)
         self.assertIn(f"{brief.ADVICE_ONLY_COUNT} {brief.ADVICE_WHO}", reply.main.text(), "a deletion is a change that Meternaut cannot make: it only lowers a count of units")
         self.assertIn("120", reply.main.text())
@@ -568,12 +568,12 @@ class ThePageOfAHeldFinding(unittest.TestCase):
                 self.assertEqual(reply.status, 200)
                 self.assertIn(heading, reply.content)
                 self.assertIn(needs, reply.main.text())
-                self.assertFalse(reply.has_button("Worth acting on"))
+                self.assertFalse(reply.has_button("Worth acting on: show me what to do"))
 
     def test_a_person_answers_it_on_its_page_with_the_form_that_exists(self):
         console = held_console("unchecked")
-        form = console.get("/why/k-unchecked").form(has_button="Not worth it")
-        reply = console.submit(form, "Not worth it", reason="handled")
+        form = console.get("/why/k-unchecked").form(has_button="Not worth it: close this request")
+        reply = console.submit(form, "Not worth it: close this request", reason="handled")
         self.assertEqual(reply.status, 200)
         plan = next(p for p in console.store.plans_recent(10) if p.case_id == "k-unchecked")
         self.assertEqual((plan.state, console.store.case_get("k-unchecked").status), ("declined", "declined"))
@@ -589,20 +589,20 @@ class ThePageOfAHeldFinding(unittest.TestCase):
         console = held_console("unchecked")
         reply = console.get("/why/k-unchecked", oid=MAYA)
         self.assertEqual(reply.status, 200)
-        self.assertFalse(any(reply.has_button(label) for label in ("Not worth it", "Ask or tell", "Decide later", "This is not mine")))
+        self.assertFalse(any(reply.has_button(label) for label in ("Not worth it: close this request", "Ask or tell: record my note", "Decide later: leave it in the list", "Not mine: do not bring it up for a month")))
         self.assertEqual(reply.forms(), [])
 
     def test_the_words_after_an_answer_say_where_the_finding_is_and_name_no_date_and_no_list_that_does_not_hold_it(self):
         where = 'You find it under "Held back" on the Decisions page, and on the page Savings found.'
-        for button, fields, said in (("Ask or tell", {"note": "who owns it?"}, "Recorded with your name."), ("Decide later", {}, "Noted."),
-                                     ("This is not mine", {}, "The finding is not brought up again for a month.")):
+        for button, fields, said in (("Ask or tell: record my note", {"note": "who owns it?"}, "Recorded with your name."), ("Decide later: leave it in the list", {}, "Noted."),
+                                     ("Not mine: do not bring it up for a month", {}, "The finding is not brought up again for a month.")):
             with self.subTest(button=button):
                 console = held_console("unchecked")
                 reply = console.submit(console.get("/why/k-unchecked").form(has_button=button), button, **fields)
                 self.assertEqual((reply.status, reply.problems), (200, []))
                 text = reply.main.text()
                 self.assertIn(said, text)
-                if button != "This is not mine":
+                if button != "Not mine: do not bring it up for a month":
                     self.assertIn(where, text)
                 for lie in ("open until", "stays open", "stays in your list", "right owner"):
                     self.assertNotIn(lie, text)
@@ -613,9 +613,9 @@ class ThePageOfAHeldFinding(unittest.TestCase):
         console.use(Approvals(console.store, ApprovalSettings(change_scopes=()), lambda: NOW))
         console.store.case_put(make_advice_case())
         console.store.plan_put(make_advice())
-        reply = console.submit(console.get("/why/case0002").form(has_button="Ask or tell"), "Ask or tell", note="who owns it?")
+        reply = console.submit(console.get("/why/case0002").form(has_button="Ask or tell: record my note"), "Ask or tell: record my note", note="who owns it?")
         self.assertIn("The request stays open.", reply.main.text())
-        reply = console.submit(console.get("/why/case0002").form(has_button="Decide later"), "Decide later")
+        reply = console.submit(console.get("/why/case0002").form(has_button="Decide later: leave it in the list"), "Decide later: leave it in the list")
         self.assertIn("The request stays in your list.", reply.main.text())
 
 
@@ -746,7 +746,7 @@ class TheWeeklyLetterMentionsThem(unittest.TestCase):
         self.assertIn("These findings are held back from a request, so nothing is asked of you. Nothing changes in Azure.", content)
         self.assertEqual(content.count("https://"), 1, "one link, as every letter has")
         self.assertIn("See the held findings", content)
-        for word in ("Approve", "Decline", "Worth acting on"):
+        for word in ("Approve", "Decline", "Worth acting on: show me what to do"):
             self.assertNotIn(word, content)
 
     def test_a_person_who_is_not_named_gets_none_and_one_who_answered_it_does_not_get_it_again(self):
@@ -939,7 +939,7 @@ class AFindingThatWaitsForAPlaceIsShownLikeTheOthers(unittest.TestCase):
         self.assertIn(heading, reply.content)
         self.assertIn(why, reply.main.text())
         self.assertIn(needs, reply.main.text())
-        self.assertFalse(reply.has_button("Worth acting on"))
+        self.assertFalse(reply.has_button("Worth acting on: show me what to do"))
         self.assertEqual(len(console.get(SAVINGS).table("held-waiting").rows), 1)
         (line,) = listed(desk(console).sent[0][1]["body"]["content"])
         self.assertIn(why, line)
@@ -969,7 +969,7 @@ class AHeldRequestNeverEndsByTheClock(Base):
         console.now = NOW + dt.timedelta(days=400)
         reply = console.get("/why/k-unchecked")
         self.assertEqual((reply.status, reply.problems), (200, []))
-        self.assertTrue(all(reply.has_button(label) for label in ("Not worth it", "Ask or tell", "Decide later", "This is not mine")))
+        self.assertTrue(all(reply.has_button(label) for label in ("Not worth it: close this request", "Ask or tell: record my note", "Decide later: leave it in the list", "Not mine: do not bring it up for a month")))
         self.assertIn("Held back: 1 finding", console.get("/").content)
         (plan,) = console.store.plans_held()
         person = SimpleNamespace(oid=TINO, name="Tino", mail="t@example.com", roles=("approver",))

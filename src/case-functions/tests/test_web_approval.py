@@ -15,14 +15,14 @@ from cases.web.common import CUT_OPEN
 
 CORA = "44444444-5555-6666-7777-888888888888"  # a contact of the ladder: the role escalation and no other
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 CODE = "0.AbCdEfGhIjKlMnOpQrSt-code-from-the-sign-in"
 STATE = "state-of-the-sign-in_0123456789"
 RETURN = {"code": CODE, "state": STATE, "session_state": "a-session-state"}
 HEADLINE = "Delete the unattached disk planted-disk-1 in group meternaut-test-rg"
 TITLE = "Delete the unattached disk planted-disk-1"  # the headline without its place, which the line under the title says
-ANSWERS = [("decision", "approve", APPROVE), ("decision", "decline", "Decline"), ("decision", "not_mine", "This is not mine"), ("decision", "ask", "Ask or tell"),
-           ("decision", "later", "Decide later")]
+ANSWERS = [("decision", "approve", APPROVE), ("decision", "decline", "Do not delete it"), ("decision", "not_mine", "Not mine: find the right owner"), ("decision", "ask", "Ask or tell: record my note"),
+           ("decision", "later", "Decide later: leave it in the list")]
 
 
 def rows(reply) -> dict[str, str]:
@@ -146,7 +146,7 @@ class ThePage(unittest.TestCase):
 
     def test_the_old_buttons_explain_challenge_and_teach_are_one_answer_ask_or_tell(self):
         labels = [text for _, _, text in self.reply.forms()[0].buttons]
-        self.assertIn("Ask or tell", labels)
+        self.assertIn("Ask or tell: record my note", labels)
         for gone in ("Explain", "Challenge", "Teach", "Ask a question first", "Send the question or suggestion"):
             self.assertNotIn(gone, labels)
             self.assertNotIn(f">{gone}<", self.reply.text)
@@ -206,15 +206,25 @@ class ThePage(unittest.TestCase):
         form = self.reply.form("/ok/plan0001", has_button=APPROVE)
         row = form.node.find("div", class_="acts stack")
         buttons = row.find_all("button")
-        self.assertEqual([b.text() for b in buttons], [APPROVE, "Decline"])
+        self.assertEqual([b.text() for b in buttons], [APPROVE, "Do not delete it"])
         self.assertEqual([(b.attrs["name"], b.attrs["value"]) for b in buttons], [("decision", "approve"), ("decision", "decline")])
         style = layout.STYLE
         self.assertRegex(style, r"\.btn,button\{[^}]*min-height:2\.5rem[^}]*min-width:8rem")
         self.assertRegex(style, r"\.acts\.stack\{flex-direction:column\}\n\.acts\.stack>\*\{width:100%\}")
-        for rule in re.findall(r"(?:button|\.btn)\.(?:primary|secondary|danger)[^{]*\{[^}]*\}", style):
+        for rule in re.findall(r"(?:button|\.btn)\.(?:primary|secondary|danger|destroy)[^{]*\{[^}]*\}", style):
             self.assertNotRegex(rule, r"(?<![a-z-])(?:padding|min-height|min-width|height|width|font-size|border-width)\b", rule)
         other = form.node.find_all("div", class_="acts")[0]
-        self.assertEqual([(b.text(), b.attrs["class"]) for b in other.find_all("button")], [("This is not mine", "subtle sm"), ("Ask or tell", "subtle sm"), ("Decide later", "subtle sm")])
+        self.assertEqual([(b.text(), b.attrs["class"]) for b in other.find_all("button")], [("Not mine: find the right owner", "subtle sm"), ("Ask or tell: record my note", "subtle sm"), ("Decide later: leave it in the list", "subtle sm")])
+
+    def test_a_delete_is_a_solid_red_button_that_says_what_it_deletes_and_a_change_that_keeps_the_resource_is_not_red(self):
+        buttons = self.reply.form("/ok/plan0001", has_button=APPROVE).node.find("div", class_="acts stack").find_all("button")
+        self.assertEqual([(b.text(), b.attrs["class"]) for b in buttons], [("Delete the disk", "destroy"), ("Do not delete it", "secondary")])
+        self.assertRegex(layout.STYLE, r"button\.destroy\{[^}]*background:var\(--colorPaletteRedBackground3\)[^}]*text-transform:uppercase")
+        for family, said in (("stop-vm", "Stop the virtual machine"), ("resize-vm", "Resize the virtual machine"), ("delete-public-ip", "Delete the public IP address")):
+            with self.subTest(family):
+                self.console.store.plan_put(make_plan(family=family))
+                row = self.console.get("/ok/plan0001").main.find("div", class_="acts stack")
+                self.assertEqual([(b.text(), b.attrs["class"]) for b in row.find_all("button")][0], (said, "destroy" if family.startswith("delete") else "primary"))
 
     def test_the_token_of_the_form_lasts_a_day_whatever_the_age_of_the_request(self):
         store = self.console.store
@@ -241,12 +251,12 @@ class ThePage(unittest.TestCase):
         self.console.store.plan_put(make_plan(approval_class="R3", approvers=(TINO, MAYA)))
         reply = self.console.get("/ok/plan0001")
         self.assertEqual(reply.facts()["Who approves"], SECOND_WORDS["first"])
-        self.assertTrue(reply.form("/ok/plan0001", has_button="Confirm this request"))
-        self.assertFalse(reply.form("/ok/plan0001", has_button="Confirm this request").has_button(APPROVE), "the first person confirms; the approval is the second person's")
+        self.assertTrue(reply.form("/ok/plan0001", has_button="Confirm: a second person approves next"))
+        self.assertFalse(reply.form("/ok/plan0001", has_button="Confirm: a second person approves next").has_button(APPROVE), "the first person confirms; the approval is the second person's")
         self.console.store.plan_put(make_plan(approval_class="R3"))
         alone = self.console.get("/ok/plan0001")
         self.assertEqual(alone.facts()["Who approves"], SECOND_WORDS["alone"])
-        self.assertEqual([label for _, _, label in alone.forms()[0].buttons], ["Decline", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([label for _, _, label in alone.forms()[0].buttons], ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
 
     def test_time_is_in_utc_and_in_the_persons_own_zone(self):
         self.console.store.plan_put(make_plan(created_at="2026-11-08T08:00:00Z"))
@@ -427,7 +437,7 @@ class WhenChangesArePaused(unittest.TestCase):
                 self.assertEqual(reply.status, 200)
                 self.assertFalse(reply.has_button(APPROVE))
                 self.assertIn(self.PAUSED, reply.content)
-                self.assertEqual([b[2] for f in reply.forms() for b in f.buttons], ["Decline", "This is not mine", "Ask or tell", "Decide later"])
+                self.assertEqual([b[2] for f in reply.forms() for b in f.buttons], ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
                 self.console.store.switch_put(SwitchRecord(name))
         self.assertTrue(self.console.get("/ok/plan0001").has_button(APPROVE))
 
@@ -439,9 +449,9 @@ class WhenChangesArePaused(unittest.TestCase):
                 self.console.store.switch_put(SwitchRecord(name, True, "Otto", at(minutes=-1), "drill"))
                 reply = self.console.get("/ok/plan0002")
                 labels = [b[2] for f in reply.forms() for b in f.buttons]
-                self.assertEqual("Worth acting on" in labels, not held)
+                self.assertEqual("Worth acting on: show me what to do" in labels, not held)
                 self.assertEqual("Meternaut is paused here. Nothing has changed, and your answer cannot be recorded now." in reply.content, held)
-                self.assertIn("Not worth it", labels)
+                self.assertIn("Not worth it: close this request", labels)
                 self.console.store.switch_put(SwitchRecord(name))
 
     def test_the_switch_of_the_messages_does_not_stop_an_answer(self):
@@ -487,7 +497,7 @@ class WhoMayAnswer(unittest.TestCase):
         self.console.store.plan_put(make_plan(approvers=(TINO, OWNER)))
         advice = self.console.get("/ok/plan0002", oid=OWNER)
         self.assertEqual(advice.status, 200)
-        self.assertEqual([b[2] for f in advice.forms() for b in f.buttons], ["Worth acting on", "Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([b[2] for f in advice.forms() for b in f.buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
         change = self.console.get("/ok/plan0001", oid=OWNER)
         self.assertEqual(change.status, 403, "an owner who is not an approver cannot approve a change")
         unnamed = self.console.get("/ok/plan0002", oid=MAYA)
@@ -581,7 +591,7 @@ class EveryKindOfResult(unittest.TestCase):
     def by_decider(self, kind: str, message: str = "a message of the result", plan: bool = True):
         self.decider.result = self.result(kind, message, plan)
         form = self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
-        return self.console.submit(form, "Decline")
+        return self.console.submit(form, "Do not delete it")
 
     def by_begin(self, kind: str, message: str = "a message of the result", plan: bool = True):
         self.delegate.begun = Begun(refusal=self.result(kind, message, plan))
@@ -705,7 +715,7 @@ class EveryKindOfResult(unittest.TestCase):
             with self.subTest(broken=repr(broken)):
                 self.decider.result = broken
                 self.delegate.finished = broken
-                for reply in (self.console.submit(form, "Decline"), self.console.get("/arm/return", query=RETURN)):
+                for reply in (self.console.submit(form, "Do not delete it"), self.console.get("/arm/return", query=RETURN)):
                     self.assertEqual((reply.status, reply.headings(1)), (500, ["Meternaut could not take your answer"]))
                     self.assertIn("The approval service did not answer.", reply.content)
                     for leak in ("boom", "the store is down", "Traceback"):
@@ -720,10 +730,10 @@ class EveryKindOfResult(unittest.TestCase):
 
     def test_a_decline_goes_to_the_decider_with_the_person_the_plan_the_answer_the_code_the_token_the_note_and_the_reason(self):
         form = self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
-        self.console.submit(form, "Decline", note="No, thank you")
+        self.console.submit(form, "Do not delete it", note="No, thank you")
         self.assertEqual(self.decider.calls, [dict(oid=TINO, plan_id="plan0001", decision="decline", code="7F3K92QD", nonce=form.fields["nonce"], note="No, thank you", reason="")])
         self.assertEqual(self.delegate.begins, [])
-        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE), "Decline", reason="handled")
+        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE), "Do not delete it", reason="handled")
         self.assertEqual(self.decider.calls[-1]["reason"], "handled")
 
 
@@ -750,7 +760,7 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
         self.assert_nothing_was_asked()
 
     def test_a_reason_that_is_not_in_the_list_is_refused_with_the_text_kept_and_nothing_is_asked(self):
-        reply = self.console.submit(self.main, "Decline", note="my note", reason="because")
+        reply = self.console.submit(self.main, "Do not delete it", note="my note", reason="because")
         self.assertEqual(reply.status, 400)
         self.assertIn("Choose one of the reasons in the list.", reply.content)
         self.assertEqual(reply.form("/ok/plan0001", has_button=APPROVE).fields["note"], "my note")
@@ -769,14 +779,14 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
         self.assert_nothing_was_asked()
 
     def test_the_code_goes_to_the_decider_as_the_form_sent_it(self):
-        self.console.submit(self.main, "Decline", code="WRONG")
+        self.console.submit(self.main, "Do not delete it", code="WRONG")
         self.assertEqual(self.decider.calls[0]["code"], "WRONG")
         self.console.post("/ok/plan0001", {"decision": "decline", "nonce": "tok"})
         self.assertEqual(self.decider.calls[1]["code"], "")
 
     def test_a_note_longer_than_300_characters_is_refused_with_the_text_kept_and_nothing_is_asked(self):
         long = "a" * 301
-        for button in ("Decline", APPROVE):
+        for button in ("Do not delete it", APPROVE):
             with self.subTest(button=button):
                 reply = self.console.submit(self.main, button, note=long)
                 self.assertEqual(reply.status, 400)
@@ -788,7 +798,7 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
                 self.assertEqual(len(link), 1, "the list of problems links to the field")
                 self.assertIsNotNone(reply.root.find("textarea", id="note"))
         self.assert_nothing_was_asked()
-        self.assertEqual(self.console.submit(self.main, "Decline", note="a" * 300).status, 200)
+        self.assertEqual(self.console.submit(self.main, "Do not delete it", note="a" * 300).status, 200)
         self.assertEqual(self.decider.calls[0]["note"], "a" * 300)
         self.assertEqual(self.console.submit(self.main, APPROVE, note="a" * 300).status, 303)
         self.assertEqual(self.delegate.begins[0]["note"], "a" * 300)
@@ -796,11 +806,11 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
     def test_ask_or_tell_needs_text_of_at_most_300_characters(self):
         for note, message in (("", "Write your question, your objection or what to remember."), ("a" * 301, "The note has 301 characters. The most is 300.")):
             with self.subTest(length=len(note)):
-                reply = self.console.submit(self.main, "Ask or tell", note=note)
+                reply = self.console.submit(self.main, "Ask or tell: record my note", note=note)
                 self.assertEqual(reply.status, 400)
                 self.assertIn(message, reply.content)
                 self.assert_nothing_was_asked()
-        reply = self.console.submit(self.main, "Ask or tell", note="Is it the standby disk?")
+        reply = self.console.submit(self.main, "Ask or tell: record my note", note="Is it the standby disk?")
         self.assertEqual(reply.status, 200)
         self.assertEqual(self.decider.calls, [dict(oid=TINO, plan_id="plan0001", decision="ask", code="7F3K92QD", nonce=self.main.fields["nonce"], note="Is it the standby disk?",
                                                    reason="")])
@@ -808,10 +818,10 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
 
     def test_not_mine_and_later_go_to_the_decider_with_what_they_need(self):
         self.decider.result = DecideResult(True, "not_mine", "ok", make_plan())
-        self.console.submit(self.main, "This is not mine")
+        self.console.submit(self.main, "Not mine: find the right owner")
         self.assertEqual(self.decider.calls, [dict(oid=TINO, plan_id="plan0001", decision="not_mine", code="7F3K92QD", nonce=self.main.fields["nonce"], note="", reason="")])
         self.decider.result = DecideResult(True, "later", "ok", make_plan())
-        self.console.submit(self.main, "Decide later")
+        self.console.submit(self.main, "Decide later: leave it in the list")
         self.assertEqual(self.decider.calls[-1]["decision"], "later")
         self.assertEqual(self.delegate.begins, [])
 
@@ -895,7 +905,7 @@ class TheConfirmationOfAChangeThatCannotBeUndone(unittest.TestCase):
         (back,) = [a for a in self.reply.main.find_all("a") if a.text() == "No, go back"]
         self.assertEqual((back.attrs["href"], back.classes()), ("/ok/plan0001", ["btn", "primary"]))
         (yes,) = self.second_form().node.find_all("button")
-        self.assertEqual((yes.text(), yes.classes(), yes.attrs["name"], yes.attrs["value"]), (self.YES, ["danger"], "decision", "approve"))
+        self.assertEqual((yes.text(), yes.classes(), yes.attrs["name"], yes.attrs["value"]), (self.YES, ["destroy"], "decision", "approve"))
         self.assertEqual(self.console.get("/ok/plan0001").status, 200)
         self.assertEqual((self.delegate.begins, self.console.store.decisions_of_plan("plan0001")), ([], []))
 
@@ -917,14 +927,15 @@ class TheConfirmationOfAChangeThatCannotBeUndone(unittest.TestCase):
         self.assertEqual(self.delegate.begins, [])
 
     def test_a_change_that_can_be_undone_goes_straight_to_the_sign_in_and_every_delete_asks_first(self):
-        for family, asks in (("stop-vm", False), ("resize-vm", False), ("change-disk-tier", False), ("delete-disk", True), ("delete-public-ip", True), ("delete-idle-resource", True)):
+        for family, asks, button in (("stop-vm", False, "Stop the virtual machine"), ("resize-vm", False, "Resize the virtual machine"), ("change-disk-tier", False, "Move the disk one tier down"),
+                                     ("delete-disk", True, "Delete the disk"), ("delete-public-ip", True, "Delete the public IP address"), ("delete-idle-resource", True, "Delete the resource")):
             with self.subTest(family=family):
                 delegate = ScriptedDelegate()
                 console = Console(delegate=delegate)
                 console.seed()
                 console.store.plan_put(make_plan(family=family))
-                form = console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
-                reply = console.submit(form, APPROVE, confirm=False)
+                form = console.get("/ok/plan0001").form("/ok/plan0001", has_button=button)  # the button says what the family does
+                reply = console.submit(form, button, confirm=False)
                 if asks:
                     self.assertEqual(reply.status, 200)
                     self.assertEqual(reply.headings(1), ["Confirm this change"])
@@ -934,7 +945,7 @@ class TheConfirmationOfAChangeThatCannotBeUndone(unittest.TestCase):
                     self.assertEqual(len(delegate.begins), 1)
 
     def test_the_other_answers_to_a_delete_never_ask_again(self):
-        for button in ("Decline", "This is not mine", "Decide later"):
+        for button in ("Do not delete it", "Not mine: find the right owner", "Decide later: leave it in the list"):
             with self.subTest(button=button):
                 self.assertNotIn("Confirm:", self.console.submit(self.form, button, confirm=False).headings(1)[0])
 
@@ -1028,10 +1039,10 @@ class TheSignInRedirect(unittest.TestCase):
         self.assertEqual([call["hint"] for call in self.delegate.begins], ["someone@example.com", "tino@example.com", ""])
 
     def test_only_an_approval_goes_to_the_delegate(self):
-        self.console.submit(self.form, "Decline")
-        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "Ask or tell", note="Is it the standby disk?")
-        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "This is not mine")
-        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "Decide later")
+        self.console.submit(self.form, "Do not delete it")
+        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "Ask or tell: record my note", note="Is it the standby disk?")
+        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "Not mine: find the right owner")
+        self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001"), "Decide later: leave it in the list")
         self.assertEqual([call["decision"] for call in self.decider.calls], ["decline", "ask", "not_mine", "later"])
         self.assertEqual((self.delegate.begins, self.delegate.finishes), ([], []))
 
@@ -1298,11 +1309,11 @@ class AgainstTheLoop(unittest.TestCase):
 
     def test_a_decline_is_recorded_once_with_its_reason_and_the_same_form_cannot_be_used_twice(self):
         main = self.form()
-        self.assertEqual(self.console.submit(main, "Decline", note="Not now", reason="handled").status, 200)
+        self.assertEqual(self.console.submit(main, "Do not delete it", note="Not now", reason="handled").status, 200)
         (record,) = self.console.store.decisions_of_plan("plan0001")
         self.assertEqual((record.decision, record.note, record.reason), ("decline", "Not now", "handled"))
         before = snapshot(self.console.store)
-        second = self.console.submit(main, "Decline")
+        second = self.console.submit(main, "Do not delete it")
         self.assertEqual(second.status, 500)
         self.assertIn("This form is no longer valid.", second.content)
         self.assertEqual(snapshot(self.console.store), before)
@@ -1310,7 +1321,7 @@ class AgainstTheLoop(unittest.TestCase):
     def test_a_wrong_code_is_refused_and_changes_nothing(self):
         main = self.form()
         before = snapshot(self.console.store)
-        reply = self.console.submit(main, "Decline", code="AAAAAAAA")
+        reply = self.console.submit(main, "Do not delete it", code="AAAAAAAA")
         self.assertEqual(reply.status, 409)
         self.assertIn("This request changed. Nothing is approved. A new message will bring the new request and its code.", reply.content)
         self.assertEqual(snapshot(self.console.store), before)
@@ -1319,7 +1330,7 @@ class AgainstTheLoop(unittest.TestCase):
         main = self.form()
         before = snapshot(self.console.store)
         for token in ("", "nope", "x" * 32):
-            reply = self.console.submit(main, "Decline", nonce=token)
+            reply = self.console.submit(main, "Do not delete it", nonce=token)
             self.assertIn(reply.status, (403, 500))
         self.assertEqual(snapshot(self.console.store), before)
 
@@ -1328,13 +1339,13 @@ class AgainstTheLoop(unittest.TestCase):
         self.console.store.plan_put(make_plan(plan_id="plan0002", approvers=(TINO,)))
         (other,) = self.console.get("/ok/plan0002").forms()
         before = snapshot(self.console.store)
-        reply = self.console.submit(main, "Decline", oid=MAYA)
+        reply = self.console.submit(main, "Do not delete it", oid=MAYA)
         self.assertEqual(reply.status, 500)
         self.assertEqual(snapshot(self.console.store), before)
         reply = self.console.post("/ok/plan0001", {**main.fields, "decision": "decline", "nonce": other.fields["nonce"]})
         self.assertEqual(reply.status, 500)
         self.assertEqual(snapshot(self.console.store), before)
-        self.assertEqual(self.console.submit(main, "Decline").status, 200, "the right person with the right token still can")
+        self.assertEqual(self.console.submit(main, "Do not delete it").status, 200, "the right person with the right token still can")
 
     def test_an_approval_never_reaches_the_loop_and_records_nothing(self):
         main = self.form()
@@ -1346,7 +1357,7 @@ class AgainstTheLoop(unittest.TestCase):
         self.assertEqual(self.console.store.plan_get("plan0001").state, "open")
 
     def test_a_decline_closes_the_request_and_the_page_shows_it(self):
-        reply = self.console.submit(self.form(), "Decline", note="Not now")
+        reply = self.console.submit(self.form(), "Do not delete it", note="Not now")
         self.assertEqual(reply.headings(1), ["Declined"])
         self.assertEqual(self.console.store.plan_get("plan0001").state, "declined")
         page = self.console.get("/ok/plan0001")
@@ -1354,7 +1365,7 @@ class AgainstTheLoop(unittest.TestCase):
         self.assertIn("Declined by Tino.", page.content)
 
     def test_asking_or_telling_leaves_the_request_open_and_is_shown_to_the_person_who_wrote_it(self):
-        reply = self.console.submit(self.form(), "Ask or tell", note="Is it the standby disk?")
+        reply = self.console.submit(self.form(), "Ask or tell: record my note", note="Is it the standby disk?")
         self.assertEqual(reply.headings(1), ["Recorded: your words"])
         self.assertIn("The request stays open.", reply.content)
         page = self.console.get("/ok/plan0001")
@@ -1363,16 +1374,16 @@ class AgainstTheLoop(unittest.TestCase):
         self.assertNotIn("Is it the standby disk?", self.console.get("/ok/plan0001", oid=MAYA).content)
 
     def test_later_leaves_the_request_open_and_a_second_answer_is_still_possible(self):
-        reply = self.console.submit(self.form(), "Decide later")
+        reply = self.console.submit(self.form(), "Decide later: leave it in the list")
         self.assertEqual(reply.headings(1), ["Noted"])
         self.assertEqual(self.console.store.plan_get("plan0001").state, "open")
         page = self.console.get("/ok/plan0001")
         self.assertIn("You chose to decide later. Nothing has changed.", page.content)
-        self.assertEqual(self.console.submit(page.forms()[0], "Decline").status, 200)
+        self.assertEqual(self.console.submit(page.forms()[0], "Do not delete it").status, 200)
         self.assertEqual(self.console.store.plan_get("plan0001").state, "declined")
 
     def test_not_mine_closes_the_request_for_the_person(self):
-        reply = self.console.submit(self.form(), "This is not mine")
+        reply = self.console.submit(self.form(), "Not mine: find the right owner")
         self.assertEqual(reply.headings(1), ["Recorded: not yours"])
         self.assertEqual(self.console.store.plan_get("plan0001").state, "withdrawn")
 
@@ -1420,7 +1431,7 @@ class WhenTheLadderComesToAPerson(unittest.TestCase):
                 self.come_to(oid)
                 reply = self.console.get("/ok/plan0002", oid=oid)
                 self.assertEqual(reply.status, 200)
-                self.assertEqual([b[2] for f in reply.forms() for b in f.buttons], ["Worth acting on", "Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+                self.assertEqual([b[2] for f in reply.forms() for b in f.buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
                 self.assertIn("the ladder of this request came to you", reply.content)
                 self.assertNotIn("you have the role approver", reply.content)
                 self.setUp()
@@ -1457,9 +1468,9 @@ class WhenTheLadderComesToAPerson(unittest.TestCase):
 
     def test_each_answer_of_such_a_person_is_recorded_with_their_name_and_changes_nothing_in_azure(self):
         for label, oid in self.WHO:
-            for button, title, state, case_status, note in (("Worth acting on", "Recorded: worth acting on", "consumed", "acknowledged", ""), ("Not worth it", "Recorded: not worth it", "declined", "declined", "no"),
-                                                            ("This is not mine", "Recorded: not yours", "open", "needs_human", ""), ("Ask or tell", "Recorded: your words", "open", "needs_human", "Who owns it?"),
-                                                            ("Decide later", "Noted", "open", "needs_human", "")):
+            for button, title, state, case_status, note in (("Worth acting on: show me what to do", "Recorded: worth acting on", "consumed", "acknowledged", ""), ("Not worth it: close this request", "Recorded: not worth it", "declined", "declined", "no"),
+                                                            ("Not mine: pass it on", "Recorded: not yours", "open", "needs_human", ""), ("Ask or tell: record my note", "Recorded: your words", "open", "needs_human", "Who owns it?"),
+                                                            ("Decide later: leave it in the list", "Noted", "open", "needs_human", "")):
                 with self.subTest(label, answer=button):
                     self.setUp()
                     self.come_to(oid)
