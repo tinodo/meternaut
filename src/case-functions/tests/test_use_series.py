@@ -648,7 +648,7 @@ class InTheWatch(unittest.TestCase):
         estate = estate_with()
         watch(estate, self.extras, self.clock)
         (case,) = self.store.cases_recent()
-        self.assertEqual((case.resource_type, case.use_series, [c for c in estate.calls if "insights" in c["path"].lower()]), ("microsoft.compute/disks", None, []))
+        self.assertEqual((case.resource_type, case.use_series, [c for c in estate.calls if "insights/metrics" in c["path"].lower()]), ("microsoft.compute/disks", None, []))
 
     def test_a_read_that_fails_leaves_the_old_value_and_the_watch_ends_well_with_a_line_in_the_history(self):
         watch(self.estate, self.extras, self.clock)

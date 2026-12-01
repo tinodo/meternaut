@@ -851,8 +851,9 @@ class WatchingMoreDoesNotWidenWhatMayBeChanged(unittest.TestCase):
         self.assertEqual((summary.ok, summary.cases), (True, 1))
         (case,) = extras.store.cases_recent()
         self.assertEqual((case.subscription_id, case.status, extras.store.plan_get(case.plan_id).state), (other, "proposed", "held"), "it is shown in a request of its own that nobody is asked to approve")
-        self.assertEqual((extras.store.plans_open(), of_type(events, "plan.created")), ([], []), "no change plan, and no deletion advice either: nobody looked up who changed it")
-        self.assertEqual([e["reason"] for e in of_type(events, "case.held")], ["held back: not checked who changed it"])
+        self.assertEqual(extras.store.plans_open(), [], "no change plan, and the deletion advice of a resource that nothing measured is taken back at once")
+        self.assertEqual([e["family"] for e in of_type(events, "plan.created")], ["advise"], "who changed it was looked up, so a request was made, and the rules of today took it back")
+        self.assertEqual([e["reason"] for e in of_type(events, "case.held")], ["held back: Meternaut's rules changed"])
 
     def test_the_planted_disk_of_the_loop_still_gets_its_plan_when_the_watch_reads_the_whole_estate(self):
         clock = Moving()

@@ -481,7 +481,7 @@ class TheDiskAndTheDetectorThatFoundItAreOneCase(unittest.TestCase):
         watched = Watched(estate(lists))
         mate = make_case(case_id=f"k{detectors.ident('orphan-managed-disk', disk)}", detector="orphan-managed-disk", status="proposed", recommendation="delete", resource_id=disk,
                          resource_type="microsoft.compute/disks", resource_name="disk-0", resource_group="rg-app", subscription_id=SUBSCRIPTION, facts={"diskState": "unattached"}, advice={},
-                         updated_at="2026-11-01T00:00:00Z", runs_seen=3, models={"detective": "model-a"})
+                         owner={"lookedUp": True}, updated_at="2026-11-01T00:00:00Z", runs_seen=3, models={"detective": "model-a"})
         watched.store.case_put(mate)
         watched.run()
         found = watched.store.case_get(mate.case_id)

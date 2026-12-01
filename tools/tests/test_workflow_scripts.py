@@ -293,7 +293,7 @@ class WorkOutTheFoundrySettings(unittest.TestCase):
                                         "agents-ready",  # agents-ready: the stored version of each agent made from the lock before the replay and the real run (2026-11-21)
                                         "cases-run", "study-run",
                                         "teams", "teams-test",  # teams and teams-test: replaced by the owner's ruling of 2026-11-13 (his plain yes of 2026-11-13): the Teams bot, off until TEAMS_DELIVERY is bot
-                                        "billing-shadow", "research-shadow", "page-latency", "plant", "loop-check", "powerplatform", "operator", "operator-probe",
+                                        "billing-shadow", "research-shadow", "reset-count", "reset", "page-latency", "plant", "loop-check", "powerplatform", "operator", "operator-probe",
                                         "aigateway", "aigateway-check", "governance", "gateway-telemetry", "drift-check", "agents-drift", "foundry-evals", "foundry-redteam", "agent365-check"])
         for retired in ("gateway-prepare", "gateway", "contract", "recording", "recording-check"):
             self.assertNotIn(retired, self.ACTIONS)
@@ -915,6 +915,15 @@ class TheChecksBuildTheCallOfTheOperatorTool(unittest.TestCase):
         (argv,) = calls
         args = f"research-shadow --storage-account stexample --insights {self.INSIGHTS} --minutes 12"
         self.assertEqual(argv[:-1], self.expected("cases-check", ["cases-check.py", "check-helpers.py"], args, 900))
+
+    def test_a_reset_is_counted_or_done_by_the_tool_in_the_operator_and_starts_no_watch(self):
+        for action, args, seconds in (("reset-count", "reset --count-only --storage-account stexample --insights {insights} --minutes 8", 600),
+                                      ("reset", "reset --storage-account stexample --insights {insights} --minutes 10", 720)):
+            with self.subTest(action=action):
+                done, calls = self.run_check(self.CASES, action=action)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                (argv,) = calls
+                self.assertEqual(argv[:-1], self.expected("cases-check", ["cases-check.py", "check-helpers.py"], args.format(insights=self.INSIGHTS), seconds))
 
     def test_the_watch_is_started_by_the_tool_in_the_operator_and_both_check_files_are_in_the_volume(self):
         done, calls = self.run_check(self.CASES)

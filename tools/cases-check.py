@@ -87,6 +87,19 @@ SHADOW_REASONS = {
 }
 RESEARCH_JOB = "research-shadow"
 RESEARCH_ENDS = ("research.finished", "run.failed")
+RESET_COUNT_JOB, RESET_CLEAR_JOB = "reset-count", "reset-clear"
+RESET_ENDS = ("reset.finished", "run.failed")
+RESET_STATES = {
+    "counted": "Nothing was changed. This is what a clearing would clear and what it would keep.",
+    "cleared": "Each row that went was copied to a table of the day first, and the copy was read back. What a person answered or acted on stayed.",
+    "paused": "The switch all is pulled, or it could not be read. Nothing was changed.",
+    "watch-running": "A Watch began less than an hour ago and has not ended, so it may still be writing. Nothing was changed.",
+    "archive-incomplete": "A copy of the rows could not be read back in full. Nothing was deleted.",
+    "unreadable-rows": "A request could not be read, so the app did not choose what to clear. Nothing was changed.",
+    "partial": "The deletion stopped before it was done. The copies are in the tables of the day. Run the reset again to finish it.",
+    "store-unavailable": "The app could not read or write its store. Nothing was changed.",
+}
+RESET_TABLES = ("mnescalations", "mnplans", "mncases", "mninvestigations", "mnruns")  # the only names that a line may show
 RESEARCH_SOURCE_DAYS = 7
 # The lines are read as they are and chosen in code: the same simple read as events_for. Application Insights refuses a column named kind (a word of the query language).
 BILLING_EVENTS_KQL = (f"traces | where timestamp > ago({RESEARCH_SOURCE_DAYS}d) | where message startswith '{EVENT_PREFIX.strip()}' and message contains 'shadow.' "
@@ -799,6 +812,30 @@ def command_research(args, azure: Azure) -> int:
                  and (whole(result.get("observations")) or 0) > 0) else 1
 
 
+def command_reset(args, azure: Azure) -> int:
+    rc.only_in_actions()
+    insights = rc.check_insights(args.insights)
+    rc.choose_query_path(azure, args.query_via, insights)
+    job = RESET_COUNT_JOB if args.count_only else RESET_CLEAR_JOB
+    request_id = uuid.uuid4().hex
+    rc.send_control_message(azure, args.storage_account, job, request_id, queue=CONTROL_QUEUE)
+    print(f"Requested {'a count of what a reset would clear' if args.count_only else 'one reset'} (request {request_id}); waiting for the app's read-back.", flush=True)
+    events = wait_for_run(azure, insights, request_id, args.minutes, counts_only=True, ends=RESET_ENDS, late=lambda _: [], strict=False)
+    result = next((event for event in events if event["type"] == "reset.finished"), None)
+    if result is None:
+        print("No result of the reset arrived. Inspect the private app telemetry for a refused or interrupted request. No retry was started.")
+        return 1
+    for event in events:
+        if event["type"] == "reset.table" and event.get("table") in RESET_TABLES:
+            more = f"; copied {figure(event.get('archived'))}, deleted {figure(event.get('deleted'))}" if "archived" in event else ""
+            print(f"  {event['table']}: {figure(event.get('rows'))} rows, {figure(event.get('cleared'))} to clear, {figure(event.get('kept'))} kept{more}")
+    state = word(result.get("state"), 40)
+    print(f"Requests cleared: {figure(result.get('plansCleared'))}, kept: {figure(result.get('plansKept'))}. Cases cleared: {figure(result.get('casesCleared'))}, kept: {figure(result.get('casesKept'))}. "
+          f"Rows cleared in all: {figure(result.get('cleared'))}" + (f"; deleted {figure(result.get('deleted'))}, left {figure(result.get('remaining'))}." if "deleted" in result else "."))
+    print(RESET_STATES.get(state, "The result of the reset was not recognized. Inspect the private telemetry."))
+    return 0 if state in ("counted", "cleared") else 1
+
+
 def main(argv=None, azure: Azure | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -835,11 +872,17 @@ def main(argv=None, azure: Azure | None = None) -> int:
     research.add_argument("--insights", required=True)
     research.add_argument("--minutes", type=float, default=12)
     rc.add_query_via(research)
+    reset = commands.add_parser("reset", help="ask the app to clear the requests that nobody answered, the cases that stand on none that stays and the record of the runs, after copying them to tables of the day")
+    reset.add_argument("--storage-account", required=True)
+    reset.add_argument("--insights", required=True)
+    reset.add_argument("--minutes", type=float, default=10)
+    reset.add_argument("--count-only", action="store_true", help="only count what a clearing would clear and keep: nothing is written")
+    rc.add_query_via(reset)
     args = parser.parse_args(argv)
     azure = azure or Azure()
     try:
         return {"whoami": rc.command_whoami, "functions": command_functions, "run": command_run, "study": command_study, "ready": command_ready,
-                SHADOW_JOB: command_shadow, RESEARCH_JOB: command_research}[args.command](args, azure)
+                SHADOW_JOB: command_shadow, RESEARCH_JOB: command_research, "reset": command_reset}[args.command](args, azure)
     except Problem as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -8,6 +8,7 @@ from support import (ENV, ENV_NO_PROJECT, FOUNDRY_ENDPOINT, GATEWAY_HOST, KEY, N
 from test_investigate import FakeFoundry, FakeToolbox, answer, entry, finding, metrics, resource
 from test_run_loop import Moving, estate_with, loop_for
 from cases import http, investigate, run
+from cases.detectors import ident as detectors_ident
 from cases.foundry import FoundryError
 
 PE_ONE, PE_TWO, PE_THREE = (pe_row(n)["id"] for n in ("pe-one", "pe-two", "pe-three"))
@@ -541,7 +542,13 @@ def legacy_cases(events):
 
 
 class WhenTheInvestigationRan(unittest.TestCase):
-    """The investigation found the waste by itself, so the real leads of the fixed detectors are left to it."""
+    """The investigation found the waste by itself, so the real leads of the fixed detectors that a finding names are left to it. These tests are about the run around it, with findings that name
+    every lead (WhenTheInvestigationNamedOnlySome has the leads that no finding names)."""
+
+    def setUp(self):
+        patch = mock.patch.object(investigate, "names", return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_the_real_leads_stay_in_the_history_as_leads_and_no_model_role_judges_them(self):
         estate = estate_with_leads()
@@ -733,6 +740,37 @@ class WhenTheInvestigationRan(unittest.TestCase):
     def test_the_token_is_in_no_line_of_a_run_with_the_investigation(self):
         _, _, messages, _, _ = investigating(estate_with_leads())
         self.assertNotIn(TOKEN, "\n".join(messages))
+
+
+class WhenTheInvestigationNamedOnlySome(unittest.TestCase):
+    """A lead of a fixed detector is left to the investigation only when a finding of it names the resource (investigate.names). The others go through the two roles, as on a day that it does not run."""
+
+    def toolbox(self):
+        return FakeToolbox([resource(1, resource_id=PE_ONE, resource_type="microsoft.network/privateendpoints", name="pe-one"), resource(2)],
+                           {"r1": metrics(MetricA=0), "r2": metrics(MetricA=0)})
+
+    def test_a_lead_that_a_finding_names_is_left_to_it_and_every_other_lead_is_judged_by_the_two_roles(self):
+        estate = estate_with_leads()
+        summary, events, _, _, _ = investigating(estate, toolbox=self.toolbox())
+        notes = [e["note"] for e in of_type(events, "run.note")]
+        self.assertEqual(sorted(e["resourceName"] for e in legacy_cases(events)), ["disk-one", "pe-three", "pe-two"], "the dearest three of the leads that no finding names; pe-one is named")
+        self.assertIn(f"1 lead was {NOTE_LEFT}", notes)
+        self.assertIn("3 leads that no finding of the investigation names go to the Detective and the Skeptic, as on a day that it does not run", notes)
+        self.assertEqual(len(estate.chat_calls()), 6, "a Detective and a Skeptic for each of the three")
+        self.assertEqual((summary.cases, len(investigation_cases(events))), (5, 2))
+
+    def test_an_investigation_that_names_nothing_leaves_nothing_to_itself(self):
+        estate = estate_with_leads()
+        summary, events, _, foundry, _ = investigating(estate, FakeFoundry('{"findings": [], "examined": ["the biggest costs"]}'))
+        self.assertEqual((summary.cases, len(foundry.runs)), (3, 1), "the investigation ran, and the three dearest of the four leads were judged")
+        self.assertEqual([e for e in of_type(events, "run.note") if NOTE_LEFT in e["note"]], [])
+        self.assertIn("4 leads that no finding of the investigation names go to the Detective and the Skeptic, as on a day that it does not run", [e["note"] for e in of_type(events, "run.note")])
+
+    def test_names_is_true_for_a_resource_that_a_finding_saw_and_false_for_any_other(self):
+        seen = investigate.Finding(number=1, handles=["r1"], basis="no-usage", proposal="delete", confidence=0.9, summary="x", seen={detectors_ident("investigation", PE_ONE)})
+        out = investigate.Investigation(ran=True, findings=[seen])
+        self.assertEqual((investigate.names(out, PE_ONE), investigate.names(out, PE_ONE.upper()), investigate.names(out, PE_TWO)), (True, True, False))
+        self.assertFalse(investigate.names(investigate.Investigation(ran=True), PE_ONE))
 
 
 class WhenTheInvestigationDidNotRun(unittest.TestCase):

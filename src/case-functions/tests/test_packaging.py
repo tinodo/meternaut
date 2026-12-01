@@ -23,7 +23,8 @@ KEY_WORDS = ("listSecrets", "primaryKey")
 # a query result, a completion or a token. The Teams cards are one POST of a message to a private Storage queue of the loop's storage account (teamsqueue.py), on a list of calls of its own: it
 # changes nothing in Azure, and it is read by a flow of Power Automate, not by this app. With TEAMS_DELIVERY=bot (teamsbot.py, on a list of calls of its own too) a card is posted to a person in Teams with a
 # POST and replaced with a PUT of the Bot Connector: that changes a message in Teams and nothing in Azure (replaced by the owner's ruling of 2026-11-13 (his plain yes of 2026-11-13); it was the flow's alone).
-WRITERS = {"store.py": {"PUT", "DELETE"}, "calls.py": {"PUT", "DELETE", "PATCH", "/deallocate"}, "foundry.py": {"DELETE"}, "http.py": {"DELETE"}, "teamsbot.py": {"PUT"}}
+WRITERS = {"store.py": {"PUT", "DELETE"}, "calls.py": {"PUT", "DELETE", "PATCH", "/deallocate"}, "foundry.py": {"DELETE"}, "http.py": {"DELETE"}, "teamsbot.py": {"PUT"},
+           "reset.py": {"DELETE"}}  # reset.py: the owner's reset deletes rows, one at a time, from five tables of the store, after copying them (its allowlist, cases/reset.py store_calls, says which)
 WRITE_WORDS = ('"PUT"', '"DELETE"', '"PATCH"', "/delete", "/write", "/deallocate", "/resize", "/restart", "regeneratePrimaryKey")
 
 

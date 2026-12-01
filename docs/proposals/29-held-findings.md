@@ -117,3 +117,18 @@ The second Watch promotes five more, so a person with ten requests is written to
 - It has not run against the real store. The open request about the AI account is taken back at the next Watch after the deploy, and only if nobody answered it: an answer of a person is never taken back.
 - A part of Meternaut that is not in the group that the app is deployed in is not covered (the template puts everything of the app in that one group).
 - A resource of the group that someone else put there is treated as a part of Meternaut. The group is Meternaut's own, and the rule cannot tell the difference.
+
+## 2026-12-01: the Watch looks it up, and a kind that others share asks for a look
+
+**Decided on 2026-12-01** by the orchestrator, after the owner asked why a morning's Watch found nothing and said that a disconnected private endpoint whose service was gone should have been found. Built and tested against fakes.
+
+**Why.** The words of the hold `unchecked` promised that Meternaut looks up who changed the resource at its next search. Only the investigation ever did. The findings of the fixed detectors were judged to delete 20 times, held for want of the lookup, and never looked up. Behind that hold stood a second rule: nobody is asked to delete a kind that others share, or a resource that nothing measured, and the fixed detectors measure nothing.
+
+**What changed.**
+
+- The Watch looks up who changed the resource when it judges a finding that a person is to be asked about (`run._owner_for`), and a look that fails keeps what an earlier look found.
+- Every Watch looks up again, for at most 10 held findings, dearest first, with no model and no new judgment, and asks about each as a judgment does (`run._finish_lookups`). The reader of the Activity Log has a budget of its own (30 reads, 40 seconds).
+- A kind that others share asks for a look, whichever check or AI found the finding (`brief.proposal_of`): a disconnected private endpoint is asked about as "Look at the private endpoint ...".
+- On a day that the investigation ran, a lead of a fixed detector is left to it only when a finding names the resource (`investigate.names`); the other leads go through the two roles, as on any other day.
+
+**What is not proved.** That the Decisions page shows the private endpoints after a fresh Watch on the real estate, and what the investigation itself finds there.

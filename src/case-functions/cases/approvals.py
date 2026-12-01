@@ -1056,6 +1056,9 @@ def _lead_of(case: CaseRecord) -> Lead:
                 subscription_name=case.subscription_name)
 
 
+lead_of = _lead_of  # for the Watch (cases/run.py), which looks up again who changed the resource of a finding that was held back for want of it
+
+
 def _plan_with(plan: PlanRecord, **changes) -> PlanRecord:
     return replace(plan, **changes)
 
