@@ -258,6 +258,24 @@ def _recently_judged(s: Services, lead: Lead) -> bool:
     return age < dt.timedelta(days=ex.settings.recheck_days)
 
 
+def _asked_ids(s: Services) -> set[str]:
+    """The resources that a request which stands now is about, or that its case stands for when it is about many (models.members): a lead of a fixed detector about one of them is left to that request. A
+    store that cannot be read gives none, so that nothing is left to a request that was not seen."""
+    ex = s.extras
+    if ex is None:
+        return set()
+    try:
+        found: set[str] = set()
+        for plan in ex.store.plans_open():
+            found.add(plan.resource_id.lower())
+            case = ex.store.case_get(plan.case_id)
+            if case is not None:
+                found.update(members(case))
+        return found
+    except StoreError:
+        return set()
+
+
 def _owner_for(s: Services, owners: "Lookups | None", lead: Lead, old: CaseRecord | None) -> dict:
     """Who the resource probably belongs to, read for a finding that a person is to be asked about (investigate.owner_of: its tags and its Activity Log). A look that failed this time (the read was refused,
     failed or was not made) keeps what an earlier look at the same case found: a deletion is not asked on nothing, and it is not asked on less than it was."""
@@ -761,19 +779,21 @@ def execute(s: Services, trigger: str) -> Summary:
         say(f"{covered} lead{'s' if covered != 1 else ''} about a resource that Azure Advisor also names {'are' if covered != 1 else 'is'} held by Advisor's case, which says that both found it")
     candidates = judgeable
     if investigation.ran or investigation.held:
-        # The investigation found the waste by itself, so a lead of a fixed detector about a resource that one of its findings names is left to it. It stays in the History as a lead. A real resource that no finding
-        # names is not left to it: its lead goes through the two roles, as on a day that the investigation does not run, so that no lead falls between the two. When the harness held the investigation (a pulled
-        # switch, a lock that does not hold, a stored definition that differs) no new case of the investigation is opened, and these leads are not judged by the two roles either: only the waste that Meternaut
-        # planted itself goes on, so that the loop stays proved.
-        candidates = [lead for lead in judgeable if planted(lead) or (investigation.ran and not investigate.names(investigation, lead.resource_id))]
+        # The investigation found the waste by itself, so a lead of a fixed detector about a resource that a request already stands for is left to that request. It stays in the History as a lead. A resource that no
+        # request stands for is not left: the investigation may have named it in a finding that no request came of (nothing priced, nothing measured, the second AI did not agree), and a lead of a fixed
+        # detector is a fact that code read (a connection that is gone, an unattached disk), so its lead goes through the two roles, as on a day that the investigation does not run, and no lead falls between
+        # the two. When the harness held the investigation (a pulled switch, a lock that does not hold, a stored definition that differs) no new case of the investigation is opened, and these leads are not
+        # judged by the two roles either: only the waste that Meternaut planted itself goes on, so that the loop stays proved.
+        asked = _asked_ids(s) if investigation.ran else set()
+        candidates = [lead for lead in judgeable if planted(lead) or (investigation.ran and lead.resource_id.lower() not in asked)]
         left_to_it = len(judgeable) - len(candidates)
-        unnamed = sum(1 for lead in candidates if not planted(lead))
+        unasked = sum(1 for lead in candidates if not planted(lead))
         if investigation.held:
             say(f"the investigation is held: {investigation.note}")
         if left_to_it:
             say(f"{left_to_it} lead{'s were' if left_to_it != 1 else ' was'} left to the investigation and not judged by the Detective and the Skeptic")
-        if unnamed:
-            say(f"{unnamed} lead{'s' if unnamed != 1 else ''} that no finding of the investigation names {'go' if unnamed != 1 else 'goes'} to the Detective and the Skeptic, as on a day that it does not run")
+        if unasked:
+            say(f"{unasked} lead{'s' if unasked != 1 else ''} that no request stands for {'go' if unasked != 1 else 'goes'} to the Detective and the Skeptic, as on a day that the investigation does not run")
     else:
         say(f"the investigation did not run: {investigation.note}")
 

@@ -40,7 +40,7 @@ from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
 from .arm import scopes_of
 from .brief import MEASURED_DAYS, HELD_SHARED, HELD_UNPROVEN, IMPACT_VERDICTS, NOT_ASKED, about_use, says_nothing, shared, why_not_ask
-from .detectors import Context, Lead, ident
+from .detectors import Context, Lead
 from .foundry import SOFT_TIME_SHARE, FoundryError
 from .guards import Guards
 from .harness import HarnessRefused
@@ -1395,13 +1395,6 @@ def _owner_of(s: "Services", out: Investigation, lead: Lead) -> dict:
 
 
 owner_of = _owner_of  # the same lookup for a case that the Watch makes itself (cases/run.py): `out` is anything that holds the run's reader in `owners`
-
-
-def names(out: Investigation, resource_id: str) -> bool:
-    """Whether a finding of this run names the resource and the tools showed it, whatever became of its case (Finding.seen): the investigation said something about it. A lead of a fixed detector
-    about a resource that it did not name is not left to it (cases/run.py)."""
-    wanted = ident(DETECTOR, resource_id)
-    return any(wanted in getattr(finding, "seen", ()) for finding in getattr(out, "findings", None) or ())
 
 
 def _impact_of(s: "Services", out: Investigation, lead: Lead) -> dict | None:

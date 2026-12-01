@@ -7,9 +7,10 @@ from support import (ENV, ENV_NO_PROJECT, FOUNDRY_ENDPOINT, GATEWAY_HOST, KEY, N
                      run_watch, skeptic_says)
 from test_investigate import FakeFoundry, FakeToolbox, answer, entry, finding, metrics, resource
 from test_run_loop import Moving, estate_with, loop_for
+from test_web_support import make_advice, make_advice_case
 from cases import http, investigate, run
-from cases.detectors import ident as detectors_ident
 from cases.foundry import FoundryError
+from cases.models import GROUP_FACT
 
 PE_ONE, PE_TWO, PE_THREE = (pe_row(n)["id"] for n in ("pe-one", "pe-two", "pe-three"))
 DISK = disk_row("disk-one")["id"]
@@ -542,11 +543,10 @@ def legacy_cases(events):
 
 
 class WhenTheInvestigationRan(unittest.TestCase):
-    """The investigation found the waste by itself, so the real leads of the fixed detectors that a finding names are left to it. These tests are about the run around it, with findings that name
-    every lead (WhenTheInvestigationNamedOnlySome has the leads that no finding names)."""
+    """The investigation found the waste by itself, so the real leads of the fixed detectors that a request stands for are left to it. These tests are about the run around it, with a request for every lead (WhenTheInvestigationAskedAboutOnlySome has the leads that none stands for)."""
 
     def setUp(self):
-        patch = mock.patch.object(investigate, "names", return_value=True)
+        patch = mock.patch.object(run, "_asked_ids", return_value=EverythingIsAsked())
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -742,36 +742,72 @@ class WhenTheInvestigationRan(unittest.TestCase):
         self.assertNotIn(TOKEN, "\n".join(messages))
 
 
-class WhenTheInvestigationNamedOnlySome(unittest.TestCase):
-    """A lead of a fixed detector is left to the investigation only when a finding of it names the resource (investigate.names). The others go through the two roles, as on a day that it does not run."""
+class EverythingIsAsked(set):
+    """The resources that a request stands for, when every lead of the estate has one."""
 
-    def toolbox(self):
-        return FakeToolbox([resource(1, resource_id=PE_ONE, resource_type="microsoft.network/privateendpoints", name="pe-one"), resource(2)],
-                           {"r1": metrics(MetricA=0), "r2": metrics(MetricA=0)})
+    def __contains__(self, item):
+        return True
 
-    def test_a_lead_that_a_finding_names_is_left_to_it_and_every_other_lead_is_judged_by_the_two_roles(self):
+
+class WhenTheInvestigationAskedAboutOnlySome(unittest.TestCase):
+    """A lead of a fixed detector is left to the investigation only when a request stands for its resource (run._asked_ids). The others go through the two roles, as on a day that it does not run: a finding
+    that names a resource and that no request came of (nothing priced, the second AI did not agree) is not a reason to drop a fact that code read."""
+
+    def seeded(self, *standing):
+        """A store with a request that stands (open, with its case) for each of (resource id, name, case id, facts)."""
+        clock = Moving()
+        extras = loop_for(clock)
+        for resource_id, name, case_id, facts in standing:
+            extras.store.case_put(make_advice_case(case_id=case_id, resource_id=resource_id, resource_name=name, resource_type="microsoft.network/privateendpoints", detector="investigation",
+                                                   status="needs_human", plan_id=f"p{case_id}", facts=facts))
+            extras.store.plan_put(make_advice(plan_id=f"p{case_id}", case_id=case_id, resource_id=resource_id, resource_name=name))
+        return clock, extras
+
+    def test_a_lead_that_a_request_stands_for_is_left_to_it_and_every_other_lead_is_judged_by_the_two_roles(self):
+        clock, extras = self.seeded((PE_ONE, "pe-one", "kpe1", {"basis": "other"}))
         estate = estate_with_leads()
-        summary, events, _, _, _ = investigating(estate, toolbox=self.toolbox())
+        summary, events, _, _, _ = investigating(estate, clock=clock, extras=extras)
         notes = [e["note"] for e in of_type(events, "run.note")]
-        self.assertEqual(sorted(e["resourceName"] for e in legacy_cases(events)), ["disk-one", "pe-three", "pe-two"], "the dearest three of the leads that no finding names; pe-one is named")
+        self.assertEqual(sorted(e["resourceName"] for e in legacy_cases(events)), ["disk-one", "pe-three", "pe-two"], "the dearest three of the leads that no request stands for")
         self.assertIn(f"1 lead was {NOTE_LEFT}", notes)
-        self.assertIn("3 leads that no finding of the investigation names go to the Detective and the Skeptic, as on a day that it does not run", notes)
+        self.assertIn("3 leads that no request stands for go to the Detective and the Skeptic, as on a day that the investigation does not run", notes)
         self.assertEqual(len(estate.chat_calls()), 6, "a Detective and a Skeptic for each of the three")
-        self.assertEqual((summary.cases, len(investigation_cases(events))), (5, 2))
 
-    def test_an_investigation_that_names_nothing_leaves_nothing_to_itself(self):
+    def test_a_request_about_many_stands_for_each_of_them(self):
+        group = {"count": 2, "groups": 1, "type": "microsoft.network/privateendpoints", "names": ["pe-two", "pe-three"], "costUsd30d": 3.0, "resourceIds": [PE_TWO.lower(), PE_THREE.lower()]}
+        clock, extras = self.seeded((PE_TWO, "pe-two", "kgroup", {GROUP_FACT: group}))
+        estate = estate_with_leads()
+        _, events, _, _, _ = investigating(estate, clock=clock, extras=extras)
+        self.assertEqual(sorted(e["resourceName"] for e in legacy_cases(events)), ["disk-one", "pe-one"])
+        self.assertIn(f"2 leads were {NOTE_LEFT}", [e["note"] for e in of_type(events, "run.note")])
+
+    def test_a_finding_that_names_a_lead_and_no_request_came_of_is_no_reason_to_leave_the_lead(self):
+        toolbox = FakeToolbox([resource(1, resource_id=PE_ONE, resource_type="microsoft.network/privateendpoints", name="pe-one"), resource(2)], {"r1": metrics(MetricA=0), "r2": metrics(MetricA=0)})
+        clock = Moving()
+        extras = loop_for(clock)
+        estate = estate_with_leads()
+        _, events, _, _, _ = investigating(estate, toolbox=toolbox, clock=clock, extras=extras)
+        self.assertEqual([e["resourceName"] for e in investigation_cases(events) if e["resourceName"] == "pe-one"], ["pe-one"], "the finding names it and opens a case")
+        (request,) = [plan for plan in extras.store.plans_open() if plan.resource_id == PE_ONE]
+        self.assertEqual((extras.store.case_get(request.case_id).detector, request.title), ("orphan-private-endpoint", "Look at the private endpoint pe-one in group rg-app"),
+                         "no request came of the finding that no saving backs, and one comes of the lead that the fixed detector found")
+        self.assertIn("pe-one", [e["resourceName"] for e in legacy_cases(events)], "because its lead went through the two roles")
+
+    def test_an_investigation_that_asks_about_nothing_leaves_nothing_to_itself(self):
         estate = estate_with_leads()
         summary, events, _, foundry, _ = investigating(estate, FakeFoundry('{"findings": [], "examined": ["the biggest costs"]}'))
         self.assertEqual((summary.cases, len(foundry.runs)), (3, 1), "the investigation ran, and the three dearest of the four leads were judged")
         self.assertEqual([e for e in of_type(events, "run.note") if NOTE_LEFT in e["note"]], [])
-        self.assertIn("4 leads that no finding of the investigation names go to the Detective and the Skeptic, as on a day that it does not run", [e["note"] for e in of_type(events, "run.note")])
+        self.assertIn("4 leads that no request stands for go to the Detective and the Skeptic, as on a day that the investigation does not run", [e["note"] for e in of_type(events, "run.note")])
 
-    def test_names_is_true_for_a_resource_that_a_finding_saw_and_false_for_any_other(self):
-        seen = investigate.Finding(number=1, handles=["r1"], basis="no-usage", proposal="delete", confidence=0.9, summary="x", seen={detectors_ident("investigation", PE_ONE)})
-        out = investigate.Investigation(ran=True, findings=[seen])
-        self.assertEqual((investigate.names(out, PE_ONE), investigate.names(out, PE_ONE.upper()), investigate.names(out, PE_TWO)), (True, True, False))
-        self.assertFalse(investigate.names(investigate.Investigation(ran=True), PE_ONE))
-
+    def test_the_resources_that_a_request_stands_for_are_the_open_and_approved_ones_and_the_members_of_a_group(self):
+        clock, extras = self.seeded((PE_ONE, "pe-one", "kone", {}), (PE_TWO, "pe-two", "kgroup", {GROUP_FACT: {"count": 2, "groups": 1, "type": "x", "names": [], "costUsd30d": 1.0,
+                                                                                                                  "resourceIds": [PE_TWO.lower(), PE_THREE.lower()]}}))
+        extras.store.plan_put(make_advice(plan_id="pdone", case_id="kdone", resource_id=DISK, resource_name="disk-one", state="declined"))
+        extras.store.plan_put(make_advice(plan_id="prun", case_id="krun", resource_id=PE_ONE.upper(), resource_name="pe-one", state="approved"))
+        services = type("S", (), {"extras": extras})()
+        self.assertEqual(run._asked_ids(services), {PE_ONE.lower(), PE_TWO.lower(), PE_THREE.lower()}, "a request that was answered no longer stands")
+        self.assertEqual(run._asked_ids(type("S", (), {"extras": None})()), set())
 
 class WhenTheInvestigationDidNotRun(unittest.TestCase):
     """The legacy roles judge every lead exactly as before, and one note says that the investigation did not run."""
