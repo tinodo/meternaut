@@ -121,9 +121,10 @@ def _stale_button(ctx: Ctx, plan_id: str) -> Response:
 def _sending(ctx: Ctx, plan: PlanRecord, brief: Brief, answer: str, sure: bool, token: str) -> Response:
     """The page that sends the form of the answer with the link's token; the button, with the word of the card, is for a browser without script."""
     _, title = title_of(brief)
-    word = sure_label(called_of(plan.family)) if sure else label(brief.kind, answer, brief.act, brief.state == HELD)
+    word = sure_label(called_of(plan.family)) if sure else label(brief.kind, answer, brief.act_short, brief.state == HELD, card=True)
     fields = [hidden("code", plan.code), hidden("nonce", token), hidden("decision", answer), *([hidden("confirm", "yes")] if sure else [])]
-    send = button(word, kind="destroy" if sure or (answer == "approve" and brief.destroys) else "primary" if answer in ("approve", "confirm") else "secondary")
+    red = brief.destroys and (sure or answer == "approve")  # solid red only for what is lost for good: a change that keeps the resource asks once more with the outlined red of a danger
+    send = button(word, kind="destroy" if red else "danger" if sure else "primary" if answer in ("approve", "confirm") else "secondary")
     body = join([head(title, SENDING), form(_base(ctx, plan.plan_id), *fields, fmt('<p class="acts">{send}</p>', send=send), ident="send"), fmt("<script>{script}</script>", script=Safe(SEND_SCRIPT))])
     return page(ctx, title, body, ai=True, models=brief.models or None, why=CARD_WHY, sends=True)
 
@@ -344,7 +345,7 @@ def confirm_page(ctx: Ctx, plan: PlanRecord, brief: Brief, code: str, nonce: str
     called = called_of(plan.family)
     _, title = title_of(brief)
     back = ctx.url(f"/ok/{link_part(plan.plan_id)}")
-    yes = button(f"Yes, {called} it", name="decision", value="approve", kind="destroy")
+    yes = button(f"Yes, {called} it", name="decision", value="approve", kind="destroy" if brief.destroys else "danger")  # solid red only for what is lost for good
     answer = form(back, hidden("code", code), hidden("nonce", nonce), hidden("note", note), hidden("confirm", "yes"),
                   fmt('<div class="acts"><a class="btn primary" href="{back}">No, go back</a>{yes}</div>', back=back, yes=yes))
     rows = [(name, value) for name, value in brief_page.consequences(brief) if name not in ("Undo", "What could go wrong")]  # the notice says both

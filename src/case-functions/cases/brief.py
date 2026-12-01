@@ -22,7 +22,7 @@ from . import estimate as estimates
 from . import pricing
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
-from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
+from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
 from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord,
                      CaseRecord, DecisionRecord, PlanRecord, Readiness, started)
 
@@ -495,9 +495,11 @@ class Brief:
     # The change asks once more before the sign-in although it can be undone, because it changes a real resource (words.Words.confirm): False for every family that was before it.
     confirm: bool = False
     # What the button that approves a change says (the verb and the thing: "Delete the disk"), and whether the change loses something for good, so that the button is solid red and its words are in capitals.
-    # Empty for every request that is not a change of a family. The card and the page that sends the card's answer say the same (cardlinks.label).
+    # Empty for every request that is not a change of a family. The page that sends the card's answer says the same as the page of the request (cardlinks.label); a card says `act_short`, because a title
+    # of a card has at most 24 characters ("Delete it").
     act: str = ""
     destroys: bool = False
+    act_short: str = ""
     # What a card and a letter say of the change, in whole short sentences that keep the one that says that nothing else is promised (words.Words.short_change): empty when `change` may be cut as it is.
     change_short: str = ""
 
@@ -2285,7 +2287,8 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
             what=said.ask if said is not None and said.ask else f"{headline[:1].lower()}{headline[1:]}") if kind == "change" else "") if state == "open" else "",
         worked=worked_of(case, saving, whole, cost),
         others=proposals.others(case.facts) if case is not None and kind != "info" and state in ("open", HELD) else (),
-        confirm=said is not None and said.confirm, change_short=said.short_change if said is not None else "", act=act, destroys=destroys)
+        confirm=said is not None and said.confirm, change_short=said.short_change if said is not None else "", act=act, destroys=destroys,
+        act_short=short_of(family) if kind == "change" else "")
 
 
 def order_key(brief: Brief) -> tuple:

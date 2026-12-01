@@ -1488,6 +1488,8 @@ class TheRealChangeAsksOnceMore(unittest.TestCase):
         self.assertEqual(back.attrs["href"], f"/ok/{plan.plan_id}")
         second = reply.form(f"/ok/{plan.plan_id}", has_button="Yes, change it")
         self.assertEqual(second.fields["confirm"], "yes")
+        (yes,) = second.node.find_all("button")
+        self.assertEqual(yes.classes(), ["danger"], "the outlined red of a danger, and never the solid red of what is lost for good: this change can be undone")
         sent = console.submit(second, "Yes, change it", confirm=False)
         self.assertEqual(sent.status, 303)
         self.assertEqual(len(console.delegate.begins), 1)
@@ -1499,13 +1501,14 @@ class TheRealChangeAsksOnceMore(unittest.TestCase):
         self.assertEqual(cardcheck.check(card), [])
         ids = by_id(card)
         approve, decline, _ = ids["decisions"]["actions"]
-        self.assertEqual((approve["type"], approve["title"], approve["tooltip"]), ("Action.ToggleVisibility", "Lower the setting of the gateway", "Asks once more: this changes a real resource."))
+        self.assertEqual((approve["type"], approve["title"], approve["tooltip"]), ("Action.ToggleVisibility", "Lower the setting", "Asks once more: this changes a real resource."))
         self.assertNotIn("url", approve)
         self.assertEqual(decline["type"], "Action.OpenUrl")
         where = f"the {b.where.noun} {b.where.name} in resource group {b.where.group}"
         self.assertEqual(ids["sure-text"]["text"], f"This changes a real resource: {where}. Nothing is changed until you press Yes.")
         back, yes = ids["sure-actions"]["actions"]
         self.assertEqual((back["title"], yes["title"], yes["type"]), ("No, go back", "Yes, change it", "Action.OpenUrl"))
+        self.assertNotIn("style", yes, "red is for what is lost for good: a change that can be undone does not show it")
 
     def test_the_letter_says_what_can_be_undone_and_asks_for_the_decision_on_the_page(self):
         world, plan, case = self.made()
