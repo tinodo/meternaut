@@ -935,6 +935,14 @@ class ResetCommand(unittest.TestCase):
         self.assertNotIn(SECRET, out)
         send.assert_called_once()
 
+    def test_the_wait_goes_on_until_the_line_of_each_table_has_arrived_when_the_reset_looked_at_the_tables(self):
+        tables = [event("reset.table", table=name, rows=1, cleared=0, kept=1) for name in cc.RESET_TABLES]
+        for state, wait in (("counted", True), ("cleared", True), ("partial", True), ("archive-incomplete", True), ("paused", False), ("watch-running", False), ("store-unavailable", False)):
+            finished = event("reset.finished", state=state)
+            self.assertEqual(bool(cc.reset_missing([finished, *tables[:3]])), wait, state)
+            self.assertEqual(cc.reset_missing([finished, *tables]), [], state)
+        self.assertEqual(cc.reset_missing(tables), [], "no end yet: wait_for_run waits for it")
+
 
 class TheStudy(unittest.TestCase):
     """The action study-run: the Operator puts the control message of the job study in the queue and reads the History of that request from the telemetry, and the public log gets counts and plain words."""

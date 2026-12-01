@@ -812,6 +812,16 @@ def command_research(args, azure: Azure) -> int:
                  and (whole(result.get("observations")) or 0) > 0) else 1
 
 
+def reset_missing(events: list[dict]) -> list[str]:
+    """What the end of a reset counts and the telemetry has not delivered yet: the line of each of the five tables (lines arrive a few minutes late, and not in order). A reset that stopped before it looked at
+    the tables says none."""
+    finished = next((e for e in events if e["type"] == "reset.finished"), None)
+    if not finished or finished.get("state") not in ("counted", "cleared", "partial", "archive-incomplete"):
+        return []
+    have = sum(1 for e in events if e["type"] == "reset.table")
+    return [f"reset tables: {have} of {len(RESET_TABLES)}"] if have < len(RESET_TABLES) else []
+
+
 def command_reset(args, azure: Azure) -> int:
     rc.only_in_actions()
     insights = rc.check_insights(args.insights)
@@ -820,7 +830,7 @@ def command_reset(args, azure: Azure) -> int:
     request_id = uuid.uuid4().hex
     rc.send_control_message(azure, args.storage_account, job, request_id, queue=CONTROL_QUEUE)
     print(f"Requested {'a count of what a reset would clear' if args.count_only else 'one reset'} (request {request_id}); waiting for the app's read-back.", flush=True)
-    events = wait_for_run(azure, insights, request_id, args.minutes, counts_only=True, ends=RESET_ENDS, late=lambda _: [], strict=False)
+    events = wait_for_run(azure, insights, request_id, args.minutes, counts_only=True, ends=RESET_ENDS, late=reset_missing, strict=False)
     result = next((event for event in events if event["type"] == "reset.finished"), None)
     if result is None:
         print("No result of the reset arrived. Inspect the private app telemetry for a refused or interrupted request. No retry was started.")
