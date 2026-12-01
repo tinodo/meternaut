@@ -127,6 +127,48 @@ class TheEvents(unittest.TestCase):
             self.assertEqual((hint["tags"], hint["complete"]), ({"owner": "maya"}, False))
 
 
+class TheRunsOfAnAutomation(unittest.TestCase):
+    APP = "aaaaaaaa-1111-4222-8333-444444444444"
+
+    @staticmethod
+    def run_at(when, correlation, operation=WRITE, caller=APP, status="Succeeded"):
+        return {**event(when.strftime("%Y-%m-%dT%H:%M:%SZ"), operation, caller=caller, status=status), **({"correlationId": correlation} if correlation else {})}
+
+    def loop(self, runs=6, every=dt.timedelta(hours=2)):
+        """`runs` runs, `every` apart, the newest two hours before NOW: each a write of the resource ten minutes after the write of its tags that a policy makes in the same request."""
+        found = []
+        for run in range(runs):
+            at = NOW - dt.timedelta(hours=2) - every * run
+            found += [self.run_at(at, f"run-{run}"), self.run_at(at - dt.timedelta(minutes=10), f"run-{run}", "Microsoft.Resources/tags/write")]
+        return found
+
+    def test_the_writes_of_one_request_are_one_run_and_the_runs_make_a_rhythm(self):
+        runs = ow.automated_runs(self.loop(), set(), NOW, 14)
+        self.assertEqual((len(runs), ow.rhythm(runs)), (6, 120))
+        self.assertEqual(runs, sorted(runs), "the oldest first")
+        self.assertEqual(ow.rhythm(ow.automated_runs(self.loop(4, dt.timedelta(days=3)), set(), NOW, 14)), 4320, "runs three days apart")
+
+    def test_fewer_than_three_runs_are_no_rhythm(self):
+        for count in (0, 1, 2):
+            with self.subTest(runs=count):
+                self.assertEqual(ow.rhythm(ow.automated_runs(self.loop(count), set(), NOW, 14)), 0)
+        self.assertEqual(ow.rhythm([]), 0)
+
+    def test_a_person_meternaut_itself_a_failed_write_and_a_write_before_the_window_are_no_runs_of_an_automation(self):
+        events = [*self.loop(3), self.run_at(NOW - dt.timedelta(hours=1), "p1", caller="maya@example.invalid"), self.run_at(NOW - dt.timedelta(hours=1), "p2", caller="OWN-ID"),
+                  self.run_at(NOW - dt.timedelta(hours=3), "p3", status="Failed"), self.run_at(NOW - dt.timedelta(days=15), "p4"), self.run_at(NOW - dt.timedelta(hours=4), "p5", "Microsoft.Compute/virtualMachines/start/action")]
+        self.assertEqual(len(ow.automated_runs(events, {"own-id"}, NOW, 14)), 3, "the three runs of the loop and nothing else")
+        self.assertEqual(len(ow.automated_runs(events, {"own-id"}, NOW, 30)), 4, "a longer window takes the older write too")
+
+    def test_a_write_with_no_correlation_id_is_a_run_of_its_own(self):
+        events = [self.run_at(NOW - dt.timedelta(hours=hours), None) for hours in (1, 3, 5)]
+        runs = ow.automated_runs(events, set(), NOW, 14)
+        self.assertEqual((len(runs), ow.rhythm(runs)), (3, 120))
+
+    def test_a_clock_with_no_zone_is_read_as_utc(self):
+        self.assertEqual(len(ow.automated_runs(self.loop(), set(), NOW.replace(tzinfo=None), 14)), 6)
+
+
 class Arm:
     """The read of the Activity Log, as a test wants it answered."""
 

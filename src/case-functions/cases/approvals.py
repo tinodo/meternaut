@@ -22,7 +22,7 @@ from .families.base import Env, Family, Stop, Unreadable
 from .families.gates import ChangeScope, Gates, on_planted_list
 from .families.setting import Cannot, ChangeSetting
 from .memory_store import parse, stamp, utc_now
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, GROUP_FACT, HELD, INVESTIGATION,
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, GROUP_FACT, HELD, INVESTIGATION,
                      ActionRecord, CaseRecord, DecideResult, DecisionRecord, EscalationRecord, PlanRecord, Principal, Store, StoreError, TwoPeopleRule, escalated_to, may_answer, started)
 from .roles import clean_text
 
@@ -153,13 +153,14 @@ def build_plan(case: CaseRecord, lead: Lead, approvers: tuple[str, ...], now: dt
         raise ValueError(planned)
     saving = planned.saving_usd_month
     automated = "" if own_group(case, settings) else brief.automation_since(case, now)  # what something that runs by itself changed lately is a warning on the request, as on advice (build_advice)
+    every = brief.automation_every(case) if automated else 0
     return plan_digest.sealed(PlanRecord(
         plan_id=new_id(), case_id=case.case_id, family=family.name, resource_id=lead.resource_id, resource_name=clean_text(lead.name, 120),
         resource_group=clean_text(lead.resource_group, 90), subscription_id=lead.subscription_id, code="", title=planned.title, what_changes=planned.what_changes,
         saving_usd_month=saving, waiting_costs_usd_day=round(saving / 30, 2) if saving else None, could_go_wrong=planned.could_go_wrong, undo=planned.undo,
         evidence_level=planned.evidence, approvers=approvers, created_at=stamp(now), expires_at="", state="open",
         approval_class=twopeople.CLASS if rule is not None and twopeople.applies(rule, family.name, saving) else "R2",
-        preconditions={**planned.preconditions, **({AUTOMATED: automated} if automated else {})}, target=planned.target))
+        preconditions={**planned.preconditions, **({AUTOMATED: automated} if automated else {}), **({AUTOMATED_EVERY: every} if every else {})}, target=planned.target))
 
 
 def own_group(case: CaseRecord, settings: ApprovalSettings) -> bool:
@@ -182,6 +183,7 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
     saving = _saving(case)
     by_advisor = case.detector == ADVISOR  # Azure Advisor's own recommendation, made by code: no AI looked at it
     automated = "" if held or own_group(case, settings) else brief.automation_since(case, now)
+    every = brief.automation_every(case) if automated else 0
     judged = ("Judged: no AI looked at it. It is Azure Advisor's own recommendation, and Meternaut has not checked it." if by_advisor else
               "Judged: a check by code holds it back from a request, so nobody was asked to approve anything." if held else
               "Judged: two AI reviewers agree that this looks wasted, and code checked again the numbers that the first one cited." if case.status == "proposed" else
@@ -194,7 +196,8 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
         saving_usd_month=saving, waiting_costs_usd_day=round(saving / 30, 2) if saving else None, could_go_wrong=brief.acting_risk(case).text, undo=brief.ADVICE_UNDO,
         evidence_level=judged + " Not measured yet: the saving, which cost lines confirm after a change.", approvers=approvers, created_at=stamp(now), expires_at="",
         state=HELD if held else "open", approval_class="R1", preconditions={"family": ADVISE, "caseStatus": case.status, **({"source": ADVISOR} if by_advisor else {}), **({HELD: held} if held else {}),
-                                                                           **({AUTOMATED: automated} if automated else {}), **({proposals.CANNOT_KEY: cannot} if cannot in proposals.CANNOT else {}),
+                                                                           **({AUTOMATED: automated} if automated else {}), **({AUTOMATED_EVERY: every} if every else {}),
+                                                                           **({proposals.CANNOT_KEY: cannot} if cannot in proposals.CANNOT else {}),
                                                                            **({ASKED_UNDER: ASKING_RULES} if case.detector == INVESTIGATION and not held else {})}))
 
 

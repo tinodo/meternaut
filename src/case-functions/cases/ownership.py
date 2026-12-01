@@ -20,7 +20,7 @@ import re
 import threading
 import time
 import unicodedata
-from typing import Callable, Mapping
+from typing import Callable, Collection, Mapping, Sequence
 
 from .arm import Arm
 from .http import HttpError, Refused
@@ -39,6 +39,7 @@ NOT_COMPLETE = "not read in full"
 NOT_RECORDED = "not-recorded"  # what the history of a resource says of what no source says: unknown, never none
 OLDER = f"over-{WINDOW_DAYS}"  # what it says of a resource that a log that was read to its end does not show in its window
 RECENT_DAYS = 14
+RHYTHM_RUNS = 3  # the runs of an automation that make a rhythm
 KINDS = ("person", "application", "managed-identity", "unknown")  # the kinds of identity that a change has, as words and never as the identity
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
 RESOURCE = re.compile(r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/[^/]+/providers/(.+)", re.I)
@@ -115,6 +116,24 @@ def changes(events: list[dict]) -> list[tuple[dt.datetime, str]]:
     """The successful writes and deletes in a list of events of the Activity Log, for the resource or a part of it: the time and the caller (cleaned), the newest first. A start, a stop, a
     read of keys and an event with no caller or no time are not changes."""
     return [(when, caller) for when, caller, _ in _writes(events)]
+
+
+def automated_runs(events: list[dict], own: Collection[str], now: dt.datetime, days: int) -> list[dt.datetime]:
+    """The times, oldest first, at which something that is no person and not Meternaut itself (`own`, in lower case) wrote to the resource within `days` of `now`: one for each run. The write of the
+    resource and the write of its tags that a policy makes in the same request share a correlation id, and are one run; an event with none is a run of its own."""
+    since = (now if now.tzinfo else now.replace(tzinfo=dt.timezone.utc)) - dt.timedelta(days=days)
+    runs: dict[str, dt.datetime] = {}
+    for position, (when, caller, event) in enumerate(_writes(events)):
+        if "@" in caller or caller.lower() in own or when < since:
+            continue
+        key = clean(event.get("correlationId"), 64) or f"event-{position}"
+        runs[key] = min(when, runs.get(key, when))
+    return sorted(runs.values())
+
+
+def rhythm(runs: Sequence[dt.datetime]) -> int:
+    """How far apart the runs are, on average, in minutes; 0 when there are fewer than RHYTHM_RUNS of them, because two writes are no rhythm."""
+    return max(1, round((runs[-1] - runs[0]).total_seconds() / 60 / (len(runs) - 1))) if len(runs) >= RHYTHM_RUNS else 0
 
 
 def _creations(events: list[dict], resource_id: str) -> list[tuple[dt.datetime, str, dict]]:
