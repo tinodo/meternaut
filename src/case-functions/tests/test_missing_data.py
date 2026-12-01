@@ -198,8 +198,8 @@ class AdviceSaysNoMoreThanItKnows(unittest.TestCase):
                          (True, "high", 'The MetricA metric was 4 in the period measured, which does not show what depends on it. The second AI says: "Disconnected shows how it is now, not for how long."'))
         self.assertEqual(b.check_first, (), "it is not the question whether the resource is still used")
 
-    def test_a_request_with_no_plan_and_a_case_of_the_older_detectors_keep_their_words(self):
-        planted = make_advice_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={"state": "unattached"})
+    def test_a_request_with_no_plan_and_a_case_of_waste_that_meternaut_planted_keep_their_words(self):
+        planted = make_advice_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={"state": "unattached", "planted": True})
         self.assertEqual(brief.build_brief(planted, None, now=WEB_NOW).risk, brief.Risk("low", "Nothing changes in Azure."))
         self.assertEqual(brief.headline_of("advise", "x", "", "microsoft.compute/disks", "delete", case=planted), "Consider deleting the disk x")
         info = brief.build_brief(endpoint_case(), None, now=WEB_NOW)
