@@ -43,7 +43,7 @@ HOST = "func.example.net"
 PERSON_TOKEN = "arm-access-token-of-the-person-0123456789"
 CHECKED_TOKEN = "arm-access-token-after-the-extra-check-0123456789"
 SCHEME = "Bearer"
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 LOOP_ENV = {
     **ENV,
     "STORE_ACCOUNT_NAME": "stexample",
@@ -839,7 +839,7 @@ class TheTeamsCardsOfTheLoop(Story):
         self.assertEqual({m["to"] for m in messages}, {"tino@example.com"})
         (decisions,) = [node for node in messages[1]["card"]["body"] if node.get("id") == "decisions"]
         self.assertEqual([(a["type"], a["title"]) for a in decisions["actions"]],
-                         [("Action.ToggleVisibility", "Approve"), ("Action.OpenUrl", "Decline"), ("Action.OpenUrl", "Open the request")],
+                         [("Action.ToggleVisibility", "Delete it"), ("Action.OpenUrl", "Do not delete it"), ("Action.OpenUrl", "Open the request")],
                          "the card carries the decision: a delete asks once more on the card itself, so Approve only opens that question")
         self.assertEqual(decisions["actions"][2]["url"], f"https://{HOST}/ok/{self.plan.plan_id}")
         self.assertEqual({call[0] for call in self.world.calls if call[2].endswith(".queue.core.windows.net")}, {"timer"})
@@ -916,7 +916,7 @@ class TheTeamsCardsOfTheLoop(Story):
 
     def test_the_decline_button_of_the_card_records_the_answer_at_once_and_the_other_buttons_stop_working(self):
         card = self.card()
-        yes, decline = self.button(card, "Yes, delete it"), self.button(card, "Decline")
+        yes, decline = self.button(card, "Yes, delete it"), self.button(card, "Do not delete it")
         opened = self.open(decline)
         self.assertEqual(opened.status, 200, opened.text)
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "open", "opening the address records nothing")

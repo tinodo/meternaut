@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import re
 
-from ..brief import PAUSED_ADVICE, Brief, called_of
-from ..cardlinks import LABEL, PAGE_LABEL, read as read_link, sure_label
+from ..brief import PAUSED_ADVICE, Brief, called_of, heads_up_of
+from ..cardlinks import PAGE_LABEL, label, read as read_link, sure_label
 from ..models import ADVISE, DECLINE_REASONS, HELD, MAX_SIGNIN_PATH, REFUSED, DecideResult, PlanRecord, Readiness
 from . import brief_page
 from .common import brief_of, checked_brief, decisions_for, may_open, read
@@ -121,9 +121,10 @@ def _stale_button(ctx: Ctx, plan_id: str) -> Response:
 def _sending(ctx: Ctx, plan: PlanRecord, brief: Brief, answer: str, sure: bool, token: str) -> Response:
     """The page that sends the form of the answer with the link's token; the button, with the word of the card, is for a browser without script."""
     _, title = title_of(brief)
-    word = sure_label(called_of(plan.family)) if sure else LABEL[brief.kind][answer]
+    word = sure_label(called_of(plan.family)) if sure else label(brief.kind, answer, brief.act_short, brief.state == HELD, card=True)
     fields = [hidden("code", plan.code), hidden("nonce", token), hidden("decision", answer), *([hidden("confirm", "yes")] if sure else [])]
-    send = button(word, kind="danger" if sure else "primary" if answer in ("approve", "confirm") else "secondary")
+    red = brief.destroys and (sure or answer == "approve")  # solid red only for what is lost for good: a change that keeps the resource asks once more with the outlined red of a danger
+    send = button(word, kind="destroy" if red else "danger" if sure else "primary" if answer in ("approve", "confirm") else "secondary")
     body = join([head(title, SENDING), form(_base(ctx, plan.plan_id), *fields, fmt('<p class="acts">{send}</p>', send=send), ident="send"), fmt("<script>{script}</script>", script=Safe(SEND_SCRIPT))])
     return page(ctx, title, body, ai=True, models=brief.models or None, why=CARD_WHY, sends=True)
 
@@ -204,6 +205,14 @@ def _following(ctx: Ctx, plan_id: str | None) -> str:
     return ids[0] if ids else ""
 
 
+def _next_steps(ctx: Ctx, plan: PlanRecord | None) -> object:
+    """What to do next after "worth acting on" (brief_page.next_steps), from the request and its case: nothing when the request is not known, and then the page says only what was recorded."""
+    if plan is None:
+        return ""
+    case, _ = read(lambda: ctx.store.case_get(plan.case_id), None)
+    return brief_page.next_steps(brief_of(ctx, plan, case, ladder=False), heads_up_of(plan, ctx.now, answered=True))
+
+
 def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
     """Every kind of result as a plain page. A refusal says that nothing changed; a change says that it was made with the person's own permissions; an approval that found nothing to
     change says that nothing was changed."""
@@ -212,10 +221,10 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
     back = _back(ctx, plan_id)
     following = _following(ctx, plan_id) if kind in NEXT_AFTER else ""
 
-    def show(title, *lines, back_to=back):
+    def show(title, *lines, back_to=back, after=""):
         if following:  # the person has more requests waiting: the next one is the main button, and the way back is a link under the words
             lines, back_to = (*lines, paragraph(link(ctx.url(back_to[0]), back_to[1]))), (f"/ok/{link_part(following)}?walk=1", "Next request")
-        return message_page(ctx, status, title, *lines, back=back_to, ai=True, why=WHY, kind=TONE.get(kind, "info"))
+        return message_page(ctx, status, title, *lines, back=back_to, ai=True, why=WHY, kind=TONE.get(kind, "info"), after=after)
 
     text = clean_line(result.message)[:400]
     history = paragraph(link(ctx.url("/history"), "See the history"))
@@ -238,7 +247,7 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
             after = "Nothing was changed. Open the request to see where it stands."
         elif plan.state == "open":
             after = ("Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell. "
-                     "When what stopped the change is put right, this page offers Approve again.")
+                     "When what stopped the change is put right, this page offers the change again.")
         else:
             after = "Nothing was changed. The request is closed. A new request is made when Meternaut finds the resource again."
         return show("The change was not made", text or "Meternaut did not make the change.", after)
@@ -258,7 +267,7 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
             return show("Recorded: not worth it", "Recorded. Nothing was changed. The request is closed.", history)
         return show("Declined", "Declined. Nothing has changed. The request is closed.", history)
     if kind == "acknowledged":
-        return show("Recorded: worth acting on", "Recorded. Nothing was changed in Azure.", history)
+        return show("Recorded: worth acting on", "Recorded. Nothing was changed in Azure.", history, after=_next_steps(ctx, _plan_of(ctx, result, plan_id)))
     if kind == "confirmed":
         return show("Recorded: you confirmed the request", "Recorded with your name. Nothing was changed. A second person has to approve it. The change then runs with their own permissions.", history)
     if kind == "asked":
@@ -336,7 +345,7 @@ def confirm_page(ctx: Ctx, plan: PlanRecord, brief: Brief, code: str, nonce: str
     called = called_of(plan.family)
     _, title = title_of(brief)
     back = ctx.url(f"/ok/{link_part(plan.plan_id)}")
-    yes = button(f"Yes, {called} it", name="decision", value="approve", kind="danger")
+    yes = button(f"Yes, {called} it", name="decision", value="approve", kind="destroy" if brief.destroys else "danger")  # solid red only for what is lost for good
     answer = form(back, hidden("code", code), hidden("nonce", nonce), hidden("note", note), hidden("confirm", "yes"),
                   fmt('<div class="acts"><a class="btn primary" href="{back}">No, go back</a>{yes}</div>', back=back, yes=yes))
     rows = [(name, value) for name, value in brief_page.consequences(brief) if name not in ("Undo", "What could go wrong")]  # the notice says both

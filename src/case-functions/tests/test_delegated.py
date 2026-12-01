@@ -1019,11 +1019,11 @@ class SteppingUp(Flow):
 
     def test_a_code_that_cannot_be_redeemed_closes_the_request_and_does_not_say_that_nothing_is_approved(self):
         step = self.asked()
-        self.redeem_error = SigninError("The sign-in took too long, or its code was used already. Open the request and press Approve again. Nothing is approved.")
+        self.redeem_error = SigninError("The sign-in took too long, or its code was used already. Open the request and press the button of the change again. Nothing is approved.")
         result = self.second_leg(step)
         self.assert_closed(result)
         self.assertIn("Microsoft Entra did not give a token for it.", result.message)
-        for wrong in ("Nothing is approved", "press Approve again", "took too long"):
+        for wrong in ("Nothing is approved", "press the button of the change again", "took too long"):
             self.assertNotIn(wrong, result.message)
         self.assertIn(("signin.failed", {"planId": self.plan.plan_id, "reason": "redeem"}), self.events)
         self.assertEqual(self.tokens_used, [ACCESS], "the new token was never given")

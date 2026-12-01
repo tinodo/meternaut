@@ -161,13 +161,13 @@ def explain(error: str, aadsts: str) -> str:
         return ("Your tenant has not given consent yet for Meternaut to use Azure on your behalf. A tenant administrator gives it once, for the one permission "
                 "Azure Service Management, user_impersonation. Nothing is approved.")
     if aadsts in AGAIN or error in ("interaction_required", "login_required"):
-        return "Microsoft Entra needs you to sign in again, with the multifactor check of your tenant. Open the request and press Approve again. Nothing is approved."
+        return "Microsoft Entra needs you to sign in again, with the multifactor check of your tenant. Open the request and press the button of the change again. Nothing is approved."
     if aadsts in POLICY:
         return "A Conditional Access policy of your tenant did not let this sign-in to Azure through. Nothing is approved."
     if error == "access_denied":
         return "The sign-in to Azure was cancelled or refused. Nothing is approved."
     if aadsts in USED:
-        return "The sign-in took too long, or its code was used already. Open the request and press Approve again. Nothing is approved."
+        return "The sign-in took too long, or its code was used already. Open the request and press the button of the change again. Nothing is approved."
     if aadsts in SETUP:
         return (f"Microsoft Entra did not accept this function app's own set-up (AADSTS{aadsts}): the redirect address or the federated identity credential of the app "
                 "registration is not right. This is a fault of the set-up and not of yours. Nothing is approved.")

@@ -74,12 +74,7 @@ RECOMMENDATION = {
 
 GUARD = GUARD_WORDS
 
-# The answers of the form, by what each is called on the button, for each kind of request (a change in Azure, or advice that changes nothing).
-ANSWER_LABEL = {
-    "change": {"approve": "Approve", "confirm": "Confirm this request", "decline": "Decline", "not_mine": "This is not mine", "ask": "Ask or tell", "later": "Decide later"},
-    "advice": {"approve": "Worth acting on", "decline": "Not worth it", "not_mine": "This is not mine", "ask": "Ask or tell", "later": "Decide later"},
-}
-# What each answer is called when it is listed afterwards.
+# What each answer is called when it is listed afterwards. (The words on the buttons are cardlinks.label: the card, the page that sends its answer and the page of the request say the same.)
 DECISION = {
     "approve": "Approved",
     "confirm": "Confirmed the request",

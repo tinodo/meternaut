@@ -1,7 +1,7 @@
 """The buttons of the Teams card that answer (cases/cards.py, cases/cardlinks.py, and the check of a card in cases/cardcheck.py).
 
-A card carries the decision: "Approve" and "Decline" (a change), "Confirm" (the first of two people), "Worth acting on" and "Not worth it" (advice), and "Open the request". Each is a link to a page of
-the function app, because the action of Power Automate that posts the card takes no answer. A change that cannot be undone asks twice on the card itself ("Approve" shows the question, and only
+A card carries the decision, with the words that the page has (cardlinks.label), shortened to a title of at most 24 characters: what the change does ("Delete it"; the page says "Delete the disk") and that it is not made ("Do not delete it"), "Confirm (first of two)", "Worth acting on" and "Not worth it" (advice), and "Open the request". Each is a link to a page of
+the function app, because the action of Power Automate that posts the card takes no answer. A change that cannot be undone asks twice on the card itself (the button of the change shows the question, and only
 "Yes, delete it" is the link). Every name below is invented (AGENTS.md rule 17). No test touches the network.
 """
 import json
@@ -59,8 +59,8 @@ class TheButtonsOfAChangeThatCanBeUndone(unittest.TestCase):
         self.assertEqual(cardcheck.check(self.card), [])
         self.assertTrue(self.brief.undo.reversible)
         approve, decline, page = self.ids["decisions"]["actions"]
-        self.assertEqual((approve["type"], approve["title"], approve["url"], approve["style"]), ("Action.OpenUrl", "Approve", APPROVE_URL, "positive"))
-        self.assertEqual((decline["type"], decline["title"], decline["url"]), ("Action.OpenUrl", "Decline", DECLINE_URL))
+        self.assertEqual((approve["type"], approve["title"], approve["url"], approve["style"]), ("Action.OpenUrl", "Stop it", APPROVE_URL, "positive"))
+        self.assertEqual((decline["type"], decline["title"], decline["url"]), ("Action.OpenUrl", "Do not stop it", DECLINE_URL))
         self.assertNotIn("style", decline, "one main button")
         self.assertEqual((page["type"], page["title"], page["url"]), ("Action.OpenUrl", "Open the request", URL))
         self.assertNotIn("sure", self.ids, "a change that can be undone asks once, on the button")
@@ -72,7 +72,7 @@ class TheButtonsOfAChangeThatCanBeUndone(unittest.TestCase):
         for name in ("headline", "place", "chips", "value-tile", "confidence", "facts", "change", "undo", "risk", "owner", "ai-footer"):
             self.assertEqual(by_id(plain)[name], self.ids[name], name)
         self.assertEqual(titles(plain), ["Review and decide"])
-        self.assertEqual(titles(self.card), ["Approve", "Decline", "Open the request"])
+        self.assertEqual(titles(self.card), ["Stop it", "Do not stop it", "Open the request"])
 
     def test_the_fallback_text_names_the_page_and_no_token(self):
         self.assertIn(URL, self.card["fallbackText"])
@@ -91,7 +91,7 @@ class TheButtonsOfAChangeThatCanBeUndone(unittest.TestCase):
 
 
 class TheQuestionOfAChangeThatCannotBeUndone(unittest.TestCase):
-    """The card asks twice itself, so that nobody is sent to a second page to be asked again: "Approve" shows the question (Teams does that without calling anybody), and only "Yes, delete it" is a
+    """The card asks twice itself, so that nobody is sent to a second page to be asked again: the button of the change ("Delete it") shows the question (Teams does that without calling anybody), and only "Yes, delete it" is a
     link that approves."""
 
     def setUp(self):
@@ -103,7 +103,7 @@ class TheQuestionOfAChangeThatCannotBeUndone(unittest.TestCase):
         self.assertEqual(cardcheck.check(self.card), [])
         self.assertFalse(self.brief.undo.reversible)
         approve, decline, page = self.ids["decisions"]["actions"]
-        self.assertEqual((approve["type"], approve["title"], approve["style"]), ("Action.ToggleVisibility", "Approve", "positive"))
+        self.assertEqual((approve["type"], approve["title"], approve["style"]), ("Action.ToggleVisibility", "Delete it", "destructive"))  # Teams shows it red: the page shows the same button solid red
         self.assertNotIn("url", approve)
         self.assertEqual(approve["targetElements"], [{"elementId": "sure", "isVisible": True}], "it shows the question and never hides it, so that a second press cannot turn it off")
         self.assertTrue(approve["tooltip"], "what a screen reader says")
@@ -171,7 +171,7 @@ class TheButtonsOfAChangeThatNeedsTwoPeople(unittest.TestCase):
     def test_the_first_person_has_confirm_and_decline_and_the_card_says_that_two_people_approve(self):
         brief, card = self.card_of()
         self.assertEqual(cardcheck.check(card), [])
-        self.assertEqual(titles(card), ["Confirm", "Decline", "Open the request"])
+        self.assertEqual(titles(card), ["Confirm (first of two)", "Do not delete it", "Open the request"])
         first, decline, _ = by_id(card)["decisions"]["actions"]
         self.assertEqual((first["type"], first["url"], first["style"]), ("Action.OpenUrl", CONFIRM_URL, "positive"))
         self.assertNotIn("sure", by_id(card), "confirming changes nothing, so the card does not ask twice")
@@ -183,7 +183,7 @@ class TheButtonsOfAChangeThatNeedsTwoPeople(unittest.TestCase):
         confirmed = DecisionRecord(PLAN_ID, OTHER, "Olga", "confirm", "2026-11-05T09:00:00Z", "7F3K92QD", plan_digest=DIGEST)
         brief, card = self.card_of(OID, (confirmed,))
         self.assertEqual(cardcheck.check(card), [])
-        self.assertEqual(titles(card), ["Approve", "Decline", "Open the request"])
+        self.assertEqual(titles(card), ["Delete it", "Do not delete it", "Open the request"])
         self.assertEqual(by_id(card)["approve"]["type"], "Action.ToggleVisibility")
         self.assertEqual(by_id(card)["sure-yes"]["url"], APPROVE_URL)
         self.assertIn("Olga confirmed the request", by_id(card)["change"]["text"])
@@ -192,7 +192,7 @@ class TheButtonsOfAChangeThatNeedsTwoPeople(unittest.TestCase):
     def test_a_confirmation_that_is_out_of_date_has_to_be_made_again(self):
         stale = DecisionRecord(PLAN_ID, OTHER, "Olga", "confirm", "2026-11-05T09:00:00Z", "7F3K92QD", plan_digest="e" * 64)
         brief, card = self.card_of(OID, (stale,))
-        self.assertEqual(titles(card), ["Confirm", "Decline", "Open the request"])
+        self.assertEqual(titles(card), ["Confirm (first of two)", "Do not delete it", "Open the request"])
         self.assertEqual(by_id(card)["decisions"]["actions"][0]["url"], CONFIRM_URL)
 
     def test_a_person_who_confirmed_already_and_a_request_with_nobody_to_approve_it_get_the_page_only(self):
@@ -219,13 +219,35 @@ class TheButtonsOfAdvice(unittest.TestCase):
         self.assertNotIn("sure", by_id(self.card), "advice changes nothing in Azure: nothing is asked twice")
         self.assertTrue(by_id(self.card)["change"]["text"].startswith("**If you answer:** Meternaut changes nothing in Azure."))
 
-    def test_the_words_are_those_of_the_page(self):
-        from cases.web import words
-        labels = words.ANSWER_LABEL["advice"]
-        self.assertEqual((labels["approve"], labels["decline"]), ("Worth acting on", "Not worth it"))
-        self.assertEqual(cardlinks.LABEL["advice"], {"approve": labels["approve"], "decline": labels["decline"]})
-        self.assertEqual((cardlinks.LABEL["change"]["approve"], cardlinks.LABEL["change"]["decline"], words.ANSWER_LABEL["change"]["approve"], words.ANSWER_LABEL["change"]["decline"]),
-                         ("Approve", "Decline", "Approve", "Decline"))
+    def test_the_words_say_what_the_button_does_the_page_in_full_and_the_card_in_at_most_24_characters(self):
+        from cases.families import words as family
+
+        for name, shown in family.SHOWN.items():
+            with self.subTest(family=name):
+                self.assertRegex(shown.act, r"^[A-Z][a-z]+ the .*\{noun\}", "the verb of the change and the thing that it changes")
+                self.assertEqual(shown.destroys, shown.called == "delete", "only a change that loses something for good is red")
+                self.assertEqual(shown.short.split()[0], shown.act.split()[0], "the card says the same verb in fewer words")
+                for answer in ("approve", "decline"):
+                    title = cardlinks.label("change", answer, shown.short, card=True)
+                    self.assertLessEqual(len(title), 24, f"{title!r}: a title on a card has at most 24 characters (docs/experience/04-messages-and-cards.md)")
+        self.assertEqual((family.act_of(None, "delete-disk"), family.act_of(None, "nope")), (("Delete the resource", True), ("", False)))
+        self.assertEqual((family.short_of("delete-disk"), family.short_of("nope")), ("Delete it", ""))
+        self.assertEqual([cardlinks.label("advice", name) for name in ("approve", "decline", "not_mine", "ask", "later")],
+                         ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
+        self.assertEqual([cardlinks.label("change", name, "Delete the disk") for name in ("approve", "confirm", "decline", "not_mine", "ask", "later")],
+                         ["Delete the disk", "Confirm: a second person approves next", "Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
+        self.assertEqual([cardlinks.label("advice", name, card=True) for name in ("approve", "decline", "not_mine", "ask", "later")], ["Worth acting on", "Not worth it", "Not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([cardlinks.label("change", name, "Delete it", card=True) for name in ("approve", "confirm", "decline", "not_mine", "ask", "later")],
+                         ["Delete it", "Confirm (first of two)", "Do not delete it", "Not mine", "Ask or tell", "Decide later"])
+        for kind, answers in cardlinks.CARD.items():
+            for answer in answers:
+                self.assertLessEqual(len(cardlinks.label(kind, answer, "Delete it", card=True)), 24, (kind, answer))
+        self.assertEqual((cardlinks.label("change", "approve"), cardlinks.label("change", "decline")), ("Approve this change", "Do not make this change"), "a change whose family has no words of its own")
+        self.assertEqual(cardlinks.label("advice", "not_mine", held=True), "Not mine: do not bring it up for a month", "a held finding has nobody to pass it on to")
+        with self.assertRaises(KeyError):
+            cardlinks.label("advice", "confirm")  # advice changes nothing, so it has no second person
+        with self.assertRaises(KeyError):
+            cardlinks.label("advice", "confirm", card=True)
 
 
 class WhenNothingCanBeAnsweredOnTheCard(unittest.TestCase):
@@ -304,7 +326,7 @@ class TheAddressesOfTheButtons(unittest.TestCase):
     def test_the_card_needs_no_link_for_an_answer_that_it_does_not_carry(self):
         brief = brief_of(plan=reversible_plan(), case=make_case(resource_type="microsoft.compute/virtualmachines", resource_name="vm-zq7"))
         card = cards.decision_card(brief, ctx_for(brief, links={**links_for(brief), "confirm": links_for(brief, "confirm")["confirm"]}))
-        self.assertEqual(titles(card), ["Approve", "Decline", "Open the request"], "a link in the context that no button uses is not on the card")
+        self.assertEqual(titles(card), ["Stop it", "Do not stop it", "Open the request"], "a link in the context that no button uses is not on the card")
 
 
 class WhatTheCheckOfACardRefuses(unittest.TestCase):

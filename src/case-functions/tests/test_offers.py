@@ -156,7 +156,7 @@ class TheCardOfARequest(unittest.TestCase):
         self.world.open_plan(cs.change_plan("p3change", case_id="c3", expires_at="2026-12-01T00:00:00Z"))
         self.world.run()
         card = next(c for c in self.fake.cards() if "p3change" in str(c))
-        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Approve", "Decline", "Open the request"])
+        self.assertEqual([a["title"] for a in by_id(card)["decisions"]["actions"]], ["Delete it", "Do not delete it", "Open the request"])
         self.assertEqual(by_id(card)["decisions"]["actions"][2]["url"], f"{cs.BASE}/ok/p3change")
         self.assertEqual(by_id(card)["sure-yes"]["title"], "Yes, delete it", "a delete cannot be undone, so the card asks twice")
         self.assertEqual(sorted(m.kind for m in self.world.tries()), ["advice-card", "approval-card"])

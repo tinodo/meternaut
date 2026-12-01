@@ -12,7 +12,7 @@ from test_web_support import (MAYA, NOW, STRANGER, TINO, Console, FailingStore, 
 from cases.models import READY, REFUSED, UNKNOWN, Begun, DecideResult, NoteRecord, Readiness, SwitchRecord
 from cases.web import approval, layout
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 KINDS = ("declined", "asked", "later", "acknowledged", "confirmed", "not_mine", "ran", "ran_unconfirmed", "running", "unchanged", "stopped", "azure_refused", "failed", "signin_failed",
          "step_up_failed", "refused_code", "refused_state", "refused_role", "refused_paused", "expired", "duplicate", "error")
 SUCCESSES = ("declined", "asked", "later", "acknowledged", "confirmed", "not_mine", "ran", "ran_unconfirmed", "running", "unchanged")
@@ -120,14 +120,14 @@ def gallery() -> dict:
         console.delegate.begun = Begun(refusal=result)
         console.delegate.finished = result
         main = console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE)
-        pages[f"answer {kind}"] = console.submit(main, "Decline")
+        pages[f"answer {kind}"] = console.submit(main, "Do not delete it")
         pages[f"begin {kind}"] = console.submit(main, APPROVE)
         pages[f"return {kind}"] = console.get("/arm/return", query=RETURN)
     form = console.get("/ok/plan0001").form("/ok/plan0001")
-    pages["ask too long"] = console.submit(form, "Ask or tell", note="x" * 400)
-    pages["ask empty"] = console.submit(form, "Ask or tell", note="")
+    pages["ask too long"] = console.submit(form, "Ask or tell: record my note", note="x" * 400)
+    pages["ask empty"] = console.submit(form, "Ask or tell: record my note", note="")
     form = console.get("/ok/plan0005").form("/ok/plan0005")
-    pages["advice ask too long"] = console.submit(form, "Ask or tell", note="x" * 400)
+    pages["advice ask too long"] = console.submit(form, "Ask or tell: record my note", note="x" * 400)
     form = console.get("/me/settings").form("/me/settings", has_button="Save settings")
     pages["settings with problems"] = console.post("/me/settings", {**form.fields, "channel": "x", "weekly_budget": "99"})
     pages["settings saved"] = console.post("/me/settings", console.get("/me/settings").form("/me/settings", has_button="Save settings").fields)
@@ -497,7 +497,7 @@ class TheWords(unittest.TestCase):
         self.assertIn("Meternaut changes nothing in Azure. Your answer is recorded with your name.", page.content)
         for gone in ("sign in to Azure", "Approve and sign in"):
             self.assertNotIn(gone, page.main.text())
-        self.assertEqual([b[2] for f in page.forms() for b in f.buttons], ["Worth acting on", "Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([b[2] for f in page.forms() for b in f.buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
 
 
 if __name__ == "__main__":

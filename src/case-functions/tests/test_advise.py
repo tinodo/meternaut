@@ -134,10 +134,16 @@ class TheVocabulary(unittest.TestCase):
         self.assertIsNone(registry.get(ADVISE))
 
     def test_every_answer_has_a_name_on_the_page_and_in_the_history(self):
+        from cases import cardlinks
+
         for decision in DECISIONS:
             self.assertIn(decision, words.DECISION)
         for kind in ("change", "advice"):
-            self.assertEqual(set(words.ANSWER_LABEL[kind]), set(ANSWERS) - ({"confirm"} if kind == "advice" else set()), "advice changes nothing, so it has no second person")
+            for name in set(ANSWERS) - ({"confirm"} if kind == "advice" else set()):
+                self.assertTrue(cardlinks.label(kind, name, "Delete the disk"), f"the {name} button of a {kind}")  # advice changes nothing, so it has no second person
+            if kind == "advice":
+                with self.assertRaises(KeyError):
+                    cardlinks.label(kind, "confirm")
 
 
 class MakingTheAdvice(Base):
@@ -869,15 +875,18 @@ class TheWholeWay(unittest.TestCase):
         self.assertEqual(page.status, 200)
         forms = [f for f in page.forms() if f.action == self.path]
         self.assertEqual(len(forms), 1)
-        self.assertEqual([label for _, _, label in forms[0].buttons], ["Worth acting on", "Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([label for _, _, label in forms[0].buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
         self.assertEqual(sorted(forms[0].fields), ["code", "nonce", "note", "reason"])
         self.assertEqual(forms[0].fields["code"], self.plan.code)
 
     def test_worth_acting_on_is_recorded_and_the_page_then_has_no_form(self):
         form = self.console.get(self.path).form(self.path)
-        reply = self.console.submit(form, "Worth acting on", note="Please plan it for the next sprint.")
+        reply = self.console.submit(form, "Worth acting on: show me what to do", note="Please plan it for the next sprint.")
         self.assertEqual(reply.status, 200)
         self.assertIn("Recorded: worth acting on", reply.headings())
+        self.assertIn("What to do next", reply.headings(2), "the answer is not a dead end: the page says what the person does now")
+        self.assertIn("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make.", reply.main.text())
+        self.assertTrue(any(href.startswith("https://portal.azure.com/#resource/") for href in reply.links()), "the way to the resource")
         self.assertEqual((self.store.plan_get(self.plan.plan_id).state, self.store.case_get(self.case.case_id).status), ("consumed", "acknowledged"))
         (decision,) = self.store.decisions_of_plan(self.plan.plan_id)
         self.assertEqual((decision.approver_oid, decision.approver_name, decision.decision, decision.note), (TINO, "Tino", "approve", "Please plan it for the next sprint."))
@@ -893,15 +902,15 @@ class TheWholeWay(unittest.TestCase):
 
     def test_a_second_answer_with_the_old_form_changes_nothing(self):
         form = self.console.get(self.path).form(self.path)
-        self.assertEqual(self.console.submit(form, "Worth acting on").status, 200)
-        second = self.console.submit(form, "Not worth it")
+        self.assertEqual(self.console.submit(form, "Worth acting on: show me what to do").status, 200)
+        second = self.console.submit(form, "Not worth it: close this request")
         self.assertEqual(second.status, 409)
         self.assertEqual([d.decision for d in self.store.decisions_of_plan(self.plan.plan_id)], ["approve"])
         self.assert_azure_untouched()
 
     def test_not_worth_it_with_a_reason_closes_the_request(self):
         form = self.console.get(self.path).form(self.path)
-        reply = self.console.submit(form, "Not worth it", reason="figure-wrong")
+        reply = self.console.submit(form, "Not worth it: close this request", reason="figure-wrong")
         self.assertEqual(reply.status, 200)
         self.assertIn("Recorded: not worth it", reply.headings())
         self.assertEqual((self.store.plan_get(self.plan.plan_id).state, self.store.case_get(self.case.case_id).status), ("declined", "declined"))
@@ -911,10 +920,10 @@ class TheWholeWay(unittest.TestCase):
 
     def test_ask_or_tell_needs_words_and_leaves_the_request_open(self):
         form = self.console.get(self.path).form(self.path)
-        empty = self.console.submit(form, "Ask or tell", note="")
+        empty = self.console.submit(form, "Ask or tell: record my note", note="")
         self.assertEqual(empty.status, 400)
         self.assertEqual(self.store.decisions_of_plan(self.plan.plan_id), [])
-        reply = self.console.submit(form, "Ask or tell", note="Does the batch job still need it?")
+        reply = self.console.submit(form, "Ask or tell: record my note", note="Does the batch job still need it?")
         self.assertEqual(reply.status, 200)
         self.assertIn("Recorded: your words", reply.headings())
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "open")
@@ -925,7 +934,7 @@ class TheWholeWay(unittest.TestCase):
         reply = self.console.get(self.path, oid=OWNER)
         self.assertEqual(reply.status, 200)
         form = reply.form(self.path)
-        self.assertEqual(self.console.submit(form, "Decide later", oid=OWNER).status, 200)
+        self.assertEqual(self.console.submit(form, "Decide later: leave it in the list", oid=OWNER).status, 200)
         self.assertEqual([(d.approver_oid, d.decision) for d in self.store.decisions_of_plan(self.plan.plan_id)], [(OWNER, "later")])
         item = planted_disk()
         case = case_of(item)
@@ -943,9 +952,9 @@ class TheWholeWay(unittest.TestCase):
         self.store.switch_put(SwitchRecord(name="all", paused=True))
         paused = self.console.get(self.path)
         labels = [label for f in paused.forms() if f.action == self.path for _, _, label in f.buttons]
-        self.assertEqual(labels, ["Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual(labels, ["Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
         self.assertIn("Meternaut is paused", paused.content)
-        reply = self.console.submit(form, "Worth acting on")
+        reply = self.console.submit(form, "Worth acting on: show me what to do")
         self.assertEqual(reply.status, 409)
         self.assertIn("Meternaut is paused", reply.headings())
         self.assertEqual(self.store.decisions_of_plan(self.plan.plan_id), [])
@@ -954,12 +963,12 @@ class TheWholeWay(unittest.TestCase):
     def test_the_pause_of_changes_does_not_leave_out_the_answer_of_advice(self):
         self.store.switch_put(SwitchRecord(name="changes", paused=True))
         labels = [label for f in self.console.get(self.path).forms() if f.action == self.path for _, _, label in f.buttons]
-        self.assertIn("Worth acting on", labels)
+        self.assertIn("Worth acting on: show me what to do", labels)
 
     def test_a_request_that_waited_a_hundred_days_is_still_open_takes_the_answer_and_has_no_expiry_page(self):
         self.console.now = self.console.now + dt.timedelta(days=100)
         form = self.console.get(self.path).form(self.path)
-        reply = self.console.submit(form, "Worth acting on")
+        reply = self.console.submit(form, "Worth acting on: show me what to do")
         self.assertEqual(reply.status, 200)
         self.assertEqual([(d.decision) for d in self.store.decisions_of_plan(self.plan.plan_id)], ["approve"])
         self.assertNotIn("This request expired", reply.headings())

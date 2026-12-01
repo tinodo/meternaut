@@ -915,7 +915,7 @@ class TheRequestPage(unittest.TestCase):
         self.assertIn("What happens if you answer", reply.headings(2))
         self.assertIn("Answering changes nothing in Azure", reply.main.find("p", class_="chips").text())
         self.assertNotIn("Low risk", reply.main.find("p", class_="chips").text(), "the word low never describes the risk of an answer")
-        self.assertEqual([text for _, _, text in reply.forms()[0].buttons], ["Worth acting on", "Not worth it", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual([text for _, _, text in reply.forms()[0].buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
 
 
 class TheUseOfAResource(unittest.TestCase):

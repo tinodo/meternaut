@@ -5,8 +5,9 @@ decide in a minute and nothing more: the title and the place under it, the risk,
 facts, what changes, whether it can be undone, what could go wrong, whose resource it is, the buttons, and ONE footer line (that an AI wrote it, why this person got it, who answers for
 Meternaut). No reasoning box, no counters, no banner.
 
-The card carries the decision. The action that posts it cannot take an answer back, so each answer is an Action.OpenUrl to a page of the function app that sends it (cardlinks.py): "Approve", "Confirm" (the
-first of two people), "Decline", and for advice "Worth acting on" and "Not worth it". A change that cannot be undone asks on the card: "Approve" shows "This cannot be undone: ..." with "No, go back" and
+The card carries the decision. The action that posts it cannot take an answer back, so each answer is an Action.OpenUrl to a page of the function app that sends it (cardlinks.py), and each button says what
+pressing it does: the change itself ("Delete the disk", red when it deletes something for good), "Confirm" (the first of two people), "Do not delete it", and for advice "Worth acting on" and "Not worth it". A change
+that cannot be undone asks on the card: the button of the change shows "This cannot be undone: ..." with "No, go back" and
 "Yes, delete it", and only "Yes" is a link (proposal 19 says that this toggle is not proven for the Flow bot). A card never carries an Azure token. A card whose links could not be made, or of a request that
 a switch holds, has the link to the page only ("Review and decide", "See the request"). When the request ends, closed_card (no button) replaces the card.
 
@@ -222,7 +223,7 @@ def _toggle(id_: str, title: str, tooltip: str, targets: Sequence[tuple[str, boo
 
 
 def _sure(brief: Brief, yes_url: str) -> dict:
-    """The question before a change that cannot be undone, or that changes a real resource, hidden until "Approve" is pressed: what is lost and where (or that nothing changes until "Yes"), and two
+    """The question before a change that cannot be undone, or that changes a real resource, hidden until the button of the change is pressed: what is lost and where (or that nothing changes until "Yes"), and two
     buttons, the safe "No, go back" first."""
     place = f" in resource group {md(brief.where.group, 90)}" if brief.where.group else ""
     where = " ".join(bit for bit in (md(brief.where.kind, 40), md(brief.where.name, 120)) if bit) + place
@@ -232,14 +233,15 @@ def _sure(brief: Brief, yes_url: str) -> dict:
         _block("sure-text", text, weight="Bolder"),
         {"type": "ActionSet", "id": "sure-actions", "actions": [
             _toggle("sure-back", cardlinks.BACK_LABEL, "Hides this question. Nothing is changed.", [("sure", False)], "positive"),
-            _open_url("sure-yes", cardlinks.sure_label(called_of(brief.family)), yes_url, "destructive")]}]}
+            _open_url("sure-yes", cardlinks.sure_label(called_of(brief.family)), yes_url, "destructive" if brief.destroys else "")]}]}  # red in Teams only for what is lost for good
 
 
 def _answer_parts(brief: Brief, ctx: CardContext, answers: Sequence[tuple[str, bool]]) -> list[dict]:
-    """The buttons of a request that waits, in the words of the page, then "Open the request"; for a change that cannot be undone also the question that "Approve" opens."""
+    """The buttons of a request that waits, in the words of the page, then "Open the request"; for a change that cannot be undone also the question that the button of the change opens."""
     buttons, asks = [], ""
     for position, (answer, twice) in enumerate(answers):
-        title, style = cardlinks.LABEL[brief.kind][answer], "positive" if position == 0 else ""
+        title = cardlinks.label(brief.kind, answer, brief.act_short, card=True)
+        style = "destructive" if answer == "approve" and brief.destroys else "positive" if position == 0 else ""  # Teams shows "destructive" in red: the same rule as the page's solid red
         if twice:
             asks = answer
             buttons.append(_toggle(answer, title, "Asks once more: this cannot be undone." if not brief.undo.reversible else "Asks once more: this changes a real resource.", [("sure", True)], style))

@@ -13,10 +13,10 @@ from test_web_approval import RETURN
 from cases.models import READY, REFUSED, UNKNOWN, ActionRecord, DecideResult, Readiness
 from cases.precheck import Precheck
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 NOT_NOW = "Meternaut will not change this disk now"
 TAG_REASON = "It no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk. Nothing was changed."
-NEXT = ("Meternaut looks again every time this page opens, and offers Approve again when the change can be made. "
+NEXT = ("Meternaut looks again every time this page opens, and offers the change again when it can be made. "
         "Until then you can decline this request, decide later, or ask or tell.")
 COULD_NOT_LOOK = "Meternaut could not look at the disk just now, so it cannot say whether the change can be made."
 LOOKS_AGAIN = "It looks again right before it acts, and it changes nothing if a check fails."
@@ -87,8 +87,8 @@ class ThePageOfAChangeThatWouldBeRefused(OnARealPlan):
         self.assertEqual((reply.status, reply.problems), (200, []))
         self.assertEqual(self.box_of_the_look(reply), ("warning", NOT_NOW, f"{TAG_REASON} {NEXT}"))
         self.assertFalse(reply.has_button(APPROVE))
-        self.assertEqual(buttons(reply), ["Decline", "This is not mine", "Ask or tell", "Decide later"], "the answers that approve nothing are all that is left")
-        self.assertNotIn("Approve", " ".join(buttons(reply)))
+        self.assertEqual(buttons(reply), ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"], "the answers that approve nothing are all that is left")
+        self.assertNotIn("Delete the disk", " ".join(buttons(reply)))
 
     def test_the_box_is_above_the_card_of_the_change_and_the_card_says_what_the_change_would_do_and_not_what_an_approval_would_do(self):
         self.strip()
@@ -135,9 +135,9 @@ class ThePageOfAChangeThatWouldBeRefused(OnARealPlan):
     def test_the_other_answers_are_still_taken_on_that_page(self):
         self.strip()
         reply = self.console.get(self.url)
-        form = reply.form(self.url, has_button="Decline")
+        form = reply.form(self.url, has_button="Do not delete it")
         self.console.decider.result = DecideResult(True, "declined", "Declined.", self.plan)
-        done = self.console.submit(form, "Decline")
+        done = self.console.submit(form, "Do not delete it")
         self.assertEqual((done.status, done.headings(1)), (200, ["Declined"]))
         self.assertEqual([(c["decision"], c["plan_id"]) for c in self.console.decider.calls], [("decline", self.plan.plan_id)])
 
@@ -251,7 +251,7 @@ class TheLookIsMadeOnlyWhenApproveIsOnOffer(unittest.TestCase):
         self.console.store.plan_put(make_plan(approval_class="R3", approvers=(TINO, MAYA), digest=digest))
         self.checker.answer = Readiness(REFUSED, "it has a management lock")
         reply = self.console.get("/ok/plan0001")
-        self.assertEqual(buttons(reply), ["Decline", "This is not mine", "Ask or tell", "Decide later"])
+        self.assertEqual(buttons(reply), ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
         self.assertEqual([b[1] for b in boxes(reply) if b[1].startswith("Meternaut will not change")], ["Meternaut will not change this disk now"])
 
 
@@ -324,7 +324,7 @@ class TheResultAfterARefusal(unittest.TestCase):
         self.assertEqual((reply.status, reply.headings(1)), (409, ["The change was not made"]))
         text = reply.main.text()
         self.assertIn(self.MESSAGE, text)
-        self.assertIn("Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers Approve again.", text)
+        self.assertIn("Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers the change again.", text)
         self.assertEqual([b[0] for b in boxes(reply)], ["warning"])
         self.assertIn(("/ok/plan0001", "Back to the request"), [(a.attrs["href"], a.text()) for a in reply.main.find_all("a") if a.text().startswith("Back to")])
 
@@ -349,7 +349,7 @@ class TheResultAfterARefusal(unittest.TestCase):
         self.result()
         reply = self.console.get("/ok/plan0001")
         self.assertEqual(reply.status, 200)
-        self.assertTrue(reply.has_button(APPROVE) and reply.has_button("Decline"))
+        self.assertTrue(reply.has_button(APPROVE) and reply.has_button("Do not delete it"))
 
 
 if __name__ == "__main__":

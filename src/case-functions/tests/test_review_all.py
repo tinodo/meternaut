@@ -8,7 +8,7 @@ from test_web_support import DISK, MAYA, TINO, VM, Console, make_advice, make_ad
 from cases.models import Begun, DecideResult
 from cases.web import approval, router
 
-APPROVE = "Approve"
+APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
 AFTER_TWO = "You are going through your requests one by one. 2 more wait after this one, and the next opens when you have answered this one."
 AFTER_ONE = "You are going through your requests one by one. 1 more waits after this one, and the next opens when you have answered this one."
 LAST = "You are going through your requests one by one. This is the last one that waits for you."
@@ -83,8 +83,8 @@ class TheWalk(unittest.TestCase):
         return self.console.get(f"/ok/{plan_id}", query=query)
 
     def decline(self, plan_id: str):
-        form = self.page(plan_id, walk="1").form(f"/ok/{plan_id}", has_button="Decline")
-        return self.console.submit(form, "Decline")
+        form = self.page(plan_id, walk="1").form(f"/ok/{plan_id}", has_button="Do not delete it")
+        return self.console.submit(form, "Do not delete it")
 
     def next_requests(self, reply) -> list[tuple[str, list[str]]]:
         return [(a.attrs["href"], a.classes()) for a in reply.main.find_all("a") if a.text() == "Next request"]
@@ -92,14 +92,14 @@ class TheWalk(unittest.TestCase):
     def test_each_answer_leads_to_the_next_request_and_each_has_its_own_page_code_and_form(self):
         first = self.page("plan0003", walk="1")
         self.assertIn(AFTER_TWO, first.content)
-        form = first.form("/ok/plan0003", has_button="Decline")
+        form = first.form("/ok/plan0003", has_button="Do not delete it")
         self.assertEqual((form.action, form.fields["code"]), ("/ok/plan0003", "7F3K92Q3"), "the form answers this request only, and carries nothing of the walk")
         done = self.decline("plan0003")
         self.assertEqual(self.next_requests(done), [("/ok/plan0004?walk=1", ["btn", "primary"])])
         self.assertIn(("/ok/plan0003", "Back to the request"), links(done), "the way back stays, as a link under the words")
         second = self.page("plan0004", walk="1")
         self.assertIn(AFTER_ONE, second.content)
-        self.assertEqual(second.form("/ok/plan0004", has_button="Decline").fields["code"], "7F3K92Q4")
+        self.assertEqual(second.form("/ok/plan0004", has_button="Do not delete it").fields["code"], "7F3K92Q4")
         done = self.decline("plan0004")
         self.assertEqual([href for href, _ in self.next_requests(done)], ["/ok/plan0001?walk=1"])
         self.assertIn(LAST, self.page("plan0001", walk="1").content)
@@ -133,7 +133,7 @@ class TheResultsThatOfferTheNextRequest(unittest.TestCase):
 
     def by_decider(self, kind: str):
         self.console.decider.result = self.result(kind)
-        return self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE), "Decline")
+        return self.console.submit(self.console.get("/ok/plan0001").form("/ok/plan0001", has_button=APPROVE), "Do not delete it")
 
     def by_begin(self, kind: str):
         self.console.delegate.begun = Begun(refusal=self.result(kind))

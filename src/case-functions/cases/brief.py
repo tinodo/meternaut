@@ -22,7 +22,7 @@ from . import estimate as estimates
 from . import pricing
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
-from .families.words import TYPE_WORDS, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
+from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
 from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, COST_AT_ASK, COST_SEEN, GROUP_FACT, HELD, INVESTIGATION, REFUSED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord,
                      CaseRecord, DecisionRecord, PlanRecord, Readiness, started)
 
@@ -254,7 +254,7 @@ PAUSED_ADVICE = "Meternaut is paused here. Nothing has changed, and your answer 
 # What a request says when a look at the resource (cases/precheck.py) shows that the checks which the runner makes right before the change would refuse it: the title of the box, what happens
 # next, and the answers that are left. The reason is the check's own, in plain words, and then "Nothing was changed.". When the look could not be made, one line says so.
 NOT_NOW_TITLE = "Meternaut will not change this {noun} now"
-NOT_NOW_NEXT = ("Meternaut looks again every time this page opens, and offers Approve again when the change can be made. "
+NOT_NOW_NEXT = ("Meternaut looks again every time this page opens, and offers the change again when it can be made. "
                 "Until then you can decline this request, decide later, or ask or tell.")
 COULD_NOT_LOOK = "Meternaut could not look at the {noun} just now, so it cannot say whether the change can be made."
 LOOKS_AGAIN = "It looks again right before it acts, and it changes nothing if a check fails."
@@ -494,6 +494,12 @@ class Brief:
     others: tuple[proposals.Other, ...] = ()
     # The change asks once more before the sign-in although it can be undone, because it changes a real resource (words.Words.confirm): False for every family that was before it.
     confirm: bool = False
+    # What the button that approves a change says (the verb and the thing: "Delete the disk"), and whether the change loses something for good, so that the button is solid red and its words are in capitals.
+    # Empty for every request that is not a change of a family. The page that sends the card's answer says the same as the page of the request (cardlinks.label); a card says `act_short`, because a title
+    # of a card has at most 24 characters ("Delete it").
+    act: str = ""
+    destroys: bool = False
+    act_short: str = ""
     # What a card and a letter say of the change, in whole short sentences that keep the one that says that nothing else is promised (words.Words.short_change): empty when `change` may be cut as it is.
     change_short: str = ""
 
@@ -733,10 +739,11 @@ def automation_note(case: CaseRecord | None, now: dt.datetime) -> str:
     return automation_words(automation_since(case, now), now)
 
 
-def heads_up_of(plan: PlanRecord | None, now: dt.datetime) -> str:
-    """The warning of an open request of advice, or of a change of the family that works on real resources, from the time that it kept (automation_words), as one safe line; "" for any other request."""
+def heads_up_of(plan: PlanRecord | None, now: dt.datetime, *, answered: bool = False) -> str:
+    """The warning of an open request of advice, or of a change of the family that works on real resources, from the time that it kept (automation_words), as one safe line; "" for any other request.
+    `answered` asks for it of a request that a person answered too: the page that says what to do next after "worth acting on" still warns that a change by hand would not last."""
     found = shown(plan.family) if plan is not None else None
-    pre = plan.preconditions if plan is not None and (plan.family == ADVISE or found is not None and found.real) and plan.state == "open" and isinstance(plan.preconditions, dict) else {}
+    pre = plan.preconditions if plan is not None and (plan.family == ADVISE or found is not None and found.real) and (plan.state == "open" or answered) and isinstance(plan.preconditions, dict) else {}
     return plain(automation_words(pre.get(AUTOMATED), now), 300)
 
 
@@ -2240,6 +2247,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
     headline = headline_of(family, name, group, rtype, recommendation, plan.title if plan is not None else "", plan, together=together, case=case)
     cost = together.cost if together is not None and together.cost is not None else (_figure(case.cost_usd_30d) if case is not None else None)
     whole = f"All {number_text(together.count)} {group_things(together)}" if together is not None else f"The whole {kind_words(rtype, resource_id)[1]}"
+    act, destroys = act_of(plan, family) if kind == "change" else ("", False)
     return Brief(
         case_id=plain(case.case_id if case is not None else (plan.case_id if plan is not None else ""), 64), plan_id=plain(plan.plan_id if plan is not None else "", 64),
         plan_code=plain(plan.code if plan is not None else "", 16), kind=kind, family=plain(family, 40), state=plain(state, 20), headline=headline,
@@ -2261,7 +2269,8 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
             what=said.ask if said is not None and said.ask else f"{headline[:1].lower()}{headline[1:]}") if kind == "change" else "") if state == "open" else "",
         worked=worked_of(case, saving, whole, cost),
         others=proposals.others(case.facts) if case is not None and kind != "info" and state in ("open", HELD) else (),
-        confirm=said is not None and said.confirm, change_short=said.short_change if said is not None else "")
+        confirm=said is not None and said.confirm, change_short=said.short_change if said is not None else "", act=act, destroys=destroys,
+        act_short=short_of(family) if kind == "change" else "")
 
 
 def order_key(brief: Brief) -> tuple:

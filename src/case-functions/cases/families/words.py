@@ -556,28 +556,36 @@ class Shown:
     cost_ends: bool = False
     summary: str = ""  # what the family does in one phrase, as the function app says it ("delete an unattached managed disk"); the registry checks that it is the family's own
     real: bool = False  # the family changes the owner's real resources (a request about one carries the warning of an automation, and asks once more: `Words.confirm`)
+    act: str = ""  # what the button that approves says, as the verb and the thing: "Delete the {noun}" (the noun is the resource's own, plan_noun). The same words are on the page and on the page that sends the card's answer.
+    short: str = ""  # the same for a card, where a title has at most 24 characters (docs/experience/04-messages-and-cards.md): "Delete it"
+    destroys: bool = False  # the change loses something for good (a delete): its button is solid red and its words are in capitals (docs/ui/style-guide.html)
 
 
 SHOWN: dict[str, Shown] = {
-    "delete-disk": Shown(deletes("microsoft.compute/disks"), "delete", "microsoft.compute/disks", cost_ends=True, summary="delete an unattached managed disk"),
-    "delete-public-ip": Shown(deletes("microsoft.network/publicipaddresses"), "delete", "microsoft.network/publicipaddresses", cost_ends=True, summary="delete an unassigned public IP address"),
+    "delete-disk": Shown(deletes("microsoft.compute/disks"), "delete", "microsoft.compute/disks", cost_ends=True, summary="delete an unattached managed disk",
+                             act="Delete the {noun}", short="Delete it", destroys=True),
+    "delete-public-ip": Shown(deletes("microsoft.network/publicipaddresses"), "delete", "microsoft.network/publicipaddresses", cost_ends=True, summary="delete an unassigned public IP address",
+                                  act="Delete the {noun}", short="Delete it", destroys=True),
     "stop-vm": Shown(
-        stop_vm, "stop", "microsoft.compute/virtualmachines", cost_ends=True, summary="stop a virtual machine and release its compute (deallocate it)",
+        stop_vm, "stop", "microsoft.compute/virtualmachines", cost_ends=True, summary="stop a virtual machine and release its compute (deallocate it)", act="Stop the {noun}", short="Stop it",
         saving_basis="It is based on what the machine cost in the last 30 days. Its disks and public IP addresses keep billing, and Meternaut does not count them."),
     "resize-vm": Shown(
-        resize_vm, "resize", "microsoft.compute/virtualmachines", saving_level="Scenario", summary="resize a virtual machine to a smaller size of the same series",
+        resize_vm, "resize", "microsoft.compute/virtualmachines", saving_level="Scenario", summary="resize a virtual machine to a smaller size of the same series", act="Resize the {noun}", short="Resize it",
         saving_basis=("It assumes that the cost falls with the share of processors that is left in the same size series. Meternaut did not read the price list, so this is an estimate.")),
     "change-disk-tier": Shown(
         change_disk_tier, "change of tier", "microsoft.compute/disks", summary="move a managed disk one tier down (Premium SSD to Standard SSD, Standard SSD to Standard HDD)",
+        act="Move the {noun} one tier down", short="Move it down a tier",
         no_figure="The price of a disk depends on its size and its type, and Meternaut does not read the price list, so it claims no figure for this change."),
     "delete-idle-resource": Shown(deletes(""), "delete", cost_ends=True,
-                                  summary="delete a snapshot, a network interface, a NAT gateway, a load balancer or a private endpoint that nothing uses"),
+                                  summary="delete a snapshot, a network interface, a NAT gateway, a load balancer or a private endpoint that nothing uses",
+                                                                    act="Delete the {noun}", short="Delete it", destroys=True),
     "scale-vpn-gateway": Shown(
         scale_vpn_gateway, "scale-down", "microsoft.network/p2svpngateways", saving_level="Scenario",
-        summary="lower the scale units of a point-to-site gateway by one step (never below 1) when nobody has been connected for days",
+        summary="lower the scale units of a point-to-site gateway by one step (never below 1) when nobody has been connected for days", act="Scale the {noun} down", short="Scale it down",
         saving_basis="It assumes that the cost falls with the share of scale units that is taken away. Meternaut did not read the price list, so this is an estimate."),
     "change-setting": Shown(
-        change_setting, "change", summary="lower a number of a resource, in a group that the owner listed, to a smaller one that a finding proposes", real=True),
+        change_setting, "change", summary="lower a number of a resource, in a group that the owner listed, to a smaller one that a finding proposes", real=True,
+        act="Lower the setting of the {noun}", short="Lower the setting"),
 }
 
 
@@ -595,6 +603,22 @@ def words_of(family: str | None, plan: PlanRecord | None, rtype: str, name: str,
     """The words of a plan of this family (or of a case that has none yet), or None for a name that is not a family of change."""
     found = shown(family)
     return found.words(plan, rtype, name, group) if found is not None else None
+
+
+def act_of(plan: PlanRecord | None, family: str | None) -> tuple[str, bool]:
+    """What the button that approves a plan of this family says ("Delete the disk"), and whether the change loses something for good, so that the button is red. Empty for a name that is not a family
+    of change: the page then says "Approve this change"."""
+    found = shown(family)
+    if found is None or not found.act:
+        return "", False
+    return found.act.format(noun=plan_noun(plan)), found.destroys
+
+
+def short_of(family: str | None) -> str:
+    """What the button that approves says on a card ("Delete it"): a title of at most 24 characters, the card being about one resource that its own title names. Empty for a name that is not a family
+    of change."""
+    found = shown(family)
+    return found.short if found is not None else ""
 
 
 def called_of(family: str | None) -> str:
