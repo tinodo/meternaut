@@ -20,6 +20,7 @@ from .families import registry
 from .families.azure import Azure
 from .families.base import Env, Family, Stop, Unreadable
 from .families.gates import ChangeScope, Gates, on_planted_list
+from .families.real_delete import DeleteUnusedResource
 from .families.setting import Cannot, ChangeSetting
 from .memory_store import parse, stamp, utc_now
 from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, GROUP_FACT, HELD, INVESTIGATION,
@@ -73,6 +74,7 @@ GROUP_CASES_READ = 200  # the latest cases that are read to find the groups whos
 # The recommendations that may lead to a plan of a change (the family that matches picks among them: cases/families).
 CHANGE_RECOMMENDATIONS = ("delete", "change")
 SETTING = ChangeSetting.name  # the family that lowers a number of a resource in a group that the owner listed (cases/families/setting.py)
+UNUSED = DeleteUnusedResource.name  # the family that deletes what nothing uses in a group that the owner listed (cases/families/real_delete.py)
 PAUSED_MESSAGE = brief.PAUSED_CHANGES
 PAUSED_ADVICE = brief.PAUSED_ADVICE
 
@@ -81,7 +83,7 @@ PAUSED_ADVICE = brief.PAUSED_ADVICE
 class ApprovalSettings:
     change_scopes: tuple[ChangeScope, ...]  # the resource groups of Meternaut's own in which a plan is made and a change may be made: each in one subscription
     planted_tag: str = "meternaut-planted"
-    real_change_scopes: tuple[ChangeScope, ...] = ()  # the groups of the owner's real resources, for the family `change-setting` and nothing else (cases/families/gates.py)
+    real_change_scopes: tuple[ChangeScope, ...] = ()  # the groups of the owner's real resources, for the families `change-setting` and `delete-unused-resource` and nothing else (cases/families/gates.py)
 
     @property
     def gates(self) -> Gates:
@@ -828,7 +830,7 @@ class Approvals:
         if why_not_ask(case) is not None or brief.says_nothing(case) or self.held_why(case) or places_full(case, open_plans):
             return False
         quiet = now - dt.timedelta(days=ADVICE_QUIET_DAYS)
-        return not any(about_the_same(plan, case) and plan.family in (ADVISE, SETTING) and plan.state in ("declined", "consumed", "withdrawn") and self._answered_at(plan) >= quiet
+        return not any(about_the_same(plan, case) and plan.family in (ADVISE, SETTING, UNUSED) and plan.state in ("declined", "consumed", "withdrawn") and self._answered_at(plan) >= quiet
                        for plan in self.store.plans_recent(200))
 
     def _answered_at(self, plan: PlanRecord) -> dt.datetime:
@@ -887,10 +889,10 @@ class Approvals:
             return None
 
     def _closed(self, case: CaseRecord, lead: Lead, plan: PlanRecord | None = None) -> str:
-        """The key of proposals.CANNOT of a gate that is closed for the change of a finding, from the checks that need no read (ChangeSetting.closed: the count gate, the owner's line and list of real groups,
-        the do-not-touch note) and, when `plan` is given, the count gate on the plan's own target (ChangeSetting.own), or "". Nothing here reads Azure, so it holds with no reader, with Azure unreadable and
-        with another request open for the resource: a closed gate takes an open request back whatever else stops a plan short of the family (`_make` can return nothing before the family judges)."""
-        family = registry.get(SETTING)
+        """The key of proposals.CANNOT of a gate that is closed for the change of a finding, from the checks that need no read (ChangeSetting.closed, DeleteUnusedResource.closed: the count gate, the owner's
+        line and list of real groups, the do-not-touch note) and, when `plan` is given, the count gate on the plan's own target (own), or "". Nothing here reads Azure, so it holds with no reader, with Azure
+        unreadable and with another request open for the resource: a closed gate takes an open request back whatever else stops a plan short of the family (`_make` can return nothing before the family judges)."""
+        family = registry.get(UNUSED if plan is not None and plan.family == UNUSED else SETTING)
         try:
             family.closed(Env(self.reader, self.settings.gates, self.store.do_not_touch, self.clock), lead)
         except Cannot as error:
@@ -901,25 +903,32 @@ class Approvals:
 
     def upgrade(self, approvers: tuple[str, ...]) -> list[tuple[PlanRecord, PlanRecord | None, CaseRecord]]:
         """Makes the open requests of findings that propose a change what Meternaut can make of them now, and takes back the ones that are not (no clock closes anything: AGENTS.md rule 38). A request
-        that asks whether the change is worth it, for a case that proposes settings, is taken back, with the reason `upgraded`, when the plan of a change can be made for it now (the owner's line was
-        switched on, the group was listed, the resource changed), and the plan of the change takes its place, with the start of the wait of the request that it replaces (_carry). An open plan of the
-        family that works on real resources whose case no longer holds, because the resource or the finding is not as the plan says, is taken back (`changed`, or `left-alone` when a person marked the
-        resource do-not-touch), and the plan that can be made now takes its place, or else the advise plan, made as any other (advise: the rules of asking hold it back when they hold it back, and then
-        nothing takes its place). A reading of Azure that fails, or a resource that is being changed right now, takes nothing back, and neither does a later judgment that has no price, or that a guard or a
-        full place holds back: nothing says that the change does not hold, and a request is taken back only for a reason that is true. A gate that is closed (the count gate, the owner's line or list of real
-        groups, a do-not-touch note) is checked first, with no read, and takes the request back whatever else stops a new plan (another request open for the resource, no reader). A request that asks only keeps the reason why Meternaut cannot make the
+        that asks whether the change is worth it, for a case that proposes settings or asks to delete a kind of resource that a family deletes in a real group, is taken back, with the reason `upgraded`,
+        when the plan of a change can be made for it now (the owner's line was switched on, the group was listed, the resource changed), and the plan of the change takes its place, with the start of the
+        wait of the request that it replaces (_carry). An open plan of a family that works on real resources whose case no longer holds, because the resource or the finding is not as the plan says, is
+        taken back (`changed`, or `left-alone` when a person marked the resource do-not-touch), and the plan that can be made now takes its place, or else the advise plan, made as any other (advise: the
+        rules of asking hold it back when they hold it back, and then nothing takes its place). A reading of Azure that fails, or a resource that is being changed right now, takes nothing back, and neither does a
+        later judgment that has no price, or that a guard or a full place holds back: nothing says that the change does not hold, and a request is taken back only for a reason that is true. A gate that is closed
+        (the count gate, the owner's line or list of real groups, a do-not-touch note) is checked first, with no read, and takes the request back whatever else stops a new plan (another request open for the
+        resource, no reader). A request that asks only keeps the reason why Meternaut cannot make the
         change, brought up to date. A request that a person answered is never touched. Returns (the plan that was taken back, the plan that took its place or None, its case) for each."""
         done: list[tuple[PlanRecord, PlanRecord | None, CaseRecord]] = []
         try:
-            for plan in [p for p in self.store.plans_open() if p.state == "open" and p.family in (ADVISE, SETTING)]:
+            for plan in [p for p in self.store.plans_open() if p.state == "open" and p.family in (ADVISE, SETTING, UNUSED)]:
                 case = self.store.case_get(plan.case_id)
-                if case is None or case.recommendation != "change" or case.status not in ("proposed", "awaiting_ok") or not proposals.settings(case.facts) or not approvers:
+                if case is None or case.status not in ("proposed", "awaiting_ok") or not approvers:
                     continue
+                numbers = case.recommendation == "change" and plan.family != UNUSED and bool(proposals.settings(case.facts))  # a finding that proposes a number to lower
+                removal = (case.recommendation == "delete" and plan.family != SETTING and not proposals.settings(case.facts)
+                           and any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, case.recommendation)))  # or asks to delete a kind of resource that a family deletes in a real group
+                if not (numbers or removal):
+                    continue
+                real = plan.family in (SETTING, UNUSED)  # the plan of a change of a real resource: asked once, and kept or taken back by what Azure shows
                 view = _with(case, status="proposed")  # the case of an open request of a change waits for an OK, and the rules of making a plan ask for a proposal
                 lead = _lead_of(case)
-                closed = self._closed(view, lead, plan) if plan.family == SETTING else ""  # a closed gate needs no read, and takes the request back whatever `_make` finds
-                made, cannot = (None, closed) if closed else self._make(view, lead, approvers, replacing=plan.plan_id, asked=plan.family == SETTING)
-                if plan.family == SETTING and (cannot in ("unreadable", "busy") or made is not None and made.target == plan.target or made is None and not cannot and not self._own_group(view)):
+                closed = self._closed(view, lead, plan) if real else ""  # a closed gate needs no read, and takes the request back whatever `_make` finds
+                made, cannot = (None, closed) if closed else self._make(view, lead, approvers, replacing=plan.plan_id, asked=real)
+                if real and (cannot in ("unreadable", "busy") or made is not None and made.target == plan.target or made is None and not cannot and not self._own_group(view)):
                     continue  # it still holds, Azure could not be read or is changing the resource, or nothing says that it does not hold (no price now, a guard, a place): nothing is taken back for that
                 if plan.family == ADVISE and made is None:
                     if cannot and (plan.preconditions or {}).get(proposals.CANNOT_KEY, "") != cannot and not self.store.decisions_of_plan(plan.plan_id):
@@ -931,7 +940,7 @@ class Approvals:
                 why = "upgraded" if made is not None and plan.family == ADVISE else "left-alone" if cannot == "do-not-touch" else "changed"
                 taken = _plan_with(fresh, state="expired", expires_at=stamp(self.clock()), preconditions={**(fresh.preconditions or {}), "takenBack": why})
                 self.store.plan_put(taken)
-                if made is not None and (plan.family != SETTING or self._asked(view)):  # the change that was asked for does not hold as asked: a new one takes its place only when the rules of asking let it through
+                if made is not None and (not real or self._asked(view)):  # the change that was asked for does not hold as asked: a new one takes its place only when the rules of asking let it through
                     new: PlanRecord | None = made
                     self.store.plan_put(made)
                     self.store.case_put(_with(case, status="awaiting_ok", plan_id=made.plan_id, updated_at=stamp(self.clock())))
@@ -956,7 +965,7 @@ class Approvals:
         """The saving that the open request of a case states, or None, whether it asks about the finding or is the change itself. A case that is judged again with no price keeps what its open request was asked with (cases/investigate.py): the figure and the
         price that it rests on, with its level and basis, so that the page of the request does not say that nothing was measured or that Azure Advisor gave it, and hold_back_empty does not take it back."""
         try:
-            return next((s for p in self.store.plans_open() if case and p.case_id == case.case_id and p.family in (ADVISE, SETTING) and (s := p.saving_usd_month or 0) > 0), None)
+            return next((s for p in self.store.plans_open() if case and p.case_id == case.case_id and p.family in (ADVISE, SETTING, UNUSED) and (s := p.saving_usd_month or 0) > 0), None)
         except StoreError:
             return None
 

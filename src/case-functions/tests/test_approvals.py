@@ -44,6 +44,11 @@ def lead(detector="orphan-managed-disk", group=GROUP, tags=None, name="planted-d
                 facts={"diskState": "unattached"}, age_days=0)
 
 
+def of_a_kind_without_a_family():
+    """A lead of a kind of resource that no family changes (the family that deletes what nothing uses takes a public IP address from any detector, so the kind is another one)."""
+    return replace(lead("orphan-private-endpoint"), resource_type="microsoft.storage/storageaccounts")
+
+
 def case_for(item, status="proposed", recommendation="delete", cost=None, saving=None, **extra):
     base = dict(case_id="k" + item.lead_id, resource_id=item.resource_id, resource_name=item.name, resource_type=item.resource_type, resource_group=item.resource_group,
                 subscription_id=item.subscription_id, detector=item.detector, run_id="r1", status=status, recommendation=recommendation, confidence=0.9,
@@ -76,7 +81,7 @@ class WhyNot(unittest.TestCase):
         cases = [
             (case_for(item, status="needs_human"), item, "not proposed"),
             (case_for(item, recommendation="keep"), item, "not proposed"),
-            (case_for(lead("orphan-private-endpoint")), lead("orphan-private-endpoint"), "no change for this kind"),
+            (case_for(of_a_kind_without_a_family()), of_a_kind_without_a_family(), "no change for this kind"),
             (case_for(lead(group="other-rg")), lead(group="other-rg"), "outside the one resource group"),
             (case_for(lead(tags={})), lead(tags={}), "tag"),
             (case_for(lead(tags={"meternaut-planted": "  "})), lead(tags={"meternaut-planted": "  "}), "tag"),
@@ -159,7 +164,7 @@ class TheChangeSubscription(unittest.TestCase):
             with self.subTest(expected=expected, group=item.resource_group):
                 self.assertFalse(is_fixture(item, IN_SUB))
                 self.assertIn(expected, why_not(case_for(item), item, IN_SUB, self.store))
-        other_kind = lead("orphan-private-endpoint")
+        other_kind = of_a_kind_without_a_family()
         self.assertIn("no change for this kind", why_not(case_for(other_kind), other_kind, IN_SUB, self.store))
 
     def test_a_subscription_that_is_empty_in_the_settings_matches_nothing(self):

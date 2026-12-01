@@ -2085,12 +2085,17 @@ def advice_words(case: CaseRecord | None, plan: PlanRecord | None) -> tuple[str,
     the reason that the request keeps, if it keeps one: proposals.CANNOT). For a reduction of a count with no setting: that the AI named no setting that Meternaut could check (it named none, or code dropped
     what it named: the brief cannot tell which), so there is nothing for Meternaut to change, or that the property is no count. For a removal, a switch, a schedule, a commitment or a deletion: that
     Meternaut cannot make it, because it only lowers a count of units. For a request that asks only for a
-    look, and for every request of Azure Advisor and of an older check: that nothing changes in Azure."""
-    if case is None or case.detector != INVESTIGATION:
+    look, and for every request of Azure Advisor and of an older check: that nothing changes in Azure. A request that asks to delete a resource in a group that the owner listed keeps the reason why
+    Meternaut did not make the delete (the line for deletes is off, a lock, a note), and says it first, whatever found it."""
+    if case is None:
         return ADVICE_CHANGE, ADVICE_WHO
     from . import proposals
 
     why = proposals.cannot(plan.preconditions if plan is not None else None)
+    if why and case.recommendation == "delete" and not proposals.settings(case.facts):
+        return ADVICE_CANNOT.format(why=f" {why}"), ADVICE_WHO
+    if case.detector != INVESTIGATION:
+        return ADVICE_CHANGE, ADVICE_WHO
     if proposals.settings(case.facts):
         return ADVICE_CANNOT.format(why=f" {why}" if why else ""), ADVICE_WHO
     verb = verb_of(case)

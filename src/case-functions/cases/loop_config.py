@@ -11,8 +11,8 @@ never stops the loop.
 `CHANGE_SCOPES` is the list of Meternaut's OWN resource groups in which a change may be made: `<subscription id>/<resource group>`, separated by commas. The template gives it exactly the
 one group where Meternaut plants waste of its own. Reading more does not widen it (AGENTS.md rule 29), and nothing here lets a change reach a resource that Meternaut did not plant:
 cases/families/gates.py holds that second gate. An app that was deployed before the list existed has the two older settings `CHANGE_RESOURCE_GROUP` and `CHANGE_SUBSCRIPTION_ID`, which
-name the same one group: they are read only when `CHANGE_SCOPES` is not set. `REAL_CHANGE_SCOPES` is a list of its own, empty by default, of the groups of the owner's real resources in which the family
-`change-setting` may lower a number, once the owner's line in cases/families/gates.py is on; a group in both lists is refused.
+name the same one group: they are read only when `CHANGE_SCOPES` is not set. `REAL_CHANGE_SCOPES` is a list of its own, empty by default, of the groups of the owner's real resources in which the families
+`change-setting` (it may lower a number) and `delete-unused-resource` (it may delete what nothing uses) may act, each once its own owner's line in cases/families/gates.py is on; a group in both lists is refused.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from .families.gates import ChangeScope, Gates, parse_scopes
 
 STORE_ACCOUNT_NAME = "STORE_ACCOUNT_NAME"
 CHANGE_SCOPES = "CHANGE_SCOPES"
-# The groups of the owner's REAL resources, in which the family `change-setting` may lower a number of a resource once he has switched that on in cases/families/gates.py (the line is his alone): the same
-# syntax as CHANGE_SCOPES and a list of its own, empty by default. A group is in one of the two lists and never in both.
+# The groups of the owner's REAL resources, in which the families `change-setting` (it may lower a number of a resource) and `delete-unused-resource` (it may delete what nothing uses) may act once he has switched
+# the matching line on in cases/families/gates.py (the lines are his alone): the same syntax as CHANGE_SCOPES and a list of its own, empty by default. A group is in one of the two lists and never in both.
 REAL_CHANGE_SCOPES = "REAL_CHANGE_SCOPES"
 CHANGE_RESOURCE_GROUP = "CHANGE_RESOURCE_GROUP"
 CHANGE_SUBSCRIPTION_ID = "CHANGE_SUBSCRIPTION_ID"
@@ -170,7 +170,7 @@ class LoopSettings:
     cards_queue: str | None = None  # the queue that the Teams cards are put on; None: no card is sent
     teams: TeamsWay = TeamsWay()  # how the cards go to Teams (TEAMS_DELIVERY): the queue, the bot, or off with the reason
     escalation: EscalationSettings = EscalationSettings()  # the ladder of a request that waits
-    real_change_scopes: tuple[ChangeScope, ...] = ()  # the groups of real resources in which `change-setting` may act, when the owner's line allows it (REAL_CHANGE_SCOPES)
+    real_change_scopes: tuple[ChangeScope, ...] = ()  # the groups of real resources in which `change-setting` and `delete-unused-resource` may act, when the owner's lines allow it (REAL_CHANGE_SCOPES)
 
     @property
     def base_url(self) -> str:

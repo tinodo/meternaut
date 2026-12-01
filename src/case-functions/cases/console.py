@@ -21,6 +21,7 @@ from .events import History
 from .families import calls as arm_calls
 from .families import registry
 from .families.azure import Azure
+from .families.real_delete import DeleteUnusedResource
 from .http import Client, default_transport
 from .identity import Identity
 from .memory_store import utc_now
@@ -29,6 +30,7 @@ from .redact import Redactor
 from .runner import RunnerServices
 
 LOG = logging.getLogger("meternaut.console")
+DELETE_UNUSED = DeleteUnusedResource.name  # the family whose change is made by the client of one delete
 AUTH_FLAG = "WEBSITE_AUTH_ENABLED"
 _RUNTIME: dict[str, object] = {}
 
@@ -60,10 +62,13 @@ def build_services(env: Mapping[str, str], *, transport=default_transport, sleep
         return RunnerServices(store, change_client, lambda resource: token, approval, clock=clock, sleep=sleep, emit=history.emit)
 
     def run_one(token: str, plan: PlanRecord) -> RunnerServices:
-        # The change of a real resource has a client of its own, built from the approved plan: reads of the real groups and one PUT, the plan's own resource at the plan's api-version, and no write at all while
-        # the owner's line is off (families/calls.py one_write). The static client above holds no real group.
+        # The change of a real resource has a client of its own, built from the approved plan: reads of the real groups and one write, the plan's own resource (a PUT at the plan's api-version, or the DELETE of a
+        # resource that nothing uses), and no write at all while the owner's line for it is off (families/calls.py one_write and one_delete). The static client above holds no real group.
         target = plan.target if isinstance(plan.target, dict) else {}
-        client = arm_calls.one_write(plan.resource_id, str(target.get("apiVersion", "")), approval.gates, redact, transport=transport, sleep=sleep, monotonic=monotonic)
+        if plan.family == DELETE_UNUSED:
+            client = arm_calls.one_delete(plan.resource_id, approval.gates, redact, transport=transport, sleep=sleep, monotonic=monotonic)
+        else:
+            client = arm_calls.one_write(plan.resource_id, str(target.get("apiVersion", "")), approval.gates, redact, transport=transport, sleep=sleep, monotonic=monotonic)
         return RunnerServices(store, client, lambda resource: token, approval, clock=clock, sleep=sleep, emit=history.emit)
 
     if signin is None:
