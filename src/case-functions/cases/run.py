@@ -267,11 +267,11 @@ def _owner_for(s: Services, owners: "Lookups | None", lead: Lead, old: CaseRecor
 
 
 def _lookup_reader(s: Services, investigation: "investigate.Investigation") -> OwnerReader:
-    """The reader of the Activity Log for the lookups of the Watch itself. It has a budget of its own and keeps what it reads where the investigation keeps it, so that nothing is read twice and the
-    reads of the investigation do not use up the budget of these (OwnerReader.sharing)."""
+    """The reader of the Activity Log for the lookups of the Watch itself. It has a budget of its own and starts with what the investigation read (nothing is read twice), but not with a read that the
+    investigation could not make: its reads were used up, or one failed, and these lookups try again (OwnerReader.inheriting)."""
     base = getattr(investigation, "owners", None)
     if isinstance(base, OwnerReader):
-        return base.sharing(max_reads=LOOKUP_READS, seconds=LOOKUP_SECONDS)
+        return base.inheriting(max_reads=LOOKUP_READS, seconds=LOOKUP_SECONDS)
     return OwnerReader(s.arm, s.clock(), max_reads=LOOKUP_READS, seconds=LOOKUP_SECONDS)
 
 

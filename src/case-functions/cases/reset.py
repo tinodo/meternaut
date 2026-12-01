@@ -6,7 +6,8 @@ the settings and the switches, what the system learned (the lessons, the claims,
 check and the research.
 
 Nothing is deleted before it is copied: each row that goes is first written as it is to a table of the day (`<table>bak<yyyymmdd>`), the copy is read back, and only a complete copy lets the deletion
-start. The job `reset-count` does the same reading and writes nothing. Both say counts only in the History: no name of a resource, no text of a finding. The messages carry a job and a request id and
+start. Then the choice is made again on what the tables hold, and only a row that both choices clear is deleted: a request that a person answered meanwhile stays, with its case and its ladder. The job
+`reset-count` does the same reading and writes nothing. Both say counts only in the History: no name of a resource, no text of a finding. The messages carry a job and a request id and
 nothing else (cases/control.py), so nothing in them chooses a table or a row, and a message that is delivered again is refused: a reset that was begun is never begun again by the host.
 """
 from __future__ import annotations
@@ -162,11 +163,11 @@ def _totals(chosen: Selection) -> dict:
             "casesCleared": chosen.cleared(CASES), "casesKept": chosen.kept(CASES)}
 
 
-def _remaining(st: ResetStore, chosen: Selection) -> int:
+def _remaining(st: ResetStore, going: Mapping[str, list[dict]]) -> int:
     """How many of the rows that were to go are still in their tables."""
     left = 0
     for table in CLEARED:
-        wanted = {(row["PartitionKey"], row["RowKey"]) for row in chosen.clear[table]}
+        wanted = {(row["PartitionKey"], row["RowKey"]) for row in going[table]}
         if wanted:
             left += sum(1 for row in st.rows(table) if (row.get("PartitionKey"), row.get("RowKey")) in wanted)
     return left
@@ -196,13 +197,21 @@ def reset(st: ResetStore, clearing: bool, clock: Callable[[], dt.datetime], hist
     if any(archived[table] != len(chosen.clear[table]) for table in archived):
         said(archived, Counter())
         return {"state": "archive-incomplete", **totals}
+    # The choice is made again on what the tables hold now, and only the rows that both choices clear are deleted: a person who answered a request since the first read keeps it, with its case and its
+    # ladder, and a row that a Watch wrote since is not in the copy and is never touched.
+    again = select({table: st.rows(table) for table in READ})
+    if again.unreadable:
+        said(archived, Counter())
+        return {"state": "unreadable-rows", **totals}
+    still = {table: {(row["PartitionKey"], row["RowKey"]) for row in rows} for table, rows in again.clear.items()}
+    going = {table: [row for row in rows if (row["PartitionKey"], row["RowKey"]) in still[table]] for table, rows in chosen.clear.items()}
     deleted: Counter[str] = Counter()
     try:
         for table in CLEARED:
-            for row in chosen.clear[table]:
+            for row in going[table]:
                 st.remove(table, row)
                 deleted[table] += 1
-        left = _remaining(st, chosen)
+        left = _remaining(st, going)
     except StoreError:
         said(archived, deleted)
         return {"state": "partial", **totals, "deleted": sum(deleted.values())}

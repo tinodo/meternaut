@@ -8,10 +8,11 @@ from unittest import mock
 
 from support import NOW, RG, SUBSCRIPTION, FakeEstate, pe_row
 from test_run_loop import Moving, estate_with, loop_for, watch
-from test_web_support import make_advice_case
+from test_web_support import make_advice, make_advice_case
 
 from cases import brief, run
 from cases.memory_store import stamp
+from cases.models import ADVICE_OPEN_HARD
 
 PE_TYPE = "microsoft.network/privateendpoints"
 
@@ -95,6 +96,34 @@ class AHeldFindingIsLookedUpAgainAtEveryWatch(unittest.TestCase):
         (case,) = self.store.cases_recent()
         self.assertEqual((case.owner["lookedUp"], self.store.plans_open(), len(self.store.plans_held())), (False, [], 1))
         self.assertIn("who changed the resource was looked up again for 1 held finding: 0 found, 0 requests made", [e["note"] for e in events if e["type"] == "run.note"])
+
+    def test_a_held_request_whose_lookup_is_done_and_that_nobody_is_asked_about_is_released_and_not_left_as_unchecked(self):
+        estate = endpoints()
+        estate.failures["activity"] = 500
+        watch(estate, self.extras, self.clock)
+        (case,) = self.store.cases_recent()
+        (held,) = self.store.plans_held()
+        self.assertEqual(brief.held_of(held), "unchecked")
+        self.store.plan_put(make_advice(plan_id="panswered", case_id="kanswered", resource_id=case.resource_id, resource_name="pe0", state="declined", created_at=stamp(self.clock())))
+        del estate.failures["activity"]
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        self.assertEqual((self.store.case_get(case.case_id).owner["lookedUp"], self.store.plans_open(), self.store.plans_held()), (True, [], []), "somebody answered lately: nobody is asked again")
+
+    def test_a_held_request_whose_lookup_is_done_while_no_place_is_free_waits_for_one_and_says_so(self):
+        estate = endpoints()
+        estate.failures["activity"] = 500
+        watch(estate, self.extras, self.clock)
+        (case,) = self.store.cases_recent()
+        self.store.case_put(replace(case, status="needs_human"))
+        for n in range(ADVICE_OPEN_HARD):
+            self.store.plan_put(make_advice(plan_id=f"pfull{n:03d}", case_id=f"kfull{n:03d}", resource_id=f"{RG}/rg-x/providers/Microsoft.Network/privateEndpoints/full-{n}", resource_name=f"full-{n}",
+                                            created_at=stamp(self.clock())))
+        del estate.failures["activity"]
+        self.clock.advance(days=1)
+        watch(estate, self.extras, self.clock)
+        (held,) = self.store.plans_held()
+        self.assertEqual((self.store.case_get(case.case_id).owner["lookedUp"], brief.held_of(held)), (True, "waiting"))
 
     def test_no_more_than_ten_held_findings_are_looked_up_in_one_watch_and_the_dearest_go_first(self):
         for n in range(12):

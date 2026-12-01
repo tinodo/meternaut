@@ -5,6 +5,7 @@ import copy
 import datetime as dt
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 from support import APP_ROOT, ENV, NOW, LogCapture, fixed_clock, identity_fetch  # noqa: F401  (APP_ROOT puts the app on the path)
 from test_control import FakeMessage
@@ -152,6 +153,24 @@ class AClearing(unittest.TestCase):
         self.assertEqual({name for name in posts if name != "Tables"}, {f"{table}bak{DAY}" for table in reset.CLEARED})
         self.assertEqual(deletes, set(reset.CLEARED))
         self.assertEqual({method for method, _ in service.calls}, {"GET", "POST", "DELETE"})
+
+    def test_a_request_that_a_person_answers_after_the_copy_is_kept_with_its_case_and_its_ladder(self):
+        service, store = world()
+        original = reset.ResetStore.archive
+
+        def answered_meanwhile(self, table, rows):
+            found = original(self, table, rows)
+            if table == "mnruns":  # the last table to be copied: everything is copied, and nothing is deleted yet
+                store.decision_put(DecisionRecord(plan_id="pOpen", approver_oid=OID, approver_name="Tino", decision="decline", at=AT, plan_code="ABCD1234"))
+            return found
+
+        with mock.patch.object(reset.ResetStore, "archive", answered_meanwhile):
+            events = job(service, reset.JOB_CLEAR)
+        self.assertEqual((events[-1]["state"], events[-1]["deleted"], events[-1]["remaining"]), ("cleared", 11, 0), "pHeld and pExpired, four cases, two investigations and three runs")
+        self.assertIn(("p", "pOpen"), service.tables["mnplans"], "the answer was given, so the request stays")
+        self.assertIn(("c", "kOpen"), service.tables["mncases"], "with its case")
+        self.assertIn(("pOpen", "s0001"), service.tables["mnescalations"], "and its ladder")
+        self.assertEqual(sorted(rk for _, rk in service.tables["mnplans"]), ["pActed", "pApproved", "pAsked", "pConsumed", "pDeclined", "pOpen", "pWithdrawn"])
 
     def test_a_second_clearing_finds_nothing_to_clear_and_changes_nothing_more(self):
         service, store = world()
