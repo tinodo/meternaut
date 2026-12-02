@@ -1,6 +1,6 @@
 """AGENTS.md rule 43: every sentence that a person reads states a fact, and none says what Meternaut does or does not do.
 
-The phrases below are the ones that the owner threw out on 2026-12-02, reading the page of a request to delete a disconnected private endpoint ("No fucking truth statements. Just facts."), and the
+The phrases below are the ones that the owner threw out on 2026-12-02, reading the page of a request to delete a disconnected private endpoint ("No [expletive] truth statements. Just facts."), and the
 sentences of the same kinds. The scan reads every string of `cases/` (the docstrings and the comments are not read, and neither are the instructions of the AI agents, which are no text of a page) and
 fails when one of them is there. A phrase that is named here is never added to a page, a card, a letter or a message again; a sentence of another shape that does the same is a reason to add its phrase.
 """
