@@ -23,6 +23,17 @@ ANSWER_CHANGE = {"approve": "yes, make the change", "decline": "no, do not make 
 DECLINE = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "other": "another reason"}
 CHANGED = ("approved", "running", "done", "unchanged", "verified", "failed", "expired")  # what a brief says of a change that was answered or of a request that Meternaut took back
 RECORDED = ("Your answer is recorded with your name. It has not been shown to change what Meternaut decides next time: that needs an independent comparison of a later decision, and none was made.")
+ADVISOR_VIEW = {"named": "On {day}, Azure Advisor's list also named this resource, and no later reading says otherwise. That does not mean that it suggests the same change: nobody has compared the two.",
+                "none": "On {day}, Azure Advisor's list named nothing about this resource, and no later reading says otherwise."}
+
+
+def _advisor(case: CaseRecord) -> LedgerRow | None:
+    """What Azure Advisor's list said of the resource when a Watch first read it so (`CaseRecord.advisor_view`), with that day. A Watch that reads the same writes nothing, and a later reading that
+    differs replaces the record. Nothing when the finding was not compared."""
+    view = case.advisor_view if isinstance(case.advisor_view, dict) else {}
+    day = day_text(view.get("on"))
+    text = ADVISOR_VIEW.get(str(view.get("state")))
+    return LedgerRow("Compared with Azure Advisor", text.format(day=day)) if text and day else None
 
 
 def _found(brief: Brief, case: CaseRecord) -> LedgerRow:
@@ -83,6 +94,8 @@ def rows(brief: Brief, case: CaseRecord | None, plan: PlanRecord | None, decisio
         found.append(LedgerRow("Read", f"It read {', '.join(sources)}."))
     if not brief.by_code and case.recommendation in RECOMMENDED:
         found.append(LedgerRow("Concluded", f"The AI recommended {RECOMMENDED[case.recommendation]}. {brief.confidence.because}".strip()))
+    if (compared := _advisor(case)) is not None:
+        found.append(compared)
     if brief.doubt:
         found.append(LedgerRow("What the second AI doubted", brief.doubt, ai=True))
     if plan is not None:
