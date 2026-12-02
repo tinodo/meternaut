@@ -25,16 +25,15 @@ NOT_AI = ("GET /me/settings", "GET /me/notes", "GET /ops", "GET /ops/permissions
 MESSAGES = {
     "ran": "Deleted. Azure no longer lists the resource.",
     "ran_unconfirmed": "Azure accepted the delete and still lists the resource. The next check will look again.",
-    "running": "Azure accepted the change and is still making it. Meternaut reads the resource again in a few minutes and records what it finds. It makes no second try: if it does not "
-               "work, a new try is a new approval by a person.",
-    "unchanged": "The machine was already stopped and released when Meternaut looked. Nothing to change.",
-    "stopped": "Meternaut did not change the disk: it is not unattached any more. Nothing was changed.",
-    "azure_refused": "Azure refused to delete the resource (403, AuthorizationFailed): your account has no right to do this here. Nothing was changed.",
+    "running": "Azure accepted the change and is still making it. The resource is read again in a few minutes. If it does not work, a new try is a new approval by a person.",
+    "unchanged": "The machine was already stopped and released. Nothing to change.",
+    "stopped": "The disk was not changed: it is not unattached any more.",
+    "azure_refused": "Azure refused to delete the resource (403, AuthorizationFailed): your account has no right to do this here.",
     "failed": "The delete was refused or failed (500 InternalError). Check the resource before anything is tried again.",
-    "signin_failed": "The sign-in to Azure was cancelled or refused. Nothing is approved.",
-    "step_up_failed": "The extra sign-in check that Azure asked for was not completed. It was cancelled or refused. The change was not made. Nothing was changed. The request is closed.",
-    "refused_state": "This sign-in is not valid any more: it was used already, it ran out of time, or somebody else started it. Nothing was changed.",
-    "error": "This form is no longer valid. Open the link in the message again. Nothing is approved.",
+    "signin_failed": "The sign-in to Azure was cancelled or refused.",
+    "step_up_failed": "The extra sign-in check that Azure asked for was not completed. It was cancelled or refused. The change was not made. The request is closed.",
+    "refused_state": "This sign-in is not valid any more: it was used already, it ran out of time, or somebody else started it.",
+    "error": "This form is no longer valid. Open the link in the message again.",
 }
 RETURN = {"code": "0.AbCdEfGhIjKlMnOpQrSt-code-from-the-sign-in", "state": "state-of-the-sign-in_0123456789"}
 LIGHT_DARK_PAIRS = (
@@ -483,18 +482,25 @@ class TheWords(unittest.TestCase):
                     self.assertEqual(paragraphs[0], line)
                     self.assertTrue(about.startswith("The AIs that wrote this are model-detective-x and model-skeptic-y. You see this because "), about)
 
-    def test_a_page_that_refuses_says_that_nothing_changed(self):
-        refusing = ("refused_code", "refused_state", "refused_paused", "expired", "duplicate", "stopped", "azure_refused", "signin_failed", "step_up_failed")
-        names = [f"{step} {kind}" for step in ("answer", "begin", "return") for kind in refusing]
-        for name in names + ["no token", "413", "415", "405", "GET /nothing", "GET /why/nothing"]:
+    def test_a_page_that_refuses_says_what_was_refused_and_never_that_nothing_changed(self):
+        refusing = {"refused_code": approval.CHANGED, "refused_state": MESSAGES["refused_state"], "refused_paused": approval.PAUSED, "expired": "It cannot be answered any more.",
+                    "duplicate": "You answered this request already. Your first answer stands.", "stopped": MESSAGES["stopped"], "azure_refused": MESSAGES["azure_refused"],
+                    "signin_failed": MESSAGES["signin_failed"], "step_up_failed": MESSAGES["step_up_failed"]}
+        said = {f"{step} {kind}": text for step in ("answer", "begin", "return") for kind, text in refusing.items()}
+        said.update({"no token": "The form is out of date, was used already or has no token.", "413": "A form may hold at most 16 KB.", "415": "A form must be sent as form data.",
+                     "405": "Pages are opened with GET and answered with POST.", "GET /nothing": "No page has this address.", "GET /why/nothing": "No finding has this address."})
+        for name, sentence in said.items():
             with self.subTest(page=name):
-                content = self.pages[name].content.lower()
-                self.assertTrue(any(phrase in content for phrase in ("nothing has changed", "nothing was changed", "nothing was sent", "nothing is approved")), content[:300])
+                content = self.pages[name].content
+                self.assertIn(sentence, content)
+                for phrase in ("nothing has changed", "nothing was changed", "nothing was sent", "nothing is approved"):
+                    self.assertNotIn(phrase, content.lower())
 
-    def test_a_request_of_advice_says_that_nothing_changes_in_azure_and_never_talks_of_signing_in(self):
+    def test_a_request_of_advice_never_talks_of_signing_in_and_never_says_that_it_changes_nothing(self):
         page = self.pages["GET /ok/plan0005"]
-        self.assertIn("Answering changes nothing in Azure", page.content)
-        self.assertIn("Meternaut changes nothing in Azure. Your answer is recorded with your name.", page.content)
+        for gone in ("changes nothing in Azure", "Your answer is recorded with your name"):
+            self.assertNotIn(gone, page.content)
+        self.assertIn("If you answer", page.headings(2))
         for gone in ("sign in to Azure", "Approve and sign in"):
             self.assertNotIn(gone, page.main.text())
         self.assertEqual([b[2] for f in page.forms() for b in f.buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])

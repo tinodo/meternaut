@@ -53,49 +53,45 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self.reply.headings(1), [TITLE])
         self.assertEqual(self.reply.root.find("title").text(), f"{TITLE} - Meternaut")
         self.assertEqual(self.reply.main.find("div", class_="head").find("p").text(), "Managed disk · resource group meternaut-test-rg · found 3 days ago")
-        self.assertEqual(self.reply.main.find("p", class_="say save").text(), "Meternaut worked out that this could save about $86 a year ($7.17 a month).")
-        self.assertEqual(self.reply.main.find("p", class_="figsub").text(), "It is based on your bill for the last 30 days. Waiting costs about $0.24 a day.")
+        self.assertEqual(self.reply.main.find("p", class_="say save").text(), "Could save about $86 a year ($7.17 a month).")
+        self.assertEqual(self.reply.main.find("p", class_="figsub").text(), "Based on your bill for the last 30 days. Waiting costs about $0.24 a day.")
         self.assertNotIn("Money is in US dollars", self.reply.content)
 
     def test_the_ledger_of_what_the_ai_checked_and_learned_is_a_table_in_the_one_closed_disclosure_and_not_a_section_of_the_page(self):
         (disclosure,) = self.reply.main.find_all("details")
-        self.assertIn("What the AI checked and learned", [heading.text() for heading in disclosure.find_all("h3")])
+        self.assertIn("Record of the finding", [heading.text() for heading in disclosure.find_all("h3")])
         steps = [row["Step"] for row in self.reply.table("ledger").rows]
         self.assertEqual(steps[:2], ["Found", "Read"])
         self.assertIn("Asked", steps)
-        self.assertNotIn("What the AI checked and learned", self.reply.headings(2), "the eight questions keep their order")
+        self.assertNotIn("Record of the finding", self.reply.headings(2), "the eight questions keep their order")
 
     def test_the_page_answers_the_eight_questions_in_this_order(self):
-        self.assertEqual(self.reply.headings(2)[:8], ["What it is worth", "If you approve", "Waiting", "What was measured", "What the AI saw", "How sure it is", "Whose is it", "Your answer"])
+        self.assertEqual(self.reply.headings(2)[:8], ["Saving", "If you approve", "Waiting", "What was measured", "Why", "Confidence", "Owner", "Your answer"])
         self.assertIn("Confidence is high.", self.reply.content)
         self.assertEqual(self.reply.measured(), {"Cost, last 30 days": ("$7.17", "Azure cost lines"), "State": ("Not attached to any virtual machine", "Azure Resource Graph"),
-                                                 "Locks and keep tags": ("None found", "Azure, checked by Meternaut")})
+                                                 "Locks and keep tags": ("None found", "Azure")})
         found = self.reply.facts()
-        self.assertEqual(list(found), ["What changes", "Who does it", "Checked again", "What could go wrong", "Undo"])
-        self.assertEqual(found["What changes"], "Azure deletes the disk planted-disk-1 in resource group meternaut-test-rg. Nothing else changes.")
-        self.assertTrue(found["Who does it"].startswith("Meternaut makes the change, with your own permissions."), found["Who does it"])
-        self.assertNotIn("You do it", found["Who does it"], "one story: Meternaut makes the change with the approver's permissions, and the page does not also say that the approver does it")
-        self.assertIn("Azure checks your rights, starts the change right then and may need a few minutes to finish it.", found["Who does it"])
-        self.assertIn("Meternaut holds no right of its own to change anything.", found["Who does it"])
-        self.assertNotIn("sign in", found["Who does it"].lower())
-        self.assertNotIn("runner", found["Who does it"].lower())
-        self.assertEqual(found["Undo"], "This cannot be undone.")
+        self.assertEqual(list(found), ["What changes", "Checked again", "What could go wrong", "Undo"])
+        self.assertEqual(found["What changes"], "Deletes the disk planted-disk-1 in resource group meternaut-test-rg.")
+        for gone in ("sign in", "runner", "own permissions", "holds no right"):
+            self.assertNotIn(gone, " ".join(found.values()).lower(), "no row says who makes the change or with whose rights")
+        self.assertEqual(found["Undo"], "A deleted disk cannot be restored. A new, empty disk can be made.")
         self.assertEqual(found["What could go wrong"], "If something still uses the disk, that use stops, and the data on it is lost for good.")
-        self.assertIn("Meternaut has not looked up who owns this resource yet.", self.reply.content)
+        self.assertIn("Who owns this resource has not been looked up yet.", self.reply.content)
 
-    def test_the_sign_in_is_on_no_button_and_in_no_sentence_and_who_makes_the_change_is_said_once(self):
+    def test_the_sign_in_is_on_no_button_and_in_no_sentence_and_who_makes_the_change_is_not_said(self):
         for label, plan in (("one person", make_plan()), ("the first of two people", make_plan(approval_class="R3", approvers=(TINO, MAYA)))):
             with self.subTest(label):
                 self.console.store.plan_put(plan)
                 main = self.console.get("/ok/plan0001").main
                 self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", main.text()), [])
-                self.assertEqual(main.text().count("own permissions"), 1)
+                self.assertNotIn("own permissions", main.text())
         digest = "d" * 64
         self.console.store.plan_put(make_plan(approval_class="R3", approvers=(TINO, MAYA), digest=digest))
         self.console.store.decision_put(make_decision(approver_oid=MAYA, approver_name="Maya", decision="confirm", plan_digest=digest))
         second = self.console.get("/ok/plan0001")
-        self.assertIn("You approve it now.", second.facts()["Who approves"])
-        self.assertEqual(second.main.text().count("own permissions"), 1, "the line of the second person does not say it again")
+        self.assertEqual(second.facts()["Who approves"], "Needs two approvers. Maya confirmed today. You approve now.")
+        self.assertNotIn("own permissions", second.main.text(), "the line of the second person does not say it either")
 
     def test_three_chips_say_the_risk_how_sure_the_ais_are_and_what_a_change_leaves_behind(self):
         chips = [chip.text() for chip in self.reply.main.find("p", class_="chips").find_all("span")]
@@ -105,17 +101,17 @@ class ThePage(unittest.TestCase):
         self.assertIn("Can be undone", undoable)
         self.assertNotIn("Cannot be undone", undoable)
 
-    def test_what_could_go_wrong_and_the_undo_are_not_folded_away_and_a_delete_says_in_bold_that_it_cannot_be_undone(self):
+    def test_what_could_go_wrong_and_the_undo_are_not_folded_away_and_a_delete_says_in_its_undo_row_that_it_cannot_be_restored(self):
         outside = [node for node in self.reply.main.walk() if node.tag == "dl" and not any(parent.tag == "details" for parent in _parents(node))]
         text = " ".join(node.text() for node in outside)
         self.assertIn("What could go wrong", text)
         self.assertIn("Undo", text)
-        self.assertIn("This cannot be undone.", [strong.text() for strong in self.reply.main.find_all("strong")])
+        self.assertIn("Undo A deleted disk cannot be restored. A new, empty disk can be made.", text)
 
     def test_a_change_that_has_an_undo_does_not_say_that_it_cannot_be_undone(self):
         self.console.store.plan_put(make_plan(family="resize-disk", undo="Resize the disk back to its old size within 24 hours."))
         reply = self.console.get("/ok/plan0001")
-        self.assertNotIn("cannot be undone", reply.content)
+        self.assertNotIn("cannot be undone", reply.content.lower())
         self.assertEqual(reply.facts()["Undo"], "Resize the disk back to its old size within 24 hours.")
         self.assertEqual(reply.headings(1), ["Delete an unattached managed disk"], "a family without words of its own keeps the plan's title, and the line under it names the group")
         self.assertIn("meternaut-test-rg", reply.main.find("p", class_="meta").text())
@@ -123,11 +119,11 @@ class ThePage(unittest.TestCase):
     def test_a_change_with_no_undo_text_says_so_plainly(self):
         self.console.store.plan_put(make_plan(family="resize-disk", undo=""))
         reply = self.console.get("/ok/plan0001")
-        self.assertEqual(reply.facts()["Undo"], "This cannot be undone.")
+        self.assertEqual(reply.facts()["Undo"], "Cannot be undone.")
 
-    def test_the_two_ais_words_are_in_boxes_that_say_that_code_did_not_check_them(self):
+    def test_the_reviews_words_are_in_boxes_that_are_labelled_reasoning_and_objection(self):
         labels = [p.text() for p in self.reply.main.find_all("p", class_="quote-label")]
-        self.assertEqual(labels[:2], ["What the AI says. Meternaut did not check the wording.", "What the second AI doubts."])
+        self.assertEqual(labels[:2], ["Reasoning", "Objection"])
         self.assertIn("The disk is not attached and nothing uses it.", self.reply.content)
         self.assertIn("It may hold data that somebody wants.", self.reply.content)
 
@@ -149,8 +145,8 @@ class ThePage(unittest.TestCase):
         self.assertEqual(form.buttons, [(name, value, text) for name, value, text in ANSWERS])
         self.assertEqual([o.text() for o in form.node.find("select").find_all("option")],
                          ["No reason", "It is still needed", "The figure is wrong", "It is already handled", "Another reason (say it in the note)"])
-        self.assertIn("A question, an objection or something to remember", self.reply.content)
-        self.assertIn("Meternaut records it with your name. It approves nothing, and Meternaut does not answer it yet.", self.reply.content)
+        self.assertIn('Note Optional, up to 300 characters. Required for "Ask or tell". Reason, if you decline', self.reply.content)
+        self.assertNotIn("It approves nothing", self.reply.content)
 
     def test_the_old_buttons_explain_challenge_and_teach_are_one_answer_ask_or_tell(self):
         labels = [text for _, _, text in self.reply.forms()[0].buttons]
@@ -175,7 +171,7 @@ class ThePage(unittest.TestCase):
         case_page = self.console.get("/why/case0001")
         self.assertEqual(case_page.status, 200)
         self.assertEqual(case_page.headings(1), [TITLE])
-        self.assertEqual(case_page.headings(2)[:8], ["What it is worth", "If you approve", "Waiting", "What was measured", "What the AI saw", "How sure it is", "Whose is it", "Your answer"])
+        self.assertEqual(case_page.headings(2)[:8], ["Saving", "If you approve", "Waiting", "What was measured", "Why", "Confidence", "Owner", "Your answer"])
         self.assertEqual(case_page.facts(), self.reply.facts())
 
     def test_the_footer_says_that_an_ai_wrote_it_and_under_about_this_page_why_the_person_sees_it_and_who_answers_for_meternaut(self):
@@ -321,9 +317,9 @@ class WhenThePlanIsNotOpen(unittest.TestCase):
         self.assertEqual(self.notice(reply)[0], "Taken back")
 
     def test_each_other_state_shows_its_state_in_words_and_no_buttons(self):
-        for state, title, words_ in (("declined", "Declined", "Declined by Tino because it is already handled. Nothing changed."),
-                                     ("withdrawn", "Not theirs", "Tino said that this is not theirs. Nothing changed."),
-                                     ("consumed", "Done", "Approved by Tino, and made with their own Azure rights. Deleted. Azure no longer lists the resource."),
+        for state, title, words_ in (("declined", "Declined", "Declined by Tino because it is already handled."),
+                                     ("withdrawn", "Not theirs", "Tino said that this is not theirs."),
+                                     ("consumed", "Done", "Approved by Tino. Deleted. Azure no longer lists the resource."),
                                      ("failed", "Not made", "Azure refused to delete the resource."),
                                      ("approved", "Approved", "Approved by Tino. The change is being made now.")):
             with self.subTest(state=state):
@@ -390,14 +386,13 @@ class WhenThePlanIsNotOpen(unittest.TestCase):
         self.assertIn("Approved by Maya. The change is being made now.", reply.content)
         self.assertEqual(reply.forms(), [])
 
-    def test_an_approved_plan_whose_change_waits_for_the_extra_sign_in_check_says_so_and_that_nothing_was_changed_yet(self):
-        wait = "Azure asked for an extra sign-in check before it would delete the resource. Nothing was changed yet. The change waits until the approver has completed the check."
+    def test_an_approved_plan_whose_change_waits_for_the_extra_sign_in_check_says_so_and_that_the_change_has_not_been_made_yet(self):
+        wait = "Azure asked for an extra sign-in check before it would delete the resource. The change waits until the approver has completed the check."
         self.console.store.decision_put(make_decision())
         self.console.store.action_put(make_action(step_up=True, result=wait))
         reply = self.page(state="approved")
         self.assertEqual(reply.status, 200)
-        self.assertIn("Approved by Tino. Azure asked for an extra sign-in check before it would make the change. "
-                      "The change waits until the check is completed. Nothing was changed yet.", reply.content)
+        self.assertIn("Approved by Tino. Azure asked for an extra sign-in check. The change has not been made yet.", reply.content)
         self.assertNotIn("The change is being made now", reply.content)
         found = rows(reply)
         self.assertEqual((found["State"], found["Result"]), ("Queued. It has not started.", wait))
@@ -431,7 +426,7 @@ class WhenThePlanIsNotOpen(unittest.TestCase):
 
 
 class WhenChangesArePaused(unittest.TestCase):
-    PAUSED = "Changes are paused here. Nothing has changed, and your OK cannot be recorded now."
+    PAUSED = "Changes are paused. Your OK cannot be recorded now."
 
     def setUp(self):
         self.console = Console()
@@ -458,7 +453,7 @@ class WhenChangesArePaused(unittest.TestCase):
                 reply = self.console.get("/ok/plan0002")
                 labels = [b[2] for f in reply.forms() for b in f.buttons]
                 self.assertEqual("Worth acting on: show me what to do" in labels, not held)
-                self.assertEqual("Meternaut is paused here. Nothing has changed, and your answer cannot be recorded now." in reply.content, held)
+                self.assertEqual("Meternaut is paused. Your answer cannot be recorded now." in reply.content, held)
                 self.assertIn("Not worth it: close this request", labels)
                 self.console.store.switch_put(SwitchRecord(name))
 
@@ -487,7 +482,7 @@ class WhoMayAnswer(unittest.TestCase):
             with self.subTest(label=label, who=who):
                 reply = self.console.get("/ok/plan0001", oid=who)
                 self.assertEqual(reply.status, 403)
-                self.assertEqual(reply.headings(1), ["Meternaut cannot take your OK on this request."])
+                self.assertEqual(reply.headings(1), ["You cannot answer this request."])
                 for secret in (HEADLINE, TITLE, make_plan().title, "planted-disk-1", "7F3K92QD", "meternaut-test-rg", "If you approve", "Saves, Expected", "$86", "7.17"):
                     self.assertNotIn(secret, reply.content, f"no plan detail: {secret}")
                 self.assertEqual(reply.root.find_all("button"), [])
@@ -520,7 +515,7 @@ class WhoMayAnswer(unittest.TestCase):
                 with self.subTest(who=who, decision=decision):
                     reply = self.console.post("/ok/plan0001", fields, oid=who)
                     self.assertEqual(reply.status, 403)
-                    self.assertIn("Meternaut cannot take your OK on this request.", reply.content)
+                    self.assertIn("You cannot answer this request.", reply.content)
                     self.assertNotIn("Location", reply.headers)
             for old in ("/ok/plan0001/ask", "/ok/plan0001/not-mine"):
                 with self.subTest(who=who, address=old):
@@ -551,30 +546,27 @@ class WhoMayAnswer(unittest.TestCase):
 
 
 KINDS = {  # the status, the title of the page, and a sentence that the page always has
-    "declined": (200, "Declined", "Declined. Nothing has changed. The request is closed."),
-    "asked": (200, "Recorded: your words", "Recorded with your name. It approves nothing, and Meternaut does not answer yet."),
-    "later": (200, "Noted", "Noted. Nothing is approved and nothing has changed. The request stays in your list. If nobody answers it, it goes on to the next person."),
-    "acknowledged": (200, "Recorded: worth acting on", "Recorded. Nothing was changed in Azure."),
-    "confirmed": (200, "Recorded: you confirmed the request", "Recorded with your name. Nothing was changed. A second person has to approve it. The change then runs with their own permissions."),
-    "not_mine": (200, "Recorded: not yours", "Recorded. Nothing is approved. The request goes back to finding the right owner."),
-    "ran": (200, "The change was made", "It was made with your own permissions: Azure's Activity Log shows your name as the person who made it. "
-                                        "Meternaut holds no right of its own to change Azure."),
-    "ran_unconfirmed": (200, "The delete was accepted", "Meternaut looks again in a few minutes and records what it finds. It was made with your own permissions."),
-    "running": (200, "The change is being made", "Meternaut reads the resource again in a few minutes and records what it finds. It was made with your own permissions, and it is "
-                                                  "not made a second time."),
-    "unchanged": (200, "Nothing was changed", "The resource was already as the request asks, so Meternaut wrote nothing, and no saving is claimed for this approval."),
-    "stopped": (409, "The change was not made", "Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell."),
-    "azure_refused": (403, "Azure refused the change", "Meternaut holds no right of its own: the change is made with your permissions. If you should be able to make it, "
-                                                       "ask whoever manages access to this resource group."),
+    "declined": (200, "Declined", "Declined. The request is closed."),
+    "asked": (200, "Recorded: your words", "Recorded. The request stays open."),
+    "later": (200, "Noted", "Noted. The request stays in your list. If nobody answers it, it goes on to the next person."),
+    "acknowledged": (200, "Recorded: worth acting on", "Recorded. See the history"),
+    "confirmed": (200, "Recorded: you confirmed the request", "Recorded. A second person has to approve it before the change is made."),
+    "not_mine": (200, "Recorded: not yours", "Recorded. The request goes back to finding the right owner."),
+    "ran": (200, "The change was made", "Azure's Activity Log lists it under your name."),
+    "ran_unconfirmed": (200, "The delete was accepted", "The resource is read again in a few minutes."),
+    "running": (200, "The change is being made", "The change is not made a second time."),
+    "unchanged": (200, "Nothing to change", "No saving is counted for this approval."),
+    "stopped": (409, "The change was not made", "The request is still open: you can decline it, decide later, or ask or tell."),
+    "azure_refused": (403, "Azure refused the change", "If you should, ask whoever manages access to this resource group."),
     "failed": (502, "The change failed", "Look at the resource in Azure before anything is tried again."),
     "signin_failed": (400, "The sign-in to Azure was not completed", "The request stays open. Open it again to try again."),
-    "step_up_failed": (400, "The extra sign-in check was not completed", "Nothing was changed. The request is closed."),
-    "refused_code": (409, "This request changed", "This request changed. Nothing is approved. A new message will bring the new request and its code."),
+    "step_up_failed": (400, "The extra sign-in check was not completed", ""),
+    "refused_code": (409, "This request changed", "A new message brings the new request and its code."),
     "refused_state": (409, "This request cannot take an answer", ""),
-    "refused_role": (403, "Meternaut cannot take your OK on this request.", "Nothing is approved. If this request should be yours, ask the person named under About this page at the foot of this page."),
-    "refused_paused": (409, "Changes are paused", "Changes are paused here. Nothing has changed, and your OK cannot be recorded now."),
-    "expired": (410, "This request was taken back", "Meternaut took this request back, so it cannot be answered. Nothing has changed."),
-    "duplicate": (409, "Already answered", "You answered this request already. Your first answer stands, and nothing has changed."),
+    "refused_role": (403, "You cannot answer this request.", "If this request should be yours, ask the person named under About this page at the foot of this page."),
+    "refused_paused": (409, "Changes are paused", "Changes are paused. Your OK cannot be recorded now."),
+    "expired": (410, "This request was taken back", "It cannot be answered any more."),
+    "duplicate": (409, "Already answered", "You answered this request already. Your first answer stands."),
     "error": (500, "Meternaut could not take your answer", "Open the request again to see where it stands."),
 }
 # The kinds whose page has a line for the message of the result. The page of every other kind has its own words only.
@@ -670,7 +662,7 @@ class EveryKindOfResult(unittest.TestCase):
             with self.subTest(route=route.__name__):
                 reply = route("expired", plan=False)
                 self.assertEqual(reply.status, 410)
-                self.assertIn("Meternaut took this request back, so it cannot be answered. Nothing has changed.", reply.content)
+                self.assertIn("It cannot be answered any more.", reply.content)
                 self.assertNotIn("Sun 8 Nov 2026", reply.content)
 
     def test_a_refusal_of_the_role_shows_no_plan_details(self):
@@ -688,11 +680,11 @@ class EveryKindOfResult(unittest.TestCase):
 
     def test_a_page_that_shows_the_message_has_a_plain_line_of_its_own_when_the_message_is_empty(self):
         lines = {"ran": "Done.", "ran_unconfirmed": "Azure accepted the delete.", "running": "Azure accepted the change and is still making it.",
-                 "unchanged": "Nothing was changed.",
-                 "stopped": "Meternaut did not make the change.", "azure_refused": "Azure refused the change.",
-                 "failed": "The change failed.", "signin_failed": "Nothing is approved.",
-                 "step_up_failed": "The extra sign-in check that Azure asked for was not completed. The change was not made.",
-                 "refused_state": "This request is not open for an answer now. It may be answered or taken back. Nothing has changed.",
+                 "unchanged": "The resource was already as the request asks.",
+                 "stopped": "The change was not made.", "azure_refused": "Azure refused the change.",
+                 "failed": "The change failed.", "signin_failed": "The sign-in was not completed.",
+                 "step_up_failed": "The extra sign-in check that Azure asked for was not completed. The change was not made. The request is closed.",
+                 "refused_state": "This request is not open for an answer. It may be answered or taken back already.",
                  "error": "The approval service did not answer."}
         self.assertEqual(set(lines), set(SHOWS_THE_MESSAGE))
         for route in self.routes:
@@ -764,7 +756,7 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
             with self.subTest(decision=decision):
                 reply = self.console.post("/ok/plan0001", {**self.main.fields, "decision": decision})
                 self.assertEqual(reply.status, 400)
-                self.assertIn("The form did not say which answer you chose. Nothing was recorded.", reply.content)
+                self.assertIn("The form did not say which answer you chose.", reply.content)
         self.assert_nothing_was_asked()
 
     def test_a_reason_that_is_not_in_the_list_is_refused_with_the_text_kept_and_nothing_is_asked(self):
@@ -782,7 +774,7 @@ class WhatIsCheckedBeforeAnAnswerGoesOn(unittest.TestCase):
                 reply = self.console.post(action, fields)
                 self.assertEqual(reply.status, 403)
                 self.assertIn("This form cannot be used", reply.headings(1))
-                self.assertIn("Nothing was changed.", reply.content)
+                self.assertIn("The form has no token, so it was not accepted.", reply.content)
                 self.assertNotIn("Location", reply.headers)
         self.assert_nothing_was_asked()
 
@@ -882,18 +874,18 @@ class TheConfirmationOfAChangeThatCannotBeUndone(unittest.TestCase):
         self.assertEqual(self.console.store.plan_get("plan0001").state, "open")
         self.assertEqual(self.console.store.decisions_of_plan("plan0001"), [])
 
-    def test_it_says_what_is_lost_who_does_it_and_that_it_cannot_be_undone_without_a_question_mark(self):
+    def test_it_says_what_is_lost_and_that_it_cannot_be_undone_without_a_question_mark(self):
         main = self.reply.main
         self.assertEqual([p.text() for p in main.find_all("p", class_="notice-title")], ["This cannot be undone"])
         self.assertIn("If something still uses the disk, that use stops, and the data on it is lost for good.", main.find("div", class_="notice warning").text())
         self.assertIn("Medium risk", main.find("div", class_="notice warning").text())
         found = {dt.text(): dd.text() for dl in main.find_all("dl", class_="summary") for div in dl.find_all("div") for dt, dd in [(div.find("dt"), div.find("dd"))]}
-        self.assertEqual(list(found), ["What changes", "Who does it", "Checked again"], "the undo and the risk are said once, in the notice")
-        self.assertEqual(found["What changes"], "Azure deletes the disk planted-disk-1 in resource group meternaut-test-rg. Nothing else changes.")
+        self.assertEqual(list(found), ["What changes", "Checked again"], "the undo and the risk are said once, in the notice")
+        self.assertEqual(found["What changes"], "Deletes the disk planted-disk-1 in resource group meternaut-test-rg.")
         self.assertIn("This is the disk planted-disk-1 in resource group meternaut-test-rg, subscription bbbbbbbb.", main.text())
-        self.assertIn("This change cannot be undone. Nothing is changed until you confirm here.", main.text())
+        self.assertIn("This change cannot be undone.", main.text())
         self.assertNotIn("sign in", main.text().lower(), "the sign-in is not on the page, and not on a button")
-        self.assertEqual(main.text().count("own permissions"), 1, "who makes the change is said once")
+        self.assertNotIn("own permissions", main.text(), "who makes the change is not said")
         self.assertNotIn("?", main.text())
 
     def test_the_place_is_said_with_the_name_of_the_subscription_when_it_is_known_and_not_by_the_start_of_its_id(self):
@@ -1331,7 +1323,8 @@ class AgainstTheLoop(unittest.TestCase):
         before = snapshot(self.console.store)
         reply = self.console.submit(main, "Do not delete it", code="AAAAAAAA")
         self.assertEqual(reply.status, 409)
-        self.assertIn("This request changed. Nothing is approved. A new message will bring the new request and its code.", reply.content)
+        self.assertIn("A new message brings the new request and its code.", reply.content)
+        self.assertEqual(reply.headings(1), ["This request changed"])
         self.assertEqual(snapshot(self.console.store), before)
 
     def test_a_missing_or_wrong_token_changes_nothing(self):
@@ -1386,7 +1379,7 @@ class AgainstTheLoop(unittest.TestCase):
         self.assertEqual(reply.headings(1), ["Noted"])
         self.assertEqual(self.console.store.plan_get("plan0001").state, "open")
         page = self.console.get("/ok/plan0001")
-        self.assertIn("You chose to decide later. Nothing has changed.", page.content)
+        self.assertIn("You chose to decide later.", page.content)
         self.assertEqual(self.console.submit(page.forms()[0], "Do not delete it").status, 200)
         self.assertEqual(self.console.store.plan_get("plan0001").state, "declined")
 
@@ -1568,8 +1561,8 @@ class TheListsOfAPersonTheLadderCameToReadOneIndex(unittest.TestCase):
                 self.fill(console, who, 3)
                 start, history = console.get("/", oid=who), console.get("/history", oid=who)
                 self.assertEqual((start.status, history.status), (200, 200))
-                for page, sentence in ((start, "Meternaut cannot read the open requests now. Nothing has changed."), (start, "Meternaut cannot read the recent decisions now. Nothing has changed."),
-                                       (history, "Meternaut cannot read the requests now. Nothing has changed.")):
+                for page, sentence in ((start, "The open requests cannot be read now."), (start, "The recent decisions cannot be read now."),
+                                       (history, "The requests cannot be read now.")):
                     self.assertIn(sentence, page.content)
                 self.assertNotIn("Nothing waits for you", start.content)
                 self.assertNotIn("Nothing has happened", history.content)

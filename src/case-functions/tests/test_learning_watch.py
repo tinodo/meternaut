@@ -59,13 +59,13 @@ class TheCaseOfTheInvestigationKeepsWhatItLearned(unittest.TestCase):
         self.assertEqual(h.result.needs_human, 1)
         self.assertEqual(h.result.proposed, 0)
 
-    def test_the_brief_of_a_held_case_says_that_both_ais_agreed_and_that_history_held_it_and_is_low(self):
+    def test_the_brief_of_a_held_case_says_that_a_second_review_agreed_and_that_history_held_it_and_is_low(self):
         h = self.go(1, 5)
         case = h.store.case_get(key_of(resource(1)))
         (plan,) = h.store.plans_open()
         found = build_brief(case, plan, None, (), now=h.clock(), may_answer=True)
         self.assertEqual(found.confidence.level, "Low")
-        self.assertIn("Both AIs agree", found.confidence.because)
+        self.assertIn("A second review agreed", found.confidence.because)
         self.assertIn("past requests like this were rarely approved, so a person has to decide", found.confidence.because.lower())
         self.assertEqual(found.past, "Of 6 past cases like this, 1 was approved.")
         self.assertNotIn("past cases like this", found.doubt.lower(), "the note of code is not a doubt of the second AI")
@@ -162,7 +162,7 @@ class TheLineOnEveryRender(unittest.TestCase):
             with self.subTest(path=path):
                 text = console.get(path).content.replace("What the AI checked and learned", "")  # the name of the ledger in the Details (the rescue plan's own words) is the one place that says it
                 self.assertIn(self.LINE, text)
-                self.assertLess(text.index("Why it is not sure"), text.index(self.LINE))
+                self.assertLess(text.index("Confidence"), text.index(self.LINE))
                 self.assertEqual(text.count("past cases like this"), 1)
                 for private in ("calibrat", "lesson", "boomerang", "digest", "learned"):
                     self.assertNotIn(private, text.lower())

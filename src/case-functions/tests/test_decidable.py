@@ -6,10 +6,10 @@ so is every quote of an AI or of the estate) and must say six things in its own 
 
   a. what it is about: the name of the thing and what kind of thing it is;
   b. the finding: why it is a lead, in a fixed phrase of code, with a fact that was measured, or as what Azure Advisor says, and never only that it is "worth a closer look";
-  c. what is asked of the person, in one sentence ("You are asked whether ...");
+  c. what is asked of the person: in one sentence on the card and in the letter ("You are asked whether ..."), and on the page, whose title says it, by a button for each answer that the person has;
   d. what it saves a year and what that rests on, in plain words (a request without a figure is a defect, and none is asked: brief.why_not_ask);
-  e. what was not checked, where the figure rests on an assumption, an estimate or a list price;
-  f. that nothing changes in Azure, or what exactly changes.
+  e. what is assumed or still to be confirmed, where the figure rests on an assumption, an estimate or a list price ("Assumed: ...", "Still to confirm: ...");
+  f. what exactly changes in Azure, for a change ("Deletes the disk x in resource group y."); advice says nothing of it, and never that nothing changes (AGENTS.md rule 43).
 
 A kind that cannot meet a question is not hidden: GAPS names it, with the reason, and the test fails when a gap closes (remove it) and when a new one opens. Each question is shown to catch its fault
 by a mutation: the sentence is taken out of what a person reads, and the question then fails.
@@ -61,7 +61,7 @@ class Kind:
     now: object = NOW
     decisions: tuple = ()
     viewer: str = ""
-    verb: str = ""  # what Azure does, for a change, in the words of the sentence that says it: "deletes", "stops", "changes the size of"
+    verb: str = ""  # what is done, for a change, in the words of the sentence that says it: "deletes", "stops", "changes the size of"
     nobody_asked: tuple[str, ...] = ()  # the surfaces on which nobody can act (a person who confirmed already, a request with no second approver), so that nothing is asked on them
 
     def brief(self):
@@ -180,7 +180,7 @@ FINDINGS = {  # what the finding that leads to each family says, as the check of
 }
 
 
-VERBS = {  # what Azure does in each family, as the sentence says it ("Azure deletes the disk x in resource group y"): the literal words, so that "changes" does not do for a deletion
+VERBS = {  # what is done in each family, as the sentence says it ("Deletes the disk x in resource group y"): the literal words, so that "changes" does not do for a deletion
     "stop-vm": "stops", "delete-disk": "deletes", "delete-public-ip": "deletes", "delete-idle-resource": "deletes", "resize-vm": "changes the size of", "change-disk-tier": "changes the type of",
     "scale-vpn-gateway": "changes the scale units of"}
 OTHER_APPROVER = "22222222-2222-2222-2222-222222222222"
@@ -273,11 +273,11 @@ DETECTOR_FACTS = {state[1] for state in brief_mod.DETECTOR_STATE.values()}  # wh
 MEASURED = re.compile(r"\d[\d,.]*(?:%|\s\w+)? in \d+ days?")  # "2,929 in 30 days", "3.2% in 30 days", "3.2 percent in 30 days": a value that a tool measured, over a period
 ADVISOR = re.compile(r"What to look at|Azure Advisor says")  # what Azure Advisor says is the finding: not "a recommendation of Azure Advisor", which is how the sentence of what is asked names it
 ASKED = re.compile(r"You are asked (?:whether|to) [^.?!]+[.?!]")
-SAVES = re.compile(r"(?:could save|saves) about \$[\d,]+ a year")
+SAVES = re.compile(r"(?:could save|saves|estimates a saving of) about \$[\d,]+ a year", re.I)
 RESTS_ON = re.compile(r"bill|assum|estimate|list price|Advisor|Cost Management|proposal|proposes|paid|AI says", re.I)
 ASSUMES = re.compile(r"assum|estimate|list price|Advisor|proposal|proposes|AI says|AI's choice|AI's own", re.I)
-CHECKED = re.compile(r"did not check(?! the wording)|did not read|has not checked|have not checked|not checked|nobody checked|could not check|cannot check", re.I)  # "did not check the wording" is said of every quote of an AI and answers no question of the figure
-NOTHING = re.compile(r"changes? nothing in Azure", re.I)
+OPEN = re.compile(r"Assumed:|Still to confirm:|assumed to|is not read|No (?:review|AI) looked at it", re.I)  # what is assumed, what is still to be confirmed, what was not read, and that nobody looked at an estimate of Azure Advisor
+NOTHING = re.compile(r"changes? nothing in Azure", re.I)  # the sentence that AGENTS.md rule 43 threw out
 
 
 def what_it_is_about(shown: Rendered, kind: Kind) -> list[str]:
@@ -295,7 +295,22 @@ def the_finding(shown: Rendered, kind: Kind) -> list[str]:
     return ["it says that a closer look is worth it, and not why: no reason of code, no measured fact and no word of Azure Advisor"]
 
 
+def answers_of(shown: Rendered) -> list[str]:
+    """The buttons of the form of a page, which say what each answer does."""
+    blocks = seen(shown)
+    start = next((index for index, block in enumerate(blocks) if block.kind == "heading" and block.text == "Your answer"), None)
+    return [] if start is None else [block.text for block in blocks[start:] if block.kind == "button"]
+
+
+def without_buttons(shown: Rendered) -> Rendered:
+    """What a person reads of a page when its buttons are gone."""
+    return dataclasses.replace(shown, blocks=tuple(block for block in shown.blocks if block.kind != "button"))
+
+
 def what_is_asked(shown: Rendered, kind: Kind) -> list[str]:
+    if shown.kind == "page":  # the title of the page says what is asked and the buttons say what each answer does: one for each answer that this person has, and none that approves for a person who cannot act
+        offered, answers = answers_of(shown), kind.brief().answers
+        return [] if len(offered) == len(answers) else [f"it offers {len(offered)} buttons for {len(answers)} answers"]
     found = ASKED.findall(text_of(shown))
     if shown.kind in kind.nobody_asked:  # nobody can act here, and a person who cannot act is asked nothing: the lines of the stage say what is true, and this question is not asked of them
         return [] if not found else ["it asks a person who cannot act what to decide"]
@@ -319,17 +334,16 @@ def what_it_saves(shown: Rendered, kind: Kind) -> list[str]:
 
 
 def what_was_not_checked(shown: Rendered, kind: Kind) -> list[str]:
-    found = lead_and_basis(shown)
-    if found is None or not ASSUMES.search(found[1]):
+    if not ASSUMES.search(kind.brief().saving.basis):  # the brief says whether the figure rests on an assumption, an estimate or a list price, whatever a surface leaves out
         return []
-    return [] if CHECKED.search(text_of(shown)) else ["the saving rests on an assumption, an estimate or a list price, and nothing says what was not checked"]
+    return [] if OPEN.search(text_of(shown)) else ["the saving rests on an assumption, an estimate or a list price, and nothing says what is assumed or still to be confirmed"]
 
 
 def what_changes(shown: Rendered, kind: Kind) -> list[str]:
     text = text_of(shown)
-    if kind.change:  # a change says what Azure does to the thing, in a sentence of its own, with the verb of the family ("Azure deletes the disk planted-disk-1 in resource group ..."): "changes" does not do for a deletion
-        return [] if re.search(rf"Azure {re.escape(kind.verb)} [^.]*{re.escape(kind.thing)}", text) else ["it does not say what exactly changes in Azure"]
-    return [] if NOTHING.search(text) else ["it does not say that nothing changes in Azure"]
+    if kind.change:  # a change says what is done to the thing, in a sentence of its own, with the verb of the family ("Deletes the disk planted-disk-1 in resource group ..."): "Changes" does not do for a deletion
+        return [] if re.search(rf"{re.escape(kind.verb.capitalize())} [^.]*{re.escape(kind.thing)}", text) else ["it does not say what exactly changes in Azure"]
+    return ["it says that nothing changes in Azure: that is no fact about the request (AGENTS.md rule 43)"] if NOTHING.search(text) else []  # advice has nothing to say here: its buttons say what each answer does
 
 
 QUESTIONS = {"about": what_it_is_about, "finding": the_finding, "asked": what_is_asked, "saves": what_it_saves, "not checked": what_was_not_checked, "changes": what_changes}
@@ -468,23 +482,7 @@ MAIN_WORDS = {  # what the approval letter of each kind measured on main (f84596
     "change, two people, first stage": 165, "change, two people, second stage": 165, "change, two people, mine stage": 165,
     "change, two people, stale stage": 165, "change, two people, alone stage": 165,
     "advice, a setting that Meternaut cannot change": 268, "advice, a gateway with no setting to change": 267}  # the two kinds of the invented gateway are new (20 November 2026), so their size is the one that they have: 276 and 265 when they were added, and 268 and 267 after the paragraph under the figure was made shorter and the answer said that the AI named no setting; the four kinds of Azure Advisor with no figure are no kinds here: nobody is asked about them, so there is no letter to hold to a size
-ASKS_WHAT_IT_DOES = "the sentence of what is asked names what Meternaut would do (whether to let Meternaut make this change) in the place of whether to approve this change"
-RATE_AND_NO_SETTING = "the figure says which rate the cost is, and what an answer does says that the AI named no setting that Meternaut could check"
-NOT_KNOWN_FIRST = "what could go wrong says what was measured of the use of the resource and that it does not show what depends on it"
-RATE_AND_ONLY_COUNT = "the figure says which rate the cost is, and what an answer does says that Meternaut cannot make a commitment because it only lowers a count of units"
-GREW = {  # the kinds whose letter is longer than it was on main, by how many words, and for which sentence that a person needs to decide
-    "advice, a switch with names": (7, "the figure says which rate the cost is, what could go wrong says that nothing was measured of its use, and what an answer does says that Meternaut cannot make a switch because it only lowers a count of units"),
-    "advice, reduce (an assumed share)": (11, f"{RATE_AND_NO_SETTING}, and {NOT_KNOWN_FIRST}"),
-    "advice, reduce (a number that a tool read)": (44, f"the figure says what the bill shows, what the AI says that the change does to it and which number Meternaut checked, and which kind of resource it is about; what an answer does says that the AI named no setting that Meternaut could check, and {NOT_KNOWN_FIRST}"),
-    "advice, remove": (7, f"the title and the question say that part of it is removed, what an answer does says that Meternaut cannot make a removal because it only lowers a count of units, and {NOT_KNOWN_FIRST}"),
-    "advice, schedule": (41, f"the figure says which kind of resource it is about, which rate the cost is, on how many days of how many the change turns the resource off and which numbers are the AI's; what an answer does says that Meternaut cannot make a schedule because it only lowers a count of units, and {NOT_KNOWN_FIRST}"),
-    "advice, commit": (4, RATE_AND_ONLY_COUNT),
-    "advice, a group of many resources": (18, "the row that says why the finding is a lead, which rate the cost is, and what could go wrong says that nothing was measured of their use"),
-    "change, stop-vm": (15, f"{ASKS_WHAT_IT_DOES}, and the Undo row says all of the undo of the family (a start can fail when the region has no room for the size), which it cut in the middle of a word"), "change, resize-vm": (6, ASKS_WHAT_IT_DOES), "change, change-disk-tier": (7, ASKS_WHAT_IT_DOES), "change, delete-disk": (7, ASKS_WHAT_IT_DOES),
-    "change, delete-public-ip": (9, ASKS_WHAT_IT_DOES), "change, two people, first stage": (9, ASKS_WHAT_IT_DOES),
-    "change, two people, second stage": (9, ASKS_WHAT_IT_DOES), "change, two people, mine stage": (9, ASKS_WHAT_IT_DOES), "change, two people, stale stage": (9, ASKS_WHAT_IT_DOES),
-    "advice, a setting that Meternaut cannot change": (19, f"the sentence about the other ways says how each figure was made: worked out from the bill, the AI's estimate or not priced; {NOT_KNOWN_FIRST}"),
-    "advice, a gateway with no setting to change": (8, f"what an answer does says that the AI named no setting that Meternaut could check, and {NOT_KNOWN_FIRST}")}
+GREW: dict[str, tuple[int, str]] = {}  # the kinds whose letter is longer than it was on main, by how many words, and for which sentence that a person needs to decide: none is, since the sentences that said what Meternaut does and does not do are gone (AGENTS.md rule 43)
 
 
 class AMeasurementSaysOnHowManyDaysItHadAValueOnlyWhenNotEveryDayDid(unittest.TestCase):
@@ -526,30 +524,43 @@ class TheFirstOfTwoPeopleIsAskedToConfirmAndTheSecondToApprove(unittest.TestCase
 
     WHAT = "delete the unattached disk planted-disk-1 in group meternaut-fam-rg"  # what Meternaut would do, in the words of the title
     CONFIRM = f"You are asked whether to confirm that Meternaut may {WHAT}."
-    APPROVE = f"You are asked whether to let Meternaut {WHAT}."
+    APPROVE = f"You are asked whether to {WHAT}."
+    CONFIRM_BUTTON = "Confirm: a second person approves next"  # the page has no such sentence: its title says what is asked, and its first button says what the answer does
+    APPROVE_BUTTON = "Delete the disk"
 
     def test_the_first_and_a_person_whose_confirmation_went_stale_are_asked_to_confirm_on_the_page_the_card_and_the_letter(self):
         for stage in ("first", "stale"):
             kind = a_kind(f"change, two people, {stage} stage")
             for surface, shown in surfaces(kind).items():
                 with self.subTest(stage, surface=surface):
-                    self.assertIn(self.CONFIRM, text_of(shown))
-                    self.assertNotIn(self.APPROVE, text_of(shown))
+                    if surface == "page":
+                        self.assertEqual(answers_of(shown)[0], self.CONFIRM_BUTTON)
+                        self.assertNotIn(self.APPROVE_BUTTON, answers_of(shown))
+                    else:
+                        self.assertIn(self.CONFIRM, text_of(shown))
+                        self.assertNotIn(self.APPROVE, text_of(shown))
 
     def test_the_second_is_asked_to_approve_on_the_page_and_the_card(self):
         kind = a_kind("change, two people, second stage")
-        for surface in ("page", "card"):
-            with self.subTest(surface):
-                text = text_of(surfaces(kind)[surface])
-                self.assertIn(self.APPROVE, text)
-                self.assertNotIn("to confirm that Meternaut may", text)
+        with self.subTest("page"):
+            self.assertEqual(answers_of(surfaces(kind)["page"])[0], self.APPROVE_BUTTON)
+            self.assertNotIn(self.CONFIRM_BUTTON, answers_of(surfaces(kind)["page"]))
+        with self.subTest("card"):
+            text = text_of(surfaces(kind)["card"])
+            self.assertIn(self.APPROVE, text)
+            self.assertNotIn("to confirm that Meternaut may", text)
 
     def test_a_person_who_cannot_act_is_asked_nothing_and_the_lines_of_the_stage_say_what_is_true(self):
-        for stage, says in (("mine", "You confirmed the request"), ("alone", "so nobody can approve it")):
+        said = {"mine": {"page": r"You confirmed this request on .+\. A second person has to approve it\.", "card": r"Needs two approvers\. You confirmed .+\. A second person approves\."},
+                "alone": {"page": "so nobody can approve it", "card": "so nobody can approve it"}}
+        buttons = {"mine": ["Do not delete it", "Not mine: find the right owner"],  # no button that confirms or approves
+                   "alone": ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"]}
+        for stage in ("mine", "alone"):
             kind = a_kind(f"change, two people, {stage} stage")
             for surface in ("page", "card"):
                 with self.subTest(stage, surface=surface):
-                    self.assertIn(says, text_of(surfaces(kind)[surface]))
+                    self.assertRegex(text_of(surfaces(kind)[surface]), said[stage][surface])
+            self.assertEqual(answers_of(surfaces(kind)["page"]), buttons[stage], stage)
             for surface in kind.nobody_asked:
                 with self.subTest(stage, nobody_asked=surface):
                     self.assertEqual(ASKED.findall(text_of(surfaces(kind)[surface])), [])
@@ -561,20 +572,20 @@ class TheFirstOfTwoPeopleIsAskedToConfirmAndTheSecondToApprove(unittest.TestCase
             _RENDERED.pop(kind.name, None)
             try:
                 with mock.patch.object(brief_mod, "ASKED_BY_STAGE", {}):
-                    for surface in kind.nobody_asked:
+                    for surface in (name for name in kind.nobody_asked if name != "page"):  # the page has no sentence of what is asked
                         with self.subTest(stage, surface=surface):
                             self.assertEqual(what_is_asked(surfaces(kind)[surface], kind), ["it asks a person who cannot act what to decide"])
             finally:
                 _RENDERED.pop(kind.name, None)
 
-    def test_the_sentence_is_made_in_one_place_and_without_it_the_three_surfaces_ask_nothing(self):
+    def test_the_sentence_is_made_in_one_place_and_without_it_the_card_and_the_letter_ask_nothing(self):
         kind = a_kind("change, two people, first stage")
         _RENDERED.pop(kind.name, None)
         try:
             with mock.patch.object(brief_mod, "ASKED_BY_STAGE", {**brief_mod.ASKED_BY_STAGE, "first": ""}):
-                for surface, shown in surfaces(kind).items():
+                for surface in ("card", "letter"):
                     with self.subTest(surface):
-                        self.assertTrue(what_is_asked(shown, kind))
+                        self.assertTrue(what_is_asked(surfaces(kind)[surface], kind))
         finally:
             _RENDERED.pop(kind.name, None)
 
@@ -649,12 +660,12 @@ class EachQuestionCatchesItsFault(unittest.TestCase):
         kind = a_kind(name)
         return kind, surfaces(kind)[surface]
 
-    def fails(self, name: str, question: str, mutation: re.Pattern | str):
-        for surface in SURFACES:
+    def fails(self, name: str, question: str, mutation: re.Pattern | str | Callable[[Rendered], Rendered], on: tuple[str, ...] = SURFACES):
+        for surface in on:
             with self.subTest(question, surface=surface):
                 kind, shown = self.shown(name, surface)
                 self.assertEqual([], QUESTIONS[question](shown, kind), "it passes with the sentence")
-                self.assertTrue(QUESTIONS[question](without(shown, mutation), kind), "and fails without it")
+                self.assertTrue(QUESTIONS[question](mutation(shown) if callable(mutation) else without(shown, mutation), kind), "and fails without it")
 
     def test_what_it_is_about(self):
         kind = a_kind(self.MACHINE)
@@ -666,37 +677,42 @@ class EachQuestionCatchesItsFault(unittest.TestCase):
         self.fails("Azure Advisor, one machine", "finding", r"What to look at|Azure Advisor says")  # the sentence of what is asked names Azure Advisor too, and is not the finding
 
     def test_what_is_asked(self):
-        self.fails(self.MACHINE, "asked", ASKED)
-        self.fails(self.DISK, "asked", ASKED)
+        for name in (self.MACHINE, self.DISK):
+            self.fails(name, "asked", ASKED, ("card", "letter"))
+            self.fails(name, "asked", without_buttons, ("page",))  # the page has no such sentence: its title says what is asked and its buttons say what each answer does
 
     def test_what_it_saves(self):
         self.fails(self.MACHINE, "saves", SAVES)
         self.fails(self.MACHINE, "saves", RESTS_ON)
 
     def test_what_was_not_checked(self):
-        self.fails(self.MACHINE, "not checked", "That is the AI's own assumption, and Meternaut did not check it")  # the caption of a quote ("Meternaut did not check the wording.") is no answer
-        self.fails("Azure Advisor, one machine", "not checked", "did not check that what it covers will keep running|did not check Advisor's estimate")
+        self.fails(self.MACHINE, "not checked", "Assumed:")  # the sentence that says what is assumed
+        self.fails("Azure Advisor, one machine", "not checked", "No review looked at it|No AI looked at it")
 
     def test_what_changes(self):
-        self.fails(self.MACHINE, "changes", NOTHING)
-        self.fails(self.DISK, "changes", "Azure deletes the disk planted-disk-1")
+        self.fails(self.DISK, "changes", "Deletes the disk planted-disk-1")
+        kind = a_kind(self.MACHINE)
+        for surface, shown in surfaces(kind).items():
+            with self.subTest(surface):
+                self.assertEqual([], what_changes(shown, kind), "advice has nothing to say of a change that is made: its buttons say what each answer does")
+                self.assertTrue(what_changes(reworded(shown, "Could save", "Changes nothing in Azure. Could save"), kind), "and it never says that nothing changes")
 
     def test_what_changes_needs_the_verb_of_the_family_and_not_any_verb(self):
         kind = a_kind(self.DISK)
         for surface, shown in surfaces(kind).items():
             with self.subTest(surface):
                 self.assertEqual([], what_changes(shown, kind))
-                self.assertTrue(what_changes(reworded(shown, "Azure deletes the disk", "Azure changes the disk"), kind), "a deletion that is said as a change is not what changes")
+                self.assertTrue(what_changes(reworded(shown, "Deletes the disk", "Changes the disk"), kind), "a deletion that is said as a change is not what changes")
 
-    def test_a_sentence_that_is_taken_out_of_the_code_is_taken_out_of_the_three_surfaces(self):
-        # The sentence of what is asked is made in one place (brief.ASKED for advice, brief.ASKED_CHANGE for a change): empty it, and the page, the card and the letter all fail.
+    def test_a_sentence_that_is_taken_out_of_the_code_is_taken_out_of_the_card_and_the_letter(self):
+        # The sentence of what is asked is made in one place (brief.ASKED for advice, brief.ASKED_CHANGE for a change): empty it, and the card and the letter fail. The page has none.
         for name, constant in ((self.MACHINE, "ASKED"), (self.DISK, "ASKED_CHANGE")):
             kind = a_kind(name)
             _RENDERED.pop(kind.name, None)
             try:
                 with mock.patch.object(brief_mod, constant, ""):
-                    for surface, shown in surfaces(kind).items():
+                    for surface in ("card", "letter"):
                         with self.subTest(name, surface=surface):
-                            self.assertTrue(what_is_asked(shown, kind), f"{surface} still says what is asked")
+                            self.assertTrue(what_is_asked(surfaces(kind)[surface], kind), f"{surface} still says what is asked")
             finally:
                 _RENDERED.pop(kind.name, None)

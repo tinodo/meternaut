@@ -20,7 +20,7 @@ from test_second_approver import FIRST, SECOND, TwoFlow
 
 STRIPPED = {"left-by-the-job": "Ignore"}  # an outside job leaves one tag of its own and nothing else
 PLANTED = {"meternaut-planted": "demo"}
-OWNERS_WORDS = "Meternaut did not change the disk: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk. Nothing was changed."
+OWNERS_WORDS = "The disk was not changed: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk."
 
 
 class TheFlow(Flow):
@@ -138,7 +138,7 @@ class TheOwnersCase(TheFlow):
         self.azure.fail_reads = True
         result = self.whole()
         self.assertEqual((result.ok, result.kind), (False, "stopped"))
-        self.assertIn("Nothing was changed.", result.message)
+        self.assertEqual(result.message, "The disk was not changed: the resource could not be read (500).")
         self.assertEqual(self.stored(), ("open", "withdrawn", "awaiting_ok"))
         self.azure.fail_reads = False
         self.assertEqual(self.whole().kind, "ran")

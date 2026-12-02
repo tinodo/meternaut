@@ -61,4 +61,4 @@ def problem(plan: PlanRecord, approved: str) -> str:
 
 def refusal(problem_text: str) -> str:
     """The plain words for a page that refuses an approval because of `problem`."""
-    return f"This request cannot be approved: {problem_text}. Nothing is approved. A new message will bring a new request and its code."
+    return f"This request cannot be approved: {problem_text}. A new message brings a new request and its code."

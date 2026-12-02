@@ -229,7 +229,7 @@ class WhatFollowsThePage(unittest.TestCase):
         sent = console.submit(reply.form("/ok/plan0001"))
         self.assertEqual(sent.status, 200)
         self.assertEqual(sent.headings(1), ["Declined"])
-        self.assertIn("Declined. Nothing has changed. The request is closed.", sent.content)
+        self.assertIn("Declined. The request is closed.", sent.content)
         self.assertEqual(console.store.plan_get("plan0001").state, "declined")
         self.assertEqual([(d.decision, d.approver_oid) for d in console.store.decisions_of_plan("plan0001")], [("decline", TINO)])
         self.assertIsNone(console.store.nonce_peek(query["token"], TINO, "plan0001"), "the form used the token up")
@@ -284,7 +284,7 @@ class WhenTheButtonCannotBeUsed(unittest.TestCase):
     def stale(self, reply):
         self.assert_nothing_is_sent(reply, 409)
         self.assertEqual(reply.headings(1), ["This button cannot be used now"])
-        self.assertIn("It was used already, it ran out of time, or the request changed since the card was sent. Nothing was changed.", reply.content)
+        self.assertIn("The button was used already, ran out of time, or the request changed since the card was sent. The request has its own page, where you can answer it.", reply.content)
         self.assertEqual([(a.attrs["href"], a.text()) for a in reply.main.find_all("a")], [("/ok/plan0001", "Open the request")])
 
     def test_a_token_that_is_not_one_was_used_belongs_to_somebody_else_or_is_for_another_answer(self):
@@ -318,7 +318,7 @@ class WhenTheButtonCannotBeUsed(unittest.TestCase):
         reply = console.get("/ok/plan0001/approve", query=token_for(console, "plan0001", "approve", code="AAAA1111"))
         self.assert_nothing_is_sent(reply, 409)
         self.assertEqual(reply.headings(1), ["This request changed"])
-        self.assertIn("This request changed. Nothing is approved. A new message will bring the new request and its code.", reply.content)
+        self.assertIn("A new message brings the new request and its code.", reply.content)
         reply = console.get("/ok/plan0001/approve", query={"token": token_for(console, "plan0001", "approve")["token"]})
         self.assertEqual(reply.headings(1), ["This request changed"], "no code is a code that is not the plan's")
 
@@ -375,7 +375,7 @@ class WhenTheButtonCannotBeUsed(unittest.TestCase):
         for oid in (MAYA, OPS):
             reply = console.get("/ok/plan0001/decline", query=token_for(console, "plan0001", "decline", oid=oid), oid=oid)
             self.assert_nothing_is_sent(reply, 403)
-            self.assertEqual(reply.headings(1), ["Meternaut cannot take your OK on this request."], oid)
+            self.assertEqual(reply.headings(1), ["You cannot answer this request."], oid)
         nothing = console.get("/ok/nothing/decline", query=query)
         self.assert_nothing_is_sent(nothing, 404)
 
@@ -399,7 +399,7 @@ class WhenTheButtonCannotBeUsed(unittest.TestCase):
         reply = console.get("/ok/plan0001/decline", query=query)
         self.assertEqual(reply.status, 503)
         self.assertEqual(script_of(reply), [])
-        self.assertIn("Meternaut cannot reach its records", reply.content)
+        self.assertIn("The records cannot be reached", reply.content)
 
     def test_only_a_get_opens_the_page(self):
         console = seeded()
@@ -430,7 +430,7 @@ class WhenTheLookRefusesTheChange(unittest.TestCase):
                 self.assertEqual(reply.status, 409)
                 self.assertEqual(script_of(reply), [])
                 self.assertEqual(reply.headers["Content-Security-Policy"], layout.CSP)
-                self.assertIn("Meternaut will not change this disk now", reply.content)
+                self.assertIn("Cannot change this disk now", reply.content)
                 self.assertFalse(reply.has_button("Delete it"))
                 self.assertFalse(reply.has_button("Confirm (first of two)"))
                 self.assertIsNotNone(console.store.nonce_peek(query["token"], TINO, "plan0001"), "nothing was used up")

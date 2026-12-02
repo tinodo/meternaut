@@ -117,15 +117,14 @@ class TheBriefOfADeleteDisk(unittest.TestCase):
         self.assertEqual((b.kind, b.family, b.state, b.plan_id, b.case_id, b.plan_code), ("change", "delete-disk", "open", "plan0001", "case0001", "7F3K92QD"))
         self.assertEqual(b.headline, "Delete the unattached disk planted-disk-1 in group meternaut-test-rg")  # 1 what am I asked to decide
         self.assertEqual((b.saving.monthly, b.saving.level, b.saving.waiting_per_day), (7.17, "Expected", 0.24))  # 2 what do I get
-        self.assertEqual((b.confidence.level, b.confidence.because), ("High", "Confidence is high. Both AIs agree. Meternaut read the facts from Azure itself."))  # 3 how sure
+        self.assertEqual((b.confidence.level, b.confidence.because), ("High", "Confidence is high. A second review agreed."))  # 3 how sure
         self.assertEqual([f.label for f in b.facts], ["Cost, last 30 days", "State", "Locks and keep tags"])
-        self.assertEqual(b.change, "Azure deletes the disk planted-disk-1 in resource group meternaut-test-rg. Nothing else changes.")  # 4 what happens
-        self.assertEqual(b.who_acts, brief.WHO_ACTS)
-        self.assertIn("Meternaut holds no right of its own to change anything.", b.who_acts)
-        self.assertIn("still unattached, still tagged as planted by Meternaut, still in this resource group and not locked", b.rechecked)
+        self.assertEqual(b.change, "Deletes the disk planted-disk-1 in resource group meternaut-test-rg.")  # 4 what happens
+        self.assertEqual((b.who_acts, brief.WHO_ACTS), ("", ""), "no page says who makes the change")
+        self.assertEqual(b.rechecked, "Right before the delete: it is still unattached, in this resource group and not locked.")
         self.assertEqual((b.undo.reversible, b.undo.how), (False, "A deleted disk cannot be restored. A new, empty disk can be made."))  # 5 can it be undone
         self.assertEqual((b.risk.level, b.risk.text), ("medium", "If something still uses the disk, that use stops, and the data on it is lost for good."))  # 6 what could go wrong
-        self.assertEqual((b.owner.known, b.owner.text), (False, "Meternaut has not looked up who owns this resource yet."))  # 7 whose is it
+        self.assertEqual((b.owner.known, b.owner.text), (False, "Who owns this resource has not been looked up yet."))  # 7 whose is it
         self.assertEqual(b.answers, ("approve", "decline", "not_mine", "ask", "later"))  # 8 what are my choices
 
     def test_where_it_is_and_the_one_portal_address_that_is_made_from_the_id(self):
@@ -152,7 +151,7 @@ class TheBriefOfADeleteDisk(unittest.TestCase):
 
     def test_an_open_request_says_how_long_it_has_waited_with_whom_it_is_and_what_waiting_has_cost(self):
         waited = brief_of(make_case(), make_plan(created_at=at(days=-9)), may_answer=True).waiting
-        self.assertEqual((waited.days, waited.with_whom, waited.told, waited.put_off), (9, "the people who were asked first", (), 0))
+        self.assertEqual((waited.days, waited.with_whom, waited.told, waited.put_off), (9, "the people it was sent to", (), 0))
         self.assertTrue(waited.cost.startswith("Waiting 9 days at $"), waited.cost)
         self.assertIn("has cost about $", waited.cost, "what waiting has cost is the month shared out over the days, so it says about")
         self.assertIsNone(brief_of(make_case(), make_plan(state="declined")).waiting, "only an open request waits")
@@ -176,12 +175,11 @@ class TheBriefOfADeletePublicIp(unittest.TestCase):
         b = self.brief
         self.assertEqual((b.kind, b.family), ("change", "delete-public-ip"))
         self.assertEqual(b.headline, "Delete the unassigned public IP address planted-ip-1 in group meternaut-test-rg")
-        self.assertEqual(b.change, "Azure deletes the public IP address planted-ip-1 in resource group meternaut-test-rg. Nothing else changes.")
+        self.assertEqual(b.change, "Deletes the public IP address planted-ip-1 in resource group meternaut-test-rg.")
         self.assertEqual(b.undo.how, "A deleted public IP address cannot be restored. The address is released, and a new one can be made.")
         self.assertFalse(b.undo.reversible)
         self.assertEqual(b.risk.text, "If something still points at the address, that traffic stops, and the same address may not be given again.")
-        self.assertIn("reads the public IP address again", b.rechecked)
-        self.assertIn("still unassigned", b.rechecked)
+        self.assertEqual(b.rechecked, "Right before the delete: it is still unassigned, in this resource group and not locked.")
         self.assertEqual((b.saving.monthly, b.saving.waiting_per_day), (3.65, 0.12))
         self.assertEqual(b.where.kind, "Public IP address")
 
@@ -202,15 +200,15 @@ class TheBriefOfAdvice(unittest.TestCase):
         self.assertEqual((b.change, b.who_acts, b.rechecked), (brief.ADVICE_CHANGE, brief.ADVICE_WHO, ""), "a finding of the investigation that asks for a look and proposes no change: nothing changes in Azure")
         self.assertEqual((b.undo.reversible, b.undo.how), (True, ""), "an answer to advice changes nothing, so there is nothing to say about an undo")
         self.assertEqual(b.risk, brief.acting_risk(self.case), "the risk is that of doing what the title suggests, and answering changes nothing in Azure")
-        self.assertEqual((b.risk.level, b.risk.text), ("medium", 'The Percentage CPU metric was 3.2% in 30 days, which does not show what depends on it. The second AI says: "A monthly job may need the headroom."'),
-                         "what could go wrong is what was measured of the use and what the second AI doubts, and no stock sentence")
+        self.assertEqual((b.risk.level, b.risk.text), ("medium", 'The Percentage CPU metric was 3.2% in 30 days, which does not show what depends on it. Objection: "A monthly job may need the headroom."'),
+                         "what could go wrong is what was measured of the use and what the second review doubts, and no stock sentence")
         self.assertEqual(b.answers, ("approve", "decline", "not_mine", "ask", "later"))
         self.assertEqual(b.where.kind, "Virtual machine")
         self.assertEqual(b.where.portal_url, f"https://portal.azure.com/#resource{VM}")
 
     def test_its_saving_is_a_scenario_because_azure_advisor_or_a_change_to_a_smaller_size_has_no_cost_line_of_its_own(self):
         self.assertEqual((self.brief.saving.level, self.brief.saving.monthly), ("Scenario", 120.0))
-        self.assertIn("the bill of this resource does not back it", self.brief.saving.basis)
+        self.assertIn("The bill of this resource does not back it", self.brief.saving.basis)
 
     def test_how_sure_it_is_comes_from_what_the_origin_status_of_the_case_was(self):
         self.assertEqual(confidence_of(make_advice_case(status="needs_human"), make_advice()).level, "Low")
@@ -221,8 +219,8 @@ class TheBriefOfAdvice(unittest.TestCase):
     def test_what_became_of_a_request_of_advice_is_said_in_the_words_of_advice(self):
         found = {state: brief_of(self.case, make_advice(state=state), decisions=[make_decision(plan_id="plan0002", decision=decision, approver_name="Maya", reason=reason)]).outcome
                  for state, decision, reason in (("consumed", "approve", ""), ("declined", "decline", "figure-wrong"), ("withdrawn", "not_mine", ""))}
-        self.assertEqual((found["consumed"].title, found["consumed"].lines), ("Worth acting on", ("Maya said this is worth acting on.", "Nothing was changed in Azure.")))
-        self.assertEqual((found["declined"].title, found["declined"].lines), ("Not worth it", ("Maya said it is not worth acting on because the figure is wrong.", "Nothing changed.")))
+        self.assertEqual((found["consumed"].title, found["consumed"].lines), ("Worth acting on", ("Maya said this is worth acting on.",)))
+        self.assertEqual((found["declined"].title, found["declined"].lines), ("Not worth it", ("Maya said it is not worth acting on because the figure is wrong.",)))
         self.assertEqual((found["withdrawn"].title, found["withdrawn"].result), ("Not theirs", "Not theirs"))
         self.assertEqual(found["consumed"].result, "Worth acting on")
 
@@ -274,7 +272,7 @@ class TheConfidence(unittest.TestCase):
 
     def test_both_agree_nothing_fired_and_the_first_was_sure_is_high(self):
         found = confidence_of(make_case(confidence=0.91), make_plan())
-        self.assertEqual((found.level, found.because), ("High", "Confidence is high. Both AIs agree. Meternaut read the facts from Azure itself."))
+        self.assertEqual((found.level, found.because), ("High", "Confidence is high. A second review agreed."))
         self.assertEqual(confidence_of(make_case(confidence=None), make_plan()).level, "High")
 
     def test_a_first_ai_that_was_only_fairly_sure_makes_it_medium_and_one_that_was_not_sure_makes_it_low(self):
@@ -282,36 +280,35 @@ class TheConfidence(unittest.TestCase):
         self.assertEqual(confidence_of(make_case(confidence=0.85), make_plan()).level, "High")
         low = confidence_of(make_case(confidence=0.6), make_plan())
         self.assertEqual(low.level, "Low")
-        self.assertTrue(low.because.startswith("The AI is not sure (low confidence)."), low.because)
+        self.assertTrue(low.because.startswith("The first review was not sure (low confidence)."), low.because)
 
     def test_a_check_that_held_it_back_makes_it_low_and_is_named(self):
         found = confidence_of(make_case(guards=("locked", "keep-tag", "too-new")), make_plan())
         self.assertEqual(found.level, "Low")
-        self.assertEqual(found.because, " ".join(["Confidence is low. Both AIs agree. A check held it back.", brief.GUARD_WORDS["locked"], brief.GUARD_WORDS["keep-tag"],
-                                                  "Meternaut read the facts from Azure itself."]))
+        self.assertEqual(found.because, " ".join(["Confidence is low. A second review agreed. A check held it back.", brief.GUARD_WORDS["locked"], brief.GUARD_WORDS["keep-tag"]]))
 
     def test_a_finding_of_the_investigation_is_high_only_when_code_re_checked_every_number_that_the_ai_cited(self):
         investigated = dict(detector="investigation", status="proposed", confidence=0.9, facts={"metrics": {"A": 1, "B": 0}})
         self.assertEqual(confidence_of(make_case(**{**investigated, "facts": {"metrics": {"A": 1, "B": 0}, "citedMetrics": 2}})).level, "High")
         some = confidence_of(make_case(**{**investigated, "facts": {"metrics": {"A": 1, "B": 0}, "citedMetrics": 3}}))
-        self.assertEqual((some.level, some.because), ("Medium", "Confidence is medium. Both AIs agree. Meternaut checked the 3 numbers that the AI quoted against Azure, and 2 are right."))
+        self.assertEqual((some.level, some.because), ("Medium", "Confidence is medium. A second review agreed. 2 of 3 figures it cited match Azure."))
         one_of_three = confidence_of(make_case(**{**investigated, "facts": {"metrics": {"A": 1}, "citedMetrics": 3}}))
-        self.assertEqual(one_of_three.because, "Confidence is medium. Both AIs agree. Meternaut checked the 3 numbers that the AI quoted against Azure, and 1 is right.")
+        self.assertEqual(one_of_three.because, "Confidence is medium. A second review agreed. 1 of 3 figures it cited match Azure.")
         none = confidence_of(make_case(**{**investigated, "facts": {}}))
-        self.assertEqual((none.level, none.because), ("Low", "Confidence is low. Both AIs agree. The AI quoted no number that Meternaut could check."))
+        self.assertEqual((none.level, none.because), ("Low", "Confidence is low. A second review agreed. It cited no number that could be checked against Azure."))
         self.assertEqual(confidence_of(make_case(**{**investigated, "facts": {"metrics": {"A": 1}}})).because,
-                         "Confidence is high. Both AIs agree. Meternaut checked the one number that the AI quoted against Azure, and it is right.")
+                         "Confidence is high. A second review agreed. The figure it cited matches Azure.")
 
     def test_a_second_ai_that_did_not_agree_is_low_and_the_words_say_why(self):
         base = dict(status="needs_human", detector="investigation", facts={"metrics": {"A": 1}}, confidence=0.9)
         asked = ({"step": "investigator", "ok": True}, {"step": "skeptic", "ok": True})
         models = {"investigator": "m1", "skeptic": "m2"}
-        checked = "Meternaut checked the one number that the AI quoted against Azure, and it is right."
+        checked = "The figure it cited matches Azure."
         cases = (
-            ({"steps": asked, "objections": ("It may be needed.",), "models": models}, f"Confidence is low. A second AI doubted it. {checked}"),
-            ({"steps": asked, "objections": (), "models": models}, f"Confidence is low. The two AIs did not settle it. {checked}"),
-            ({"steps": ({"step": "investigator", "ok": True}, {"step": "skeptic", "ok": False}), "objections": (), "models": models}, f"Confidence is low. The second AI gave no verdict. {checked}"),
-            ({"steps": ({"step": "investigator", "ok": True},), "objections": (), "models": {"investigator": "m1", "skeptic": None}}, f"Confidence is low. Only one AI looked at it. {checked}"),
+            ({"steps": asked, "objections": ("It may be needed.",), "models": models}, f"Confidence is low. A second review doubted it. {checked}"),
+            ({"steps": asked, "objections": (), "models": models}, f"Confidence is low. The two reviews did not settle it. {checked}"),
+            ({"steps": ({"step": "investigator", "ok": True}, {"step": "skeptic", "ok": False}), "objections": (), "models": models}, f"Confidence is low. The second review gave no verdict. {checked}"),
+            ({"steps": ({"step": "investigator", "ok": True},), "objections": (), "models": {"investigator": "m1", "skeptic": None}}, f"Confidence is low. Only one review looked at it. {checked}"),
         )
         for changes, because in cases:
             with self.subTest(because=because):
@@ -320,7 +317,7 @@ class TheConfidence(unittest.TestCase):
 
     def test_a_status_that_has_moved_on_no_longer_says_what_the_second_ai_thought(self):
         found = confidence_of(make_case(status="declined"))
-        self.assertEqual(found.because, "Confidence is medium. Meternaut no longer has the verdict of the second AI. Meternaut read the facts from Azure itself.")
+        self.assertEqual(found.because, "Confidence is medium. The verdict of the second review is not on record.")
         self.assertEqual(found.level, "Medium")
 
     def test_no_case_means_no_record_of_the_review(self):
@@ -333,7 +330,7 @@ class TheConfidence(unittest.TestCase):
             self.assertTrue(held.startswith(brief.CODE_NOTES[3:]), "what code notes when it turns a deletion into a look is not a doubt of the second AI")
         notes = ("no measurement backs this finding: the tools returned no number", "the Investigator gave a confidence of 0.5, under the 0.7 that a proposal needs")
         found = confidence_of(make_case(status="needs_human", objections=notes, steps=({"step": "skeptic", "ok": True},), models={"skeptic": "m"}))
-        self.assertEqual(found.because, "Confidence is low. The two AIs did not settle it. Meternaut read the facts from Azure itself.")
+        self.assertEqual(found.because, "Confidence is low. The two reviews did not settle it.")
         self.assertEqual(doubt_of(make_case(objections=notes + ("A real doubt.",))), "A real doubt.")
         self.assertEqual(doubt_of(make_case(objections=notes, steps=({"step": "skeptic", "ok": True},))), "", "a note of code is not the doubt of the second AI, and code says nothing in its place")
 
@@ -422,7 +419,7 @@ class TheSaving(unittest.TestCase):
 
     def test_expected_when_cost_lines_back_it_with_the_cost_of_waiting(self):
         saving = brief_of(make_case(), make_plan(saving_usd_month=41.2, waiting_costs_usd_day=1.37)).saving
-        self.assertEqual((saving.monthly, saving.level, saving.basis, saving.waiting_per_day), (41.2, "Expected", "It is based on your bill for the last 30 days.", 1.37))
+        self.assertEqual((saving.monthly, saving.level, saving.basis, saving.waiting_per_day), (41.2, "Expected", "Based on your bill for the last 30 days.", 1.37))
         self.assertEqual(brief_of(make_case(), make_plan(saving_usd_month=30.0, waiting_costs_usd_day=None)).saving.waiting_per_day, 1.0, "a month of 30 days")
 
     def test_scenario_when_azure_advisor_or_a_proposed_change_is_the_only_basis(self):
@@ -450,7 +447,7 @@ class TheSaving(unittest.TestCase):
         nothing = brief_of(make_case(cost_usd_30d=0.0, cost_state="lines"), make_plan(saving_usd_month=0)).saving
         self.assertEqual(nothing.why_none, "Cost Management shows no cost for this in the last 30 days.")
         costly = brief_of(make_case(cost_usd_30d=848.75, saving_usd_month=None), make_plan(saving_usd_month=None)).saving
-        self.assertEqual((costly.monthly, costly.why_none), (None, "Nobody has worked out what a change would save."))
+        self.assertEqual((costly.monthly, costly.why_none), (None, "No saving has been worked out."))
         self.assertNotIn("could not read", costly.why_none, "a cost that is known is never said to be missing")
         self.assertEqual([none.specific, free.specific, costly.specific], [False, False, False], "that no saving was worked out from the cost that was read is not a reason of the finding's own")
         for bad in (-5.0, math.nan, math.inf, True, "7"):
@@ -512,7 +509,7 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
         b = brief_of(priced_case(), priced_plan())
         self.assertEqual((b.saving.monthly, b.saving.level), (30.0, "Scenario"))
         self.assertEqual(b.saving.basis, pricing.saved(priced_case().facts, 100.0, "thing").basis)
-        self.assertIn("the AI's own assumption", b.saving.basis)
+        self.assertIn("Assumed: 30 to 60 percent of that goes away.", b.saving.basis)
         self.assertEqual(b.saving.waiting_per_day, 1.0)
 
     def test_a_switch_is_a_scenario_whose_low_end_counts_and_the_words_of_the_figure_say_that_nobody_checked_that_the_alternative_fits(self):
@@ -525,7 +522,7 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
         b = brief_of(priced_case(facts=facts, cost_usd_30d=60.0), priced_plan(saving_usd_month=None, waiting_costs_usd_day=None))
         self.assertEqual((b.saving.monthly, b.saving.level), (22.5, "Scenario"), "600 hours at 0.0625 are 37.50 at list prices, and 30 at the rate of the bill: 22.50 to 30 saved, and the low end counts")
         self.assertIn("A switch to Small would cost about $37.50 a month for the same use, so it would save about $22.50 a month. Your bill pays about 80 percent of the list price of Meter 1.", b.saving.basis)
-        self.assertIn("Meternaut did not check whether this thing can be switched to it, or whether it has what this thing needs.", b.saving.basis)
+        self.assertIn("Still to confirm: whether this thing can be switched to it and has what it needs.", b.saving.basis)
         self.assertEqual(b.how, "Take the basic tier.")
 
     def test_the_age_of_the_list_that_a_switch_rests_on_is_in_the_basis_that_the_page_the_letter_and_the_card_show(self):
@@ -538,7 +535,7 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
                                   retail={"m1": 0.125}, offers={"m1": {"p1"}}, ages=ages)
             facts = {"basis": "oversized", "proposal": "change", "metrics": {}, pricing.KEY: pricing.digest(change, pricing.price(change, ("r1",), box, {"r1": 60.0}, None, lambda text: text), "r1")}
             said[name] = brief_of(priced_case(facts=facts, cost_usd_30d=60.0), priced_plan(saving_usd_month=None, waiting_costs_usd_day=None)).saving.basis
-        self.assertIn("Your bill pays about 80 percent of the list price of Meter 1 as it was 10 days ago. Meternaut prices Small both at its list price and at 80 percent of it.", said["a copy of 10 days"])
+        self.assertIn("Your bill pays about 80 percent of the list price of Meter 1 as it was 10 days ago. Small is priced both at its list price and at 80 percent of it.", said["a copy of 10 days"])
         self.assertNotIn(" ago", said["a read of the list"])
 
     def test_a_removal_follows_from_the_bill_alone_and_is_expected_and_the_figure_is_the_case_s_as_it_stands_now_and_not_the_older_one_of_its_plan(self):
@@ -566,7 +563,7 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
         self.assertEqual(both.monthly, 60.0)
         self.assertIn("Azure Advisor's $12.50 is not added", both.basis)
         only = brief_of(make_case(detector="investigation", recommendation="change"), make_plan()).saving
-        self.assertEqual((only.level, only.basis), ("Scenario", "It is Azure Advisor's own estimate, and the bill of this resource does not back it."))
+        self.assertEqual((only.level, only.basis), ("Scenario", "Azure Advisor's own estimate. The bill of this resource does not back it."))
 
     def test_the_lines_that_the_figure_rests_on_are_a_row_of_the_evidence_and_the_measurements_are_still_shown(self):
         facts = priced_case().facts
@@ -595,7 +592,7 @@ class TheFigureThatCodeWorkedOutFromTheBillLines(unittest.TestCase):
 
     def test_a_finding_that_is_worth_what_azure_advisor_says_still_takes_it_and_a_plain_case_keeps_the_figure_of_its_plan(self):
         advisor = brief_of(make_case(detector="investigation", recommendation="change"), make_plan(saving_usd_month=30.0)).saving
-        self.assertEqual((advisor.level, advisor.basis), ("Scenario", "It is Azure Advisor's own estimate, and the bill of this resource does not back it."))
+        self.assertEqual((advisor.level, advisor.basis), ("Scenario", "Azure Advisor's own estimate. The bill of this resource does not back it."))
         self.assertEqual(brief_of(make_case(), make_plan(saving_usd_month=30.0)).saving.monthly, 30.0)
 
     def test_a_figure_that_code_worked_out_never_switches_off_a_check_of_use_and_a_finding_with_one_still_says_something(self):
@@ -647,29 +644,29 @@ class TheReasonsThatAFindingNeedsAPerson(unittest.TestCase):
         base = dict(status="needs_human", detector="investigation", confidence=0.9, objections=(), guards=(), learned={"skeptic": "agree"})
         caution = ("A monthly job may need it.",)
         for changes, said in (({"guards": ("locked",)}, "A check held it back."),
-                              ({"guards": ("locked",), "objections": caution}, "A check held it back. The second AI agreed, with a caution."),
-                              ({"learned": {"skeptic": "disagree"}, "objections": caution}, "The second AI did not agree."),
-                              ({"learned": {"skeptic": "unsure"}}, "The second AI was not sure."),
-                              ({"learned": {"skeptic": "none"}}, "Only one AI looked at it."),
-                              ({"learned": {}, "objections": caution}, "The second AI raised an objection."),
-                              ({"confidence": 0.5}, "The first AI was not sure enough."), ({"guards": ("locked",), "confidence": 0.5}, "A check held it back. The first AI was not sure enough."),
+                              ({"guards": ("locked",), "objections": caution}, "A check held it back. A second review agreed, with a caution."),
+                              ({"learned": {"skeptic": "disagree"}, "objections": caution}, "A second review did not agree."),
+                              ({"learned": {"skeptic": "unsure"}}, "A second review was not sure."),
+                              ({"learned": {"skeptic": "none"}}, "Only one review looked at it."),
+                              ({"learned": {}, "objections": caution}, "A second review raised an objection."),
+                              ({"confidence": 0.5}, "The first review was not sure enough."), ({"guards": ("locked",), "confidence": 0.5}, "A check held it back. The first review was not sure enough."),
                               ({}, "")):
             with self.subTest(changes=changes):
                 self.assertEqual(brief.why_a_person(make_case(**{**base, **changes})), said)
 
     def test_the_words_about_how_sure_it_is_do_not_blame_a_second_ai_that_agreed_with_a_caution(self):
         agreed = make_case(status="needs_human", guards=("locked",), objections=("A monthly job may need it.",), learned={"skeptic": "agree"})
-        self.assertEqual(confidence_of(agreed).because.split(" A check held it back.")[0], "Confidence is low. The second AI agreed, with a caution.")
+        self.assertEqual(confidence_of(agreed).because.split(" A check held it back.")[0], "Confidence is low. A second review agreed, with a caution.")
         doubted = make_case(status="needs_human", guards=("locked",), objections=("A monthly job may need it.",), learned={"skeptic": "disagree"}, models={"investigator": "m1", "skeptic": "m2"},
                             steps=({"step": "investigator", "ok": True}, {"step": "skeptic", "ok": True}))
-        self.assertEqual(confidence_of(doubted).because.split(" A check held it back.")[0], "Confidence is low. A second AI doubted it.")
+        self.assertEqual(confidence_of(doubted).because.split(" A check held it back.")[0], "Confidence is low. A second review doubted it.")
 
 
 class TheRiskFollowsTheVerbOfTheTitle(unittest.TestCase):
     """The level of the risk of acting follows what the verb of the title does, and not what the basis of the finding would suggest; what could go wrong is said from the facts of the finding: what
     was measured of the use (or that nothing was) and what the second AI doubts, never a sentence that fits any request."""
 
-    NOTHING_MEASURED = f'{brief.NOT_MEASURED_USE} The second AI says: "It may hold data that somebody wants."'
+    NOTHING_MEASURED = f'{brief.NOT_MEASURED_USE} Objection: "It may hold data that somebody wants."'
 
     @staticmethod
     def case(action, rtype="microsoft.compute/virtualmachines", basis="low-usage"):
@@ -684,7 +681,7 @@ class TheRiskFollowsTheVerbOfTheTitle(unittest.TestCase):
                 measured = dataclasses.replace(case, facts={**case.facts, "metrics": {"Percentage CPU": 3.2}, "metricUnits": {"Percentage CPU": "Percent"}, "metricDays": {"Percentage CPU": 30},
                                                             "metricDaysWithData": {"Percentage CPU": 28}})
                 self.assertEqual(brief.acting_risk(measured).text,
-                                 'The Percentage CPU metric was 3.2% in 30 days, 28 of them with a value, which does not show what depends on it. The second AI says: "It may hold data that somebody wants."')
+                                 'The Percentage CPU metric was 3.2% in 30 days, 28 of them with a value, which does not show what depends on it. Objection: "It may hold data that somebody wants."')
 
     def test_a_removal_is_a_medium_risk_and_a_commitment_says_what_it_binds(self):
         removing = self.case("remove")
@@ -692,7 +689,7 @@ class TheRiskFollowsTheVerbOfTheTitle(unittest.TestCase):
         self.assertEqual(brief.acting_risk(removing), brief.Risk("medium", self.NOTHING_MEASURED, True))
         buying = self.case("commit")
         self.assertTrue(headline_of(ADVISE, "vm-1", "rg-a", buying.resource_type, "change", case=buying).startswith("Buy a commitment for the virtual machine"))
-        self.assertEqual(brief.acting_risk(buying), brief.Risk("high", "It commits you to pay for a term.", True))
+        self.assertEqual(brief.acting_risk(buying), brief.Risk("high", "You pay for the full term.", True))
 
     def test_a_removal_of_a_resource_that_others_share_is_a_high_risk_when_nothing_measured_its_use(self):
         # What was seen: the guard of cases/investigate.py (_hold_delete) holds only a proposal to delete, so a typed removal of a private endpoint is still titled "Remove ...".
@@ -719,8 +716,8 @@ class TheOwner(unittest.TestCase):
     def test_who_the_resource_probably_belongs_to_is_said_as_plain_facts(self):
         owner = owner_of(make_case(owner={"tagOwner": "alice@example.com", "tagName": "owner", "createdBy": "bob@example.com", "createdAt": "2026-03-01T08:00:00Z",
                                          "changedBy": "carol@example.com", "changedAt": "2026-10-01", "lookedUp": True}))
-        self.assertEqual((owner.known, owner.text), (True, "The tag names alice@example.com as the owner. It was created by bob@example.com on 1 March 2026. "
-                                                          "It was last changed by carol@example.com on 1 October 2026."))
+        self.assertEqual((owner.known, owner.text), (True, "The tag names alice@example.com as the owner. Created by bob@example.com on 1 March 2026. "
+                                                          "Last changed by carol@example.com on 1 October 2026."))
 
     def test_the_tag_is_named_once_and_by_its_own_name(self):
         self.assertEqual(owner_of(make_case(owner={"tagOwner": "platform", "tagName": "team", "lookedUp": True})).text, "The tag names platform as the team.")
@@ -734,7 +731,7 @@ class TheOwner(unittest.TestCase):
         self.assertEqual(brief.who_text("3f2a9c1e-5b7d-4e8a-9c3b-1d2e3f4a5b6c0"), "3f2a9c1e-5b7d-4e8a-9c3b-1d2e3f4a5b6c0", "more than an id is not an id")
         self.assertEqual(brief.who_text(None), "")
         text = owner_of(make_case(owner={"createdBy": guid, "changedBy": guid, "changedAt": "2026-10-01", "lookedUp": True})).text
-        self.assertEqual(text, "Nobody is named as the owner in its tags. An application created it. An application changed it on 1 October 2026.")
+        self.assertEqual(text, "No owner is named in its tags. Created by an application. Last changed by an application on 1 October 2026.")
         self.assertNotIn(guid.lower(), text.lower(), "the id of an application is in the Details of a page and nowhere else")
         row = [r for r in facts_of(make_case(owner={"changedBy": guid, "changedAt": "2026-10-01T08:00:00Z", "lookedUp": True})) if r.label == "Last change"]
         self.assertEqual([r.value for r in row], ["1 October 2026, by an application"])
@@ -742,18 +739,18 @@ class TheOwner(unittest.TestCase):
     def test_a_year_is_left_out_of_a_day_of_this_year_and_a_missing_owner_is_said_and_so_is_a_lookup_that_was_not_made(self):
         self.assertEqual((brief.day_text("2026-11-11", NOW), brief.day_text("2025-11-11T08:00:00Z", NOW), brief.day_text("2026-11-11"), brief.day_text("later", NOW)),
                          ("11 November", "11 November 2025", "11 November 2026", ""))
-        self.assertEqual(owner_of(make_case()), brief.OwnerLine(False, "Meternaut has not looked up who owns this resource yet."))
-        self.assertEqual(owner_of(None), brief.OwnerLine(False, "Meternaut has not looked up who owns this resource yet."))
-        self.assertEqual(owner_of(make_case(owner={"lookedUp": True})), brief.OwnerLine(False, "Nobody is named as the owner in its tags."))
+        self.assertEqual(owner_of(make_case()), brief.OwnerLine(False, "Who owns this resource has not been looked up yet."))
+        self.assertEqual(owner_of(None), brief.OwnerLine(False, "Who owns this resource has not been looked up yet."))
+        self.assertEqual(owner_of(make_case(owner={"lookedUp": True})), brief.OwnerLine(False, "No owner is named in its tags."))
         self.assertEqual(owner_of(make_case(owner={"lookedUp": True, "tagOwner": "   "})).known, False)
 
     def test_a_part_of_the_record_is_enough_and_a_key_that_is_not_known_is_left_out(self):
-        self.assertEqual(owner_of(make_case(owner={"createdBy": "bob@example.com", "somethingNew": "x", "lookedUp": True})).text, "Nobody is named as the owner in its tags. It was created by bob@example.com.")
-        self.assertEqual(owner_of(make_case(owner={"changedAt": "2026-10-01T08:00:00Z", "lookedUp": True})).text, "Nobody is named as the owner in its tags. It was last changed on 1 October 2026.")
+        self.assertEqual(owner_of(make_case(owner={"createdBy": "bob@example.com", "somethingNew": "x", "lookedUp": True})).text, "No owner is named in its tags. Created by bob@example.com.")
+        self.assertEqual(owner_of(make_case(owner={"changedAt": "2026-10-01T08:00:00Z", "lookedUp": True})).text, "No owner is named in its tags. Last changed on 1 October 2026.")
 
     def test_a_tag_is_not_all_that_the_line_says_when_the_activity_log_was_not_read(self):
         text = owner_of(make_case(owner={"tagOwner": "platform", "tagName": "team", "lookedUp": False})).text
-        self.assertEqual(text, "The tag names platform as the team. Meternaut did not look up who changed it.", "an owner tag must not read as if nobody had changed the resource")
+        self.assertEqual(text, "The tag names platform as the team. Who changed it was not looked up.", "an owner tag must not read as if nobody had changed the resource")
 
     def test_text_from_the_estate_is_data_and_is_made_safe_by_plain(self):
         owner = owner_of(make_case(owner={"tagOwner": "[mail me](javascript:alert(1)) https://evil.example\u202e", "createdBy": "x" * 500, "lookedUp": True}))
@@ -780,12 +777,11 @@ class TheOutcome(unittest.TestCase):
     def test_a_request_that_meternaut_took_back_says_why(self):
         plan = make_plan(state="expired", preconditions={"takenBack": "group"})
         found = brief_of(make_case(), plan).outcome
-        self.assertEqual((found.title, found.result, found.lines[0]), ("Taken back", "Taken back by Meternaut", "Meternaut took this request back. It was one of several requests about single resources, "
-                                                                                                          "and one request for the whole group waits now."))
+        self.assertEqual((found.title, found.result, found.lines[0]), ("Taken back", "Taken back", "Withdrawn: one request for the whole group replaces the requests about single resources."))
 
     def test_declined_names_who_and_the_reason(self):
         found = self.outcome("declined", decisions=[make_decision(decision="decline", reason="handled", approver_name="Maya")])
-        self.assertEqual((found.title, found.lines, found.by), ("Declined", ("Declined by Maya because it is already handled.", "Nothing changed."), "Maya"))
+        self.assertEqual((found.title, found.lines, found.by), ("Declined", ("Declined by Maya because it is already handled.",), "Maya"))
         self.assertEqual(self.outcome("declined").lines[0], "Declined by a person.")
 
     def test_approved_says_that_the_change_is_being_made_or_waits_for_the_extra_sign_in_check(self):
@@ -795,10 +791,10 @@ class TheOutcome(unittest.TestCase):
         self.assertEqual(waiting.lines[1], brief.WAITING_FOR_THE_CHECK)
         self.assertEqual(self.outcome("approved", action=make_action(state="running", step_up=True), decisions=[make_decision()]).lines[1], "The change is being made now.")
 
-    def test_done_and_verified_say_that_the_change_was_made_with_the_approvers_own_rights(self):
+    def test_done_and_verified_say_who_approved_and_what_was_found_and_nothing_of_whose_rights(self):
         done = self.outcome("consumed", action=make_action(state="done", result="Deleted. Azure no longer lists the resource.", verification={"gone": True}), decisions=[make_decision()])
         self.assertEqual((done.state, done.title), ("done", "Done"))
-        self.assertEqual(done.lines, ("Approved by Tino, and made with their own Azure rights.", "Deleted. Azure no longer lists the resource."))
+        self.assertEqual(done.lines, ("Approved by Tino.", "Deleted. Azure no longer lists the resource."))
         verified = self.outcome("consumed", action=make_action(state="verified", result="Deleted.", verification={"gone": True, "costAfterUsd": 0.0, "costBeforeUsd30d": 7.17}),
                                 decisions=[make_decision()])
         self.assertEqual((verified.title, verified.result), ("Done and checked", "Done and checked"))

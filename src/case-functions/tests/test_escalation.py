@@ -204,8 +204,8 @@ class TheLadder(unittest.TestCase):
         world.tick()
         step = world.steps()[1]
         self.assertEqual((step.source, step.who, step.notes), ("contact", (CONTACT,), ("no_permission",)))
-        letter = next(call for call in world.mail.sent_to("cora@example.com") if "Meternaut could not look up" in call[2])
-        self.assertIn("Meternaut could not look up the manager (no permission yet).", letter[2])
+        letter = next(call for call in world.mail.sent_to("cora@example.com") if "The manager could not be looked up" in call[2])
+        self.assertIn("The manager could not be looked up (no permission yet).", letter[2])
 
     def test_when_nothing_is_found_the_request_goes_to_all_owners_with_the_plain_note_and_is_never_dropped(self):
         world = World(people=NO_CONTACT, graph=Graph())
@@ -250,7 +250,7 @@ class TheLadder(unittest.TestCase):
         (to_manager,) = world.mail.sent_to("mae@example.com")
         self.assertIn("Meternaut is an AI that looks for Azure resources", to_manager[2])
         self.assertIn("you are the manager of Ada", to_manager[2])
-        self.assertIn("Ada, asked first, was told on", to_manager[2])
+        self.assertIn("Ada, asked, was told on", to_manager[2])
         again = world.store.mails_since(MANAGER, "2000-01-01T00:00:00Z")
         self.assertEqual([m.kind for m in again], ["escalation"])
 
@@ -337,7 +337,7 @@ class TheCostOfWaiting(unittest.TestCase):
         (letter,) = world.mail.sent_to("mae@example.com")
         self.assertIn("Waiting", letter[2])
         self.assertIn("It has waited 7 days, since 2 November.", letter[2])
-        self.assertIn("Ada, asked first, was told on 5 November.", letter[2])
+        self.assertIn("Ada, asked, was told on 5 November.", letter[2])
         self.assertIn("Waiting 7 days at $41.20 a month has cost about $10.", letter[2])
         self.assertEqual(letter[1], "[Meternaut] A decision has waited 7 days")
         self.assertNotIn("disk-p1", letter[1])
@@ -589,7 +589,7 @@ class TheTold(unittest.TestCase):
         world.tick(2)
         shown = self.shown(world)
         self.assertEqual(shown.told, ())
-        self.assertTrue(shown.pending[0].startswith("Ada, asked first, has not been told yet. The message is held. Quiet hours"), shown.pending)
+        self.assertTrue(shown.pending[0].startswith("Ada, asked, has not been told yet. The message is held. Quiet hours"), shown.pending)
         world.store.settings_put(SettingsRecord(oid=A))
         world.tick()
         shown = self.shown(world)
@@ -598,7 +598,7 @@ class TheTold(unittest.TestCase):
         failing.clock.advance(days=3)
         failing.mail.status = 500
         failing.tick()
-        self.assertEqual(self.shown(failing).pending, ("Ada, asked first, has not been told yet. The message could not be delivered.",))
+        self.assertEqual(self.shown(failing).pending, ("Ada, asked, has not been told yet. The message could not be delivered.",))
 
     def test_the_letter_to_the_next_person_says_that_the_first_message_was_held(self):
         world = World()
@@ -608,8 +608,8 @@ class TheTold(unittest.TestCase):
         world.clock.advance(days=5)
         world.tick(2)
         (letter,) = world.mail.sent_to("mae@example.com")
-        self.assertIn("Ada, asked first, has not been told yet. The message is held. Quiet hours", letter[2])
-        self.assertNotIn("Ada, asked first, was told", letter[2], "a message that was held is not a message that told somebody")
+        self.assertIn("Ada, asked, has not been told yet. The message is held. Quiet hours", letter[2])
+        self.assertNotIn("Ada, asked, was told", letter[2], "a message that was held is not a message that told somebody")
         self.assertIn("Nobody else has been told yet.", letter[2], "so the line about who was told has nobody in it")
 
 
@@ -1257,14 +1257,14 @@ class TheAddedPersonIsToldByTheNextStep(unittest.TestCase):
         world.clock.advance(days=4)
         world.tick(2)
         told, pending = brief_mod.told_lines(world.store.escalations_of("p1"))
-        self.assertEqual((told, pending), (("Ada, asked first, was told on 5 November 2026.", "Mae, the manager, was told on 9 November 2026.",
+        self.assertEqual((told, pending), (("Ada, asked, was told on 5 November 2026.", "Mae, the manager, was told on 9 November 2026.",
                                             "Nina, added to the people of the request, was told on 9 November 2026."), ()))
 
     def test_a_step_that_told_several_people_lists_them_with_and_so_that_the_words_about_the_step_belong_to_all(self):
         step = EscalationRecord("p1", "step", 1, stamp(START), "same", ("o1", "o2", "o3"), ("Ada", "Mae", "Nina"), ("o1", "o2", "o3"), "email", "sent", last_try=stamp(START))
-        self.assertEqual(brief_mod.told_lines([step])[0], ("Ada, Mae and Nina, asked first, were told on 2 November 2026.",))
+        self.assertEqual(brief_mod.told_lines([step])[0], ("Ada, Mae and Nina, asked, were told on 2 November 2026.",))
         two = dataclasses.replace(step, who=("o1", "o2"), names=("Ada", "Mae"), delivered=())
-        self.assertEqual(brief_mod.told_lines([two]), ((), ("Ada and Mae, asked first, have not been told yet. No message was sent yet.",)))
+        self.assertEqual(brief_mod.told_lines([two]), ((), ("Ada and Mae, asked, have not been told yet. No message was sent yet.",)))
 
     def test_a_person_who_was_dropped_before_the_step_is_not_told(self):
         world, watch = self.world()

@@ -81,7 +81,7 @@ def hub(ctx: Ctx, *, banner: Safe | None = None) -> Response:
         Safe("<h2>Latest runs</h2>"),
     ]
     if not ok:
-        parts.append(notice("error", "The runs cannot be read", "Meternaut cannot read the runs now. Nothing has changed."))
+        parts.append(notice("error", "The runs cannot be read", "The runs cannot be read now."))
     elif not runs:
         parts.append(paragraph("No run is recorded yet."))
     else:
@@ -93,8 +93,8 @@ def hub(ctx: Ctx, *, banner: Safe | None = None) -> Response:
               *_teams_section(ctx),
               Safe("<h2>What people answered before</h2>"), *_answers_section(ctx),
               Safe("<h2>What Meternaut can change in Azure</h2>"),
-              paragraph(fmt("On its own, nothing: Meternaut holds no right to change Azure. When a person approves a change, Meternaut makes that one change "
-                            "with their own permissions. The code makes only this change: {acts_on}.", acts_on=ctx.services.acts_on)),
+              paragraph(fmt("The app holds no standing permission to change Azure. An approved change is made with the approver's own permissions, and only this change: {acts_on}.",
+                            acts_on=ctx.services.acts_on)),
               paragraph(link(ctx.url("/ops/permissions"), "The standing permissions"))]
     return page(ctx, "Operations", join(block(p) for p in parts), current="/ops", why=OPS_WHY)
 
@@ -131,11 +131,11 @@ def _drift_result(ctx: Ctx, latest: CheckRecord) -> list[object]:
 
 
 def _drift_section(ctx: Ctx) -> list[object]:
-    parts: list[object] = [paragraph("Every day Meternaut checks that its AI agents, their tools and its settings are still what the code says. The check reads and changes nothing in Azure. "
-                                     "When a control that guards the agents fails, it pauses the investigation until a person resumes it.")]
+    parts: list[object] = [paragraph("Every day the app checks that its AI agents, their tools and its settings are still what the code says. "
+                                     "When a control that guards the agents fails, the investigation is paused until a person resumes it.")]
     latest, ok = read(lambda: ctx.store.check_latest(), None)
     if not ok:
-        return parts + [notice("error", "The check cannot be read", "Meternaut cannot read the latest check now. Nothing has changed.")]
+        return parts + [notice("error", "The check cannot be read", "The latest check cannot be read now.")]
     parts += _drift_result(ctx, latest) if latest is not None else [paragraph("No check is recorded yet.")]
     due = _next_check(latest, ctx.now)
     if ctx.services.drift is None:
@@ -152,14 +152,14 @@ def _teams_section(ctx: Ctx) -> list[object]:
     if ctx.services.teams is None:
         return []
     said, ok = read(ctx.services.teams, None)
-    return [Safe("<h2>Teams cards</h2>"), *([paragraph(line) for line in said] if ok and said else [paragraph("Meternaut cannot tell now which way the Teams cards go.")])]
+    return [Safe("<h2>Teams cards</h2>"), *([paragraph(line) for line in said] if ok and said else [paragraph("It is not known now which way the Teams cards go.")])]
 
 
 def _too_soon(ctx: Ctx, latest: CheckRecord | None, due: dt.datetime | None) -> Response:
     when = ctx.when(latest.started_at) if latest is not None else "a moment ago"
     until = ctx.when(stamp(due)) if due is not None else "in a few minutes"
     return message_page(ctx, 429, "A check began a moment ago", paragraph(fmt("A check began {when}. The next one can start {until}.", when=when, until=until)),
-                        f"At most one check starts in {CHECK_GAP_MINUTES} minutes, whoever asks. Nothing was started.", back=BACK, why=DRIFT_WHY)
+                        f"At most one check starts in {CHECK_GAP_MINUTES} minutes, whoever asks.", back=BACK, why=DRIFT_WHY)
 
 
 def drift_run(ctx: Ctx) -> Response:
@@ -170,7 +170,7 @@ def drift_run(ctx: Ctx) -> Response:
                             "Open the page again and use the form there.", back=BACK, why=DRIFT_WHY)
     run = ctx.services.drift
     if run is None:
-        return message_page(ctx, 503, "The check cannot be started here", "This function app is not set up to run the check. Nothing was started.", back=BACK, why=DRIFT_WHY)
+        return message_page(ctx, 503, "The check cannot be started here", "This function app is not set up to run the check.", back=BACK, why=DRIFT_WHY)
     latest = ctx.store.check_latest()
     due = _next_check(latest, ctx.now)
     if due is not None:
@@ -185,7 +185,7 @@ def drift_run(ctx: Ctx) -> Response:
 
 def _answers_section(ctx: Ctx) -> list[object]:
     parts: list[object] = [paragraph("A developer can replay what people answered before against the thresholds that were written first, with the learning check. The file has one row for each "
-                                     "closed request: the kind of resource, the kind of request, how sure the first AI was and the answer. It holds no name of a person and no name of a resource.")]
+                                     "closed request: the kind of resource, the kind of request, how sure the first review was and the answer. It holds no name of a person and no name of a resource.")]
     if ctx.services.lessons is None:
         return parts + [paragraph("This function app cannot make the file.")]
     return parts + [form(ctx.url("/ops/answers"), hidden("nonce", ctx.nonce("answers")), fmt('<div class="acts">{b}</div>', b=button("Download the answers")))]
@@ -198,7 +198,7 @@ def answers_export(ctx: Ctx) -> Response:
                             "Open the page again and use the form there.", back=BACK, why=OPS_WHY)
     make = ctx.services.lessons
     if make is None:
-        return message_page(ctx, 503, "The file cannot be made here", "This function app is not set up to make it. Nothing was changed.", back=BACK, why=OPS_WHY)
+        return message_page(ctx, 503, "The file cannot be made here", "This function app is not set up to make it.", back=BACK, why=OPS_WHY)
     return respond(200, make(), content_type=TEXT, headers={"Content-Disposition": 'attachment; filename="meternaut-answers.jsonl"'})
 
 
@@ -225,12 +225,11 @@ def runs_page(ctx: Ctx) -> Response:
         cases = [case for case in cases if case.run_id == selected]
     parts: list[object] = [
         head("Runs and findings", "This page lists every run of the search and every finding that the runs looked at, newest first. It shows what was found and what happened to it. It is not a cost report."),
-        paragraph("A finding is a resource in the subscription that the search found and that may be unused or too big. Meternaut only reads it and does not use it. "
-                  "Nothing is changed until a person approves the request."),
+        paragraph("A finding is a resource in the subscription that the search found and that may be unused or too big."),
         Safe("<h2>Runs</h2>"),
     ]
     if not runs_ok:
-        parts.append(notice("error", "The runs cannot be read", "Meternaut cannot read the runs now. Nothing has changed."))
+        parts.append(notice("error", "The runs cannot be read", "The runs cannot be read now."))
     elif not runs:
         parts.append(paragraph("No run is recorded yet."))
     else:
@@ -243,7 +242,7 @@ def runs_page(ctx: Ctx) -> Response:
     else:
         parts.append(paragraph(f"The latest {CASES_SHOWN} findings, most recently updated first."))
     if not cases_ok:
-        parts.append(notice("error", "The findings cannot be read", "Meternaut cannot read the findings now. Nothing has changed."))
+        parts.append(notice("error", "The findings cannot be read", "The findings cannot be read now."))
     elif not cases:
         parts.append(paragraph("No finding is recorded for this run." if selected else "No finding is recorded yet."))
     else:
@@ -254,12 +253,11 @@ def runs_page(ctx: Ctx) -> Response:
 
 def permissions(ctx: Ctx) -> Response:
     parts: list[object] = [
-        head("Standing permissions", "Meternaut holds no permission to change Azure."),
-        notice("info", "", "A change is made only after a person approves that exact change on its own page: "
-                          "it is made with that person's own permissions, and Azure refuses it if the person may not make it."),
+        head("Standing permissions", "The app holds no standing permission to change Azure."),
+        notice("info", "", "An approved change is made with the approver's own permissions, and Azure refuses it if the approver may not make it."),
         paragraph("This page only shows what exists. It cannot write, change or end a permission."),
         Safe("<h2>What Meternaut can change in Azure</h2>"),
-        paragraph(fmt("On its own, nothing. The code makes only this change, and only for a person who approved it: {acts_on}.", acts_on=ctx.services.acts_on)),
+        paragraph(fmt("The code makes only this change, and only for a person who approved it: {acts_on}.", acts_on=ctx.services.acts_on)),
     ]
     return page(ctx, "Standing permissions", join(block(p) for p in parts), current="/ops", why=PERMISSIONS_WHY)
 
@@ -297,17 +295,17 @@ def pause_page(ctx: Ctx, *, banner: Safe | None = None, errors: dict[str, str] |
 def pause_save(ctx: Ctx) -> Response:
     form_data = ctx.request.form
     if not ctx.store.nonce_use(form_data.get("nonce", ""), ctx.principal.oid, "pause"):  # type: ignore[union-attr]
-        return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token. Nothing was changed.",
+        return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token.",
                             "Open the page again and use the form there.", back=("/ops/pause", "Back to the kill switch"))
     name, action, reason = form_data.get("name", ""), form_data.get("action", ""), form_data.get("reason", "")
     if name not in SWITCH_NAMES or action not in ("pause", "resume"):
-        return message_page(ctx, 400, "Nothing was changed", "The form did not name one of the four switches and one of the two actions.", back=("/ops/pause", "Back to the kill switch"))
+        return message_page(ctx, 400, "The form is incomplete", "The form did not name one of the four switches and one of the two actions.", back=("/ops/pause", "Back to the kill switch"))
     if len(reason) > MAX_REASON:
         return pause_page(ctx, errors={f"reason-{name}": f"The reason has {len(reason)} characters. The most is {MAX_REASON}."}, values=dict(form_data), status=400)
     try:
         ctx.store.switch_put(SwitchRecord(name=name, paused=action == "pause", by=ctx.principal.name, at=stamp(ctx.now), reason=reason))  # type: ignore[union-attr]
     except Exception:  # noqa: BLE001 (a switch that could not be written is said plainly, and the runbook is the way)
-        return message_page(ctx, 503, "The switch was not written", "The store did not take the change. Nothing was changed.",
+        return message_page(ctx, 503, "The switch was not written", "The store did not take the change.",
                             "If work must stop now, use the commands of the runbook.", back=("/ops/pause", "Back to the kill switch"))
     label = words.SWITCH[name][0]
     banner = notice("success", "Paused" if action == "pause" else "Resumed", f"{label}: {'paused' if action == 'pause' else 'resumed'} by {ctx.principal.name}.")  # type: ignore[union-attr]
@@ -342,7 +340,7 @@ def two_people_page(ctx: Ctx, *, banner: Safe | None = None, errors: dict[str, s
     if errors:
         parts.append(error_summary(list(errors.items())))
     if not ok:
-        parts.append(notice("error", "The rule cannot be read", "Meternaut cannot read the rule now, so it shows the starting rule, which is off. Nothing has changed."))
+        parts.append(notice("error", "The rule cannot be read", "The rule cannot be read now, so the starting rule is shown, which is off."))
     who = fmt(" It was last changed by {by} on {when}.", by=rule.by, when=ctx.when(rule.at)) if rule.by and rule.at else Safe("")
     parts.append(panel("rule-now", "How it is now", paragraph(fmt("{rule}{who}", rule=rule_text(rule), who=who)),
                        paragraph(f"{people} {'person has' if people == 1 else 'people have'} the role approver. It applies to the requests that are made after it is saved: a request that is open keeps what it was made with.")))
@@ -365,7 +363,7 @@ def two_people_save(ctx: Ctx) -> Response:
     """The owner saves the rule. The one-time token of the form is used up first; a rule that would need two people when fewer than two can approve is refused, and nothing is stored."""
     form_data = ctx.request.form
     if not ctx.store.nonce_use(form_data.get("nonce", ""), ctx.principal.oid, "two-people"):  # type: ignore[union-attr]
-        return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token. Nothing was changed.",
+        return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token.",
                             "Open the page again and use the form there.", back=("/ops/two-people", "Back to the rule"))
     errors: dict[str, str] = {}
     amount = form_data.get("min_usd", "").strip()
@@ -378,11 +376,11 @@ def two_people_save(ctx: Ctx) -> Response:
     rule = TwoPeopleRule(min_usd_month=float(amount) if amount and "min_usd" not in errors else None, families=families if "families" not in errors else (),
                          by=ctx.principal.name, at=stamp(ctx.now))  # type: ignore[union-attr]
     if not errors and rule.on and _approvers(ctx) < 2:
-        errors["min_usd"] = f"A rule that needs two people needs at least two people with the role approver, and {_approvers(ctx)} is listed. Nothing was saved."
+        errors["min_usd"] = f"A rule that needs two people needs at least two people with the role approver, and {_approvers(ctx)} is listed."
     if errors:
         return two_people_page(ctx, errors=errors, values=dict(form_data), status=400)
     try:
         ctx.store.rule_put(rule)
     except Exception:  # noqa: BLE001 (a rule that could not be written is said plainly)
-        return message_page(ctx, 503, "The rule was not saved", "The store did not take the change. Nothing was changed.", back=("/ops/two-people", "Back to the rule"))
+        return message_page(ctx, 503, "The rule was not saved", "The store did not take the change.", back=("/ops/two-people", "Back to the rule"))
     return two_people_page(ctx, banner=notice("success", "Saved", rule_text(rule)))

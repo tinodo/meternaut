@@ -186,7 +186,9 @@ class TheRhythmOfAnAutomationIsKeptForTheRequestsThatWereMadeBeforeIt(unittest.T
         self.assertIn("how often something that runs by itself writes to the resource was read again for 1 open request", [e["note"] for e in events if e["type"] == "run.note"])
         (plan,) = self.store.plans_open()
         self.assertEqual(plan.plan_id, case.plan_id, "the request stands as it was made")
-        self.assertIn("It keeps doing so, about every 2 hours.", brief.build_brief(self.store.case_get(case.case_id), plan, now=NOW).heads_up)
+        heads_up = brief.build_brief(self.store.case_get(case.case_id), plan, now=NOW).heads_up
+        self.assertIn("It repeats about every 2 hours.", heads_up)
+        self.assertIn("A change by hand would be undone.", heads_up)
         before = len(self.reads(estate))
         self.clock.advance(days=1)
         watch(estate, self.extras, self.clock)

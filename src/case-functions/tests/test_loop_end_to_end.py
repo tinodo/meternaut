@@ -293,7 +293,8 @@ class TheWholeLoop(Story):
         self.assertEqual([m["message"]["subject"].split("]")[0] for m in letters], ["[Meternaut", "[Meternaut"])
         approval = letters[1]["message"]["body"]["content"]
         self.assertIn(f"https://{HOST}/ok/{plan.plan_id}", approval)
-        self.assertIn("with your own permissions", approval)
+        self.assertIn(f"Deletes the disk planted-disk-1 in resource group {GROUP}.", approval)
+        self.assertNotIn("own permissions", approval)
         self.assertNotIn("planted-disk-1", letters[1]["message"]["subject"])
 
         self.assertEqual(self.tick().finished, [], "nothing runs before a person has answered")
@@ -314,7 +315,7 @@ class TheWholeLoop(Story):
         self.assertEqual(done.status, 200, done.text)
         self.assertIn("The change was made", done.content)
         self.assertIn("Deleted. Azure no longer lists the resource.", done.content)
-        self.assertIn("Activity Log shows your name", done.content)
+        self.assertIn("Azure's Activity Log lists it under your name", done.content)
         self.assertFalse(self.world.resources.exists)
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "consumed")
         self.assertEqual(self.store.action_get(plan.plan_id).state, "done")
@@ -356,7 +357,8 @@ class TheWholeLoop(Story):
         self.assertEqual(refused.status, 403)
         self.assertIn("Azure refused the change", refused.content)
         self.assertIn("(403, AuthorizationFailed)", refused.content)
-        self.assertIn("Nothing was changed", refused.content)
+        self.assertIn("If you should, ask whoever manages access to this resource group.", refused.content)
+        self.assertNotIn("Nothing was changed", refused.content)
         self.assertTrue(self.world.resources.exists)
         self.assertEqual(self.store.action_get(plan.plan_id).state, "failed")
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "failed")
@@ -623,8 +625,7 @@ class TheStepUp(Story):
         # While the person is at Microsoft Entra: the page says what it waits for, the claims are in the one state and nowhere else, and the timer does nothing.
         waiting = self.browser.send("GET", f"/ok/{self.plan.plan_id}")
         self.assertEqual(waiting.status, 200)
-        self.assertIn("Azure asked for an extra sign-in check before it would make the change.", waiting.content)
-        self.assertIn("Nothing was changed yet.", waiting.content)
+        self.assertIn("Azure asked for an extra sign-in check. The change has not been made yet.", waiting.content)
         self.assertEqual(waiting.forms(), [], "no second approval can be given")
         self.assertEqual(self.holders(), 1)
         self.assert_claims_nowhere()
@@ -656,7 +657,8 @@ class TheStepUp(Story):
         after = self.browser.send("GET", f"/ok/{self.plan.plan_id}")
         self.assertEqual(rows(after)["State"], "Done.")
         self.assertEqual(rows(after)["Result"], "Deleted. Azure no longer lists the resource.")
-        self.assertIn("made with their own Azure rights", after.content)
+        self.assertIn("Approved by Tino. Deleted. Azure no longer lists the resource.", after.content)
+        self.assertNotIn("own Azure rights", after.content)
         self.assertEqual(after.forms(), [])
 
         # The timer tells what ran, once.
@@ -734,7 +736,8 @@ class TheStepUp(Story):
                 self.assertNotIn("Location", refused.headers)
                 self.assertIn("Azure refused the change", refused.content)
                 self.assertIn(f"Azure refused to delete the resource ({status}, InvalidAuthenticationToken)", refused.content)
-                self.assertIn("Nothing was changed", refused.content)
+                self.assertIn("If you should, ask whoever manages access to this resource group.", refused.content)
+                self.assertNotIn("Nothing was changed", refused.content)
                 self.assert_nothing_deleted_and_closed()
                 action = self.store.action_get(self.plan.plan_id)
                 self.assertEqual((action.state, action.step_up), ("failed", False))
@@ -752,7 +755,7 @@ class TheStepUp(Story):
         self.assertEqual(cancelled.status, 400)
         self.assertEqual(cancelled.headings(1), ["The extra sign-in check was not completed"])
         self.assertIn("It was cancelled or refused.", cancelled.content)
-        self.assertIn("The change was not made. Nothing was changed. The request is closed.", cancelled.content)
+        self.assertIn("The change was not made. The request is closed.", cancelled.content)
         for hidden in ("Trace ID", "0b0c1d2e", "AADSTS65004", "Correlation ID"):
             self.assertNotIn(hidden, cancelled.text)
         self.assert_nothing_deleted_and_closed()
@@ -907,7 +910,7 @@ class TheTeamsCardsOfTheLoop(Story):
         self.assertEqual([(phase, auth) for phase, _, _, _, auth in deletes], [("approval", f"Bearer {PERSON_TOKEN}")], "the person's own token deleted, once, and no other")
         self.assertEqual([(d.decision, d.approver_oid) for d in self.store.decisions_of_plan(self.plan.plan_id)], [("approve", OID)])
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "consumed")
-        self.assertFalse(any("Nothing is changed until you confirm here" in text for text in self.browser.seen), "no page asked the person to decide again")
+        self.assertFalse(any("Confirm this change" in text for text in self.browser.seen), "no page asked the person to decide again")
 
         again = self.open(yes)
         self.assertEqual((again.status, again.headings(1)), (409, ["This request cannot take an answer"]), "the request is closed: the button shows what became of it and does nothing")

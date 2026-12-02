@@ -233,8 +233,10 @@ class WhenTheOwnerHasOpenedTheLine(OnlyWhenTheLineIsOpen):
                 said = sentences(plan)
                 for planting in ("planted", "test tag", "meternaut-planted"):
                     self.assertNotIn(planting, said.lower(), planting)
-                for text in ("with your own permissions", "management lock", "do-not-touch", "still in this resource group"):
+                for text in ("The resource is read again before the delete, and the delete goes on only if", "management lock", "do-not-touch", "still in this resource group"):
                     self.assertIn(text, plan.what_changes)
+                self.assertTrue(plan.what_changes.startswith("Deletes the "), plan.what_changes)
+                self.assertNotIn("permissions", plan.what_changes)
                 self.assertEqual(world.store.case_get(plan.case_id).status, "awaiting_ok")
                 self.assertTrue(plan_digest.sealed(plan).digest == plan.digest, "the digest binds every field of the plan")
 
@@ -579,7 +581,7 @@ class ADeleteOfAKindThatHasACheckNeedsTheCheck(OnlyWhenTheLineIsOpen):
     def test_with_no_digest_nothing_is_made_but_a_request_that_says_why_and_a_kind_with_no_check_is_not_held_to_it(self):
         _, plan = self.asked({})
         self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "impact"))
-        self.assertIn("has not checked what depends on this resource yet", proposals.CANNOT["impact"])
+        self.assertIn("What depends on this resource has not been checked yet.", proposals.CANNOT["impact"])
         for kind in (kind for kind in KINDS if kind != "pe"):
             with self.subTest(kind):
                 world = Owned()
@@ -600,7 +602,7 @@ class ADeleteOfAKindThatHasACheckNeedsTheCheck(OnlyWhenTheLineIsOpen):
     def test_a_verdict_that_something_uses_the_resource_stops_the_delete_in_its_own_words(self):
         _, plan = self.asked(self.digest(0, verdict="keep"))
         self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "impact-keep"))
-        self.assertIn("shows that something uses it", proposals.CANNOT["impact-keep"])
+        self.assertEqual(proposals.CANNOT["impact-keep"], "Something depends on this resource.")
 
     def test_an_open_request_is_kept_while_its_digest_is_renewed_and_taken_back_when_the_digest_says_that_something_uses_the_resource(self):
         world = Owned()
@@ -693,7 +695,7 @@ class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
         for key, found in made.items():
             self.assertEqual(found, key)
             sentence = proposals.CANNOT[key]
-            self.assertTrue(sentence[:1].isupper() and sentence.endswith(".") and len(sentence.split()) >= 6, sentence)
+            self.assertTrue(sentence[:1].isupper() and sentence.endswith(".") and len(sentence.split()) >= 5, sentence)
 
     def test_the_sentence_of_what_meternaut_changes_names_the_family_only_while_its_line_is_on_and_a_group_is_listed(self):
         summary = registry.get(UNUSED).summary
@@ -710,11 +712,11 @@ class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
                 b = brief_mod.build_brief(world.store.case_get(plan.case_id), plan, None, [], now=NOW, may_answer=True)
                 self.assertEqual((b.destroys, b.undo.reversible), (True, False))
                 if kind in HOLD_DATA:
-                    self.assertIn("Meternaut makes no copy first", plan.undo)
+                    self.assertIn("No copy is made first.", plan.undo)
                     self.assertIn("lost for good", plan.undo)
                     self.assertIn("lost for good", b.undo.how)
                 else:
-                    self.assertNotIn("no copy", f"{plan.undo} {b.undo.how}")
+                    self.assertNotIn("no copy", f"{plan.undo} {b.undo.how}".lower())
 
     def test_the_family_is_real_and_says_a_delete_that_loses_something_for_good(self):
         self.assertEqual((words.shown(UNUSED).real, words.shown(UNUSED).destroys, words.called_of(UNUSED)), (True, True, "delete"))

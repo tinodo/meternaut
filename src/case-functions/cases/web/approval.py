@@ -24,12 +24,12 @@ from .figures import risk_chip, title_of
 from .home import walk
 from .layout import SEND_SCRIPT, SIGNIN_ORIGIN, button, form, head, hidden, link, message_page, notice, page, paragraph, summary
 
-REFUSED_ROLE = "Meternaut cannot take your OK on this request."
+REFUSED_ROLE = "You cannot answer this request."
 PAUSED = brief_page.PAUSED
-CHANGED = "This request changed. Nothing is approved. A new message will bring the new request and its code."
+CHANGED = "A new message brings the new request and its code."
 CARD_WHY = "you pressed a button on a card that Meternaut sent you"
 SENDING = "Your answer is being sent. If nothing happens, press the button."
-STALE_BUTTON = ("It was used already, it ran out of time, or the request changed since the card was sent. Nothing was changed. "
+STALE_BUTTON = ("The button was used already, ran out of time, or the request changed since the card was sent. "
                 "The request has its own page, where you can answer it.")
 # The only address that an approval may send a person to: the sign-in of Microsoft Entra, with a query that holds nothing but escaped characters. The same check holds for the
 # first sign-in (`begin`) and for the second one that Azure's claims challenge asks for (the result of `finish`).
@@ -57,13 +57,13 @@ def _base(ctx: Ctx, plan_id: str) -> str:
 
 
 def _refused_role(ctx: Ctx) -> Response:
-    return message_page(ctx, 403, REFUSED_ROLE, "Nothing is approved. If this request should be yours, ask the person named under About this page at the foot of this page.",
+    return message_page(ctx, 403, REFUSED_ROLE, "If this request should be yours, ask the person named under About this page at the foot of this page.",
                         back=("/", "Back to the decisions"), ai=True, why="you opened a request that is not yours to answer")
 
 
 def _not_found(ctx: Ctx) -> Response:
     # AGENTS.md rule 28 names this heading as the proof that a post reached the app: it changes only together with that rule.
-    return message_page(ctx, 404, "I cannot find this request", "No request has this address. Nothing has changed.", back=("/", "Back to the decisions"), ai=True,
+    return message_page(ctx, 404, "I cannot find this request", "No request has this address.", back=("/", "Back to the decisions"), ai=True,
                         why="you opened an address that holds no request")
 
 
@@ -174,7 +174,7 @@ def _back(ctx: Ctx, plan_id: str | None) -> tuple[str, str]:
 
 
 def _no_token(ctx: Ctx, plan_id: str) -> Response:
-    return message_page(ctx, 403, "This form cannot be used", "The form has no token, so it was not accepted. Nothing was changed.",
+    return message_page(ctx, 403, "This form cannot be used", "The form has no token, so it was not accepted.",
                         "Open the request again and use the buttons on its page.", back=_back(ctx, plan_id), ai=True, why=WHY)
 
 
@@ -214,8 +214,7 @@ def _next_steps(ctx: Ctx, plan: PlanRecord | None) -> object:
 
 
 def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
-    """Every kind of result as a plain page. A refusal says that nothing changed; a change says that it was made with the person's own permissions; an approval that found nothing to
-    change says that nothing was changed."""
+    """Every kind of result as a plain page: what happened, and what comes next."""
     kind = result.kind if result.kind in STATUS else "error"
     status = STATUS[kind]
     back = _back(ctx, plan_id)
@@ -229,55 +228,51 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
     text = clean_line(result.message)[:400]
     history = paragraph(link(ctx.url("/history"), "See the history"))
     if kind == "ran":
-        return show("The change was made", text or "Done.",
-                    "It was made with your own permissions: Azure's Activity Log shows your name as the person who made it. Meternaut holds no right of its own to change Azure.",
-                    history)
+        return show("The change was made", text or "Done.", "Azure's Activity Log lists it under your name.", history)
     if kind == "ran_unconfirmed":
         called = _called(_plan_of(ctx, result, plan_id))
-        return show(f"The {called} was accepted", text or f"Azure accepted the {called}.", "Meternaut looks again in a few minutes and records what it finds. It was made with your own permissions.")
+        return show(f"The {called} was accepted", text or f"Azure accepted the {called}.", "The resource is read again in a few minutes.")
     if kind == "running":
         return show("The change is being made", text or "Azure accepted the change and is still making it.",
-                    "Meternaut reads the resource again in a few minutes and records what it finds. It was made with your own permissions, and it is not made a second time.", history)
+                    "The change is not made a second time.", history)
     if kind == "unchanged":
-        return show("Nothing was changed", text or "Nothing was changed.",
-                    "The resource was already as the request asks, so Meternaut wrote nothing, and no saving is claimed for this approval.", history)
+        return show("Nothing to change", text or "The resource was already as the request asks.", "No saving is counted for this approval.", history)
     if kind == "stopped":
         plan = _plan_of(ctx, result, plan_id)
         if plan is None:
-            after = "Nothing was changed. Open the request to see where it stands."
+            after = "Open the request to see where it stands."
         elif plan.state == "open":
-            after = ("Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell. "
+            after = ("The request is still open: you can decline it, decide later, or ask or tell. "
                      "When what stopped the change is put right, this page offers the change again.")
         else:
-            after = "Nothing was changed. The request is closed. A new request is made when Meternaut finds the resource again."
-        return show("The change was not made", text or "Meternaut did not make the change.", after)
+            after = "A new request is made when Meternaut finds the resource again."
+        return show("The change was not made", text or "The change was not made.", after)
     if kind == "azure_refused":
         return show("Azure refused the change", text or "Azure refused the change.",
-                    "Meternaut holds no right of its own: the change is made with your permissions. If you should be able to make it, ask whoever manages access to this resource group.")
+                    "If you should, ask whoever manages access to this resource group.")
     if kind == "failed":
         return show("The change failed", text or "The change failed.", "Look at the resource in Azure before anything is tried again.")
     if kind == "signin_failed":
-        return show("The sign-in to Azure was not completed", text or "Nothing is approved.", "The request stays open. Open it again to try again.")
+        return show("The sign-in to Azure was not completed", text or "The sign-in was not completed.", "The request stays open. Open it again to try again.")
     if kind == "step_up_failed":
-        return show("The extra sign-in check was not completed", text or "The extra sign-in check that Azure asked for was not completed. The change was not made.",
-                    "Nothing was changed. The request is closed.")
+        return show("The extra sign-in check was not completed", text or "The extra sign-in check that Azure asked for was not completed. The change was not made. The request is closed.")
     if kind == "declined":
         plan = _plan_of(ctx, result, plan_id)
         if plan is not None and plan.family == ADVISE:
-            return show("Recorded: not worth it", "Recorded. Nothing was changed. The request is closed.", history)
-        return show("Declined", "Declined. Nothing has changed. The request is closed.", history)
+            return show("Recorded: not worth it", "Recorded. The request is closed.", history)
+        return show("Declined", "Declined. The request is closed.", history)
     if kind == "acknowledged":
-        return show("Recorded: worth acting on", "Recorded. Nothing was changed in Azure.", history, after=_next_steps(ctx, _plan_of(ctx, result, plan_id)))
+        return show("Recorded: worth acting on", "Recorded.", history, after=_next_steps(ctx, _plan_of(ctx, result, plan_id)))
     if kind == "confirmed":
-        return show("Recorded: you confirmed the request", "Recorded with your name. Nothing was changed. A second person has to approve it. The change then runs with their own permissions.", history)
+        return show("Recorded: you confirmed the request", "Recorded. A second person has to approve it before the change is made.", history)
     if kind == "asked":
         plan = _plan_of(ctx, result, plan_id)
         until = paragraph(HELD_WHERE) if plan is not None and plan.state == HELD else paragraph("The request stays open.")
-        return show("Recorded: your words", "Recorded with your name. It approves nothing, and Meternaut does not answer yet.", until)
+        return show("Recorded: your words", "Recorded.", until)
     if kind == "later":
         plan = _plan_of(ctx, result, plan_id)
         where = HELD_WHERE if plan is not None and plan.state == HELD else "The request stays in your list. If nobody answers it, it goes on to the next person."
-        return show("Noted", f"Noted. Nothing is approved and nothing has changed. {where}", back_to=("/", "Back to the decisions"))
+        return show("Noted", f"Noted. {where}", back_to=("/", "Back to the decisions"))
     if kind == "not_mine":
         plan = _plan_of(ctx, result, plan_id)
         if plan is not None and (plan.preconditions or {}).get(HELD):
@@ -286,11 +281,11 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
             after = "The request goes on to the next person."
         else:
             after = "The request goes back to finding the right owner."
-        return show("Recorded: not yours", f"Recorded. Nothing is approved. {after}", back_to=("/", "Back to the decisions"))
+        return show("Recorded: not yours", f"Recorded. {after}", back_to=("/", "Back to the decisions"))
     if kind == "refused_code":
         return show("This request changed", CHANGED)
     if kind == "refused_state":
-        return show("This request cannot take an answer", text or "This request is not open for an answer now. It may be answered or taken back. Nothing has changed.")
+        return show("This request cannot take an answer", text or "This request is not open for an answer. It may be answered or taken back already.")
     if kind == "refused_role":
         return _refused_role(ctx)
     if kind == "refused_paused":
@@ -299,9 +294,9 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
             return show("Meternaut is paused", PAUSED_ADVICE)
         return show("Changes are paused", PAUSED)
     if kind == "expired":
-        return show("This request was taken back", "Meternaut took this request back, so it cannot be answered. Nothing has changed.")
+        return show("This request was taken back", "It cannot be answered any more.")
     if kind == "duplicate":
-        return show("Already answered", "You answered this request already. Your first answer stands, and nothing has changed.")
+        return show("Already answered", "You answered this request already. Your first answer stands.")
     return show("Meternaut could not take your answer", text or "The approval service did not answer.", "Open the request again to see where it stands.")
 
 
@@ -339,7 +334,7 @@ def _begin(ctx: Ctx, plan_id: str, nonce: str) -> Response:
 
 
 def confirm_page(ctx: Ctx, plan: PlanRecord, brief: Brief, code: str, nonce: str, note: str) -> Response:
-    """The second step before a change that cannot be undone, or that changes a real resource (`Brief.confirm`): what would be lost, who does it and with whose rights, and two buttons, of which the safe one is the main one. Nothing is
+    """The second step before a change that cannot be undone, or that changes a real resource (`Brief.confirm`): what would be lost, and two buttons, of which the safe one is the main one. Nothing is
     recorded and nothing is changed until the person confirms here and then signs in to Azure. The form carries what the first form carried (the plan code, the one-time token and the
     note) and the word that says that the person saw this page."""
     called = called_of(plan.family)
@@ -353,7 +348,7 @@ def confirm_page(ctx: Ctx, plan: PlanRecord, brief: Brief, code: str, nonce: str
     named = f", subscription {brief.where.subscription_name or brief.where.subscription}" if (brief.where.subscription_name or brief.where.subscription) else ""
     real = brief.undo.reversible and brief.confirm  # a change that can be undone and changes a real resource: the words say what is true, and the old words stay for what cannot be undone
     # The lead says that a real resource changes, so the notice under it is titled by what it holds (the risk) and does not say it again; the line of the footer says why this person sees the page, and it is true of each kind.
-    body = join([head("Confirm this change", "This changes a real resource. Nothing is changed until you confirm here." if real else "This change cannot be undone. Nothing is changed until you confirm here."),
+    body = join([head("Confirm this change", "This changes a real resource." if real else "This change cannot be undone."),
                  paragraph(fmt("<strong>{title}</strong>", title=title if title.endswith((".", "!", "?")) else f"{title}.")),  # the title has its own line and ends it: a heading with a colon in it and a title with one made two
                  notice("warning", "What could go wrong" if real else "This cannot be undone", brief.risk.text, paragraph(risk_chip(brief.risk.level))), summary(rows),
                  fmt('<p class="m">{where}</p>', where=f"This is the {brief.where.noun} {brief.where.name}{place}{named}."),
@@ -392,7 +387,7 @@ def approval_decide(ctx: Ctx, plan_id: str) -> Response:
         return refused
     decision = ctx.request.form.get("decision", "")
     if decision not in ANSWERS:
-        return message_page(ctx, 400, "Choose an answer", "The form did not say which answer you chose. Nothing was recorded.", back=_back(ctx, plan_id), ai=True, why=WHY)
+        return message_page(ctx, 400, "Choose an answer", "The form did not say which answer you chose.", back=_back(ctx, plan_id), ai=True, why=WHY)
     return _answer(ctx, plan, nonce, decision)  # type: ignore[arg-type]
 
 

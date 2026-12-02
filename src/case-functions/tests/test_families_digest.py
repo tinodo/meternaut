@@ -119,7 +119,7 @@ class TheDigest(unittest.TestCase):
         self.assertEqual(plan_digest.problem(self.plan, "0" * 64), plan_digest.OTHER)
         self.assertEqual(plan_digest.problem(self.plan, ""), plan_digest.OTHER, "an approval that holds no digest approves no plan")
         sentence = plan_digest.refusal(plan_digest.CHANGED)
-        for words in ("This request cannot be approved", "Nothing is approved", "A new message will bring a new request and its code"):
+        for words in ("This request cannot be approved", "A new message brings a new request and its code"):
             self.assertIn(words, sentence)
 
 
@@ -135,7 +135,7 @@ class AtTheRunner(unittest.TestCase):
 
     def refused(self, done, why=""):
         self.assertEqual((done.kind, done.action.state), ("stopped", "failed"), done.action.result)
-        self.assertIn("Nothing was changed", done.action.result)
+        self.assertIn("The virtual machine was not changed", done.action.result)
         self.assertIn(why, done.action.result)
         self.assertEqual(self.world.arm.writes(), [], "no write was made")
         self.assertEqual(self.world.arm.calls[self.reads:], [], "not even a read: the digest is the first check")

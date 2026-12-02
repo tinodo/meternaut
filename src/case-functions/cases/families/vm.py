@@ -81,12 +81,12 @@ class StopVm(Family):
         billed = "is billed for compute while it stands" if power == "running" else "is stopped but not released, which Azure still bills for compute"
         return Planned(
             title=f"Stop (deallocate) a virtual machine in resource group {group}",
-            what_changes=(f"When you approve, Meternaut stops the virtual machine named {name} in resource group {group} (subscription {subscription_words(lead)}) and "
-                          "releases its compute (it deallocates it) with your own permissions, so that it is no longer billed for compute. It changes nothing else: its disks and any public IP address "
-                          "stay and keep billing. Right before it acts, it reads the machine again and stops unless it is still running or stopped, still tagged as planted by Meternaut, still in this "
+            what_changes=(f"Stops the virtual machine named {name} in resource group {group} (subscription {subscription_words(lead)}) and "
+                          "releases its compute (it deallocates it), so that it is no longer billed for compute. Its disks and any public IP address "
+                          "stay and keep billing. The machine is read again before the change, and the change goes on only if it is still running or stopped, still tagged as planted by Meternaut, still in this "
                           "resource group and not locked."),
             could_go_wrong=("Whatever runs on the machine stops. Only its compute is saved: its disks, its network interface and any public IP address stay and keep billing. A dynamic address may "
-                            f"change when the machine starts again. If your account may not stop the machine, Azure refuses and nothing changes. {skeptic_sentence(case)}"),
+                            f"change when the machine starts again. Azure refuses if your account may not stop the machine. {skeptic_sentence(case)}"),
             undo=("Start the machine again, in the Azure portal or with the Azure CLI. It comes back with its disks and its size, and a dynamic address may be another one. A start can fail when the "
                   "region has no room for the size at that moment."),
             evidence=evidence_text(lead, f"the machine is {power} at size {size} and {billed}, as Azure shows it now (read by code)."),
@@ -103,7 +103,7 @@ class StopVm(Family):
 
     def already(self, plan: PlanRecord, resource: dict) -> str:
         if power_of(resource) in ("deallocated", "deallocating"):
-            return "The machine was already stopped and released when Meternaut looked. Nothing to change."
+            return "The machine was already stopped and released. Nothing to change."
         return ""
 
     def call(self) -> calls.Call:
@@ -177,14 +177,14 @@ class ResizeVm(Family):
                    "The machine is not running, so it does not restart now; the new size applies when it starts.")
         return Planned(
             title=f"Resize a virtual machine to {target} in resource group {group}",
-            what_changes=(f"When you approve, Meternaut changes the size of the virtual machine named {name} in resource group {group} (subscription "
-                          f"{subscription_words(lead)}) from {current} ({cores} vCPUs, {round(memory / 1024, 1):g} GB) to {target} ({t_cores} vCPUs, {round(t_memory / 1024, 1):g} GB) "
-                          f"with your own permissions. {restart} It changes nothing else. Right before it acts, it reads the machine and the sizes that it can take again and stops unless it is "
+            what_changes=(f"Changes the size of the virtual machine named {name} in resource group {group} (subscription "
+                          f"{subscription_words(lead)}) from {current} ({cores} vCPUs, {round(memory / 1024, 1):g} GB) to {target} ({t_cores} vCPUs, {round(t_memory / 1024, 1):g} GB). "
+                          f"{restart} The machine and the sizes that it can take are read again before the change, and the change goes on only if it is "
                           f"still {current}, running, stopped or released, {target} is still one of the sizes that it can take, it is still tagged as planted by Meternaut, still in this resource "
                           "group and not locked."),
             could_go_wrong=("A running machine restarts, so whatever runs on it stops for a few minutes. A smaller size has fewer processors and less memory, so a workload that needs them slows "
                             "down or fails. The new size may not be on the hardware that hosts the machine: then Azure refuses, or the machine has to be released first. When a resize fails, Azure "
-                            "may still show the new size while the machine keeps running at the old one. If your account may not change the machine, Azure refuses and nothing changes. "
+                            "may still show the new size while the machine keeps running at the old one. Azure refuses if your account may not change the machine. "
                             f"{skeptic_sentence(case)}"),
             undo=(f"Resize the machine back to {current} in the Azure portal or with the Azure CLI. That restarts a running machine again, and {current} has to be available on its hardware then."),
             evidence=evidence_text(lead, f"the machine is {power} at size {current}, and Azure lists {target} among the sizes that it can take (read by code)."),
@@ -229,7 +229,7 @@ class ResizeVm(Family):
             usage = env.azure.get(calls.usage_url(located.scope.subscription, region)).json()
         except (HttpError, Refused) as error:
             if isinstance(error, HttpError) and error.status in (401, 403):
-                raise Stop("Azure refused to read the quota (your account has no right to do this here). Nothing was changed.", "azure_refused") from error
+                raise Stop("Azure refused to read the quota (your account has no right to do this here).", "azure_refused") from error
             raise Stop("the quota could not be read", unread=True) from error
         rows = usage.get("value") if isinstance(usage, dict) and isinstance(usage.get("value"), list) else []
         for row in rows:
@@ -244,7 +244,7 @@ class ResizeVm(Family):
     def already(self, plan: PlanRecord, resource: dict) -> str:
         target = plan.target if isinstance(plan.target, dict) else {}
         if size_of(resource) == str(target.get("vmSize", "")) and provisioning_of(resource) == "succeeded":
-            return f"The machine was already of size {target.get('vmSize')} when Meternaut looked. Nothing to change."
+            return f"The machine was already of size {target.get('vmSize')}. Nothing to change."
         return ""
 
     def call(self) -> calls.Call:
@@ -283,7 +283,7 @@ def available_sizes(env: Env, located: Located) -> dict[str, tuple[int, int]]:
         data = env.azure.get(located.url("/vmSizes")).json()
     except HttpError as error:
         if error.status in (401, 403):
-            raise Stop("Azure refused to read the sizes of the machine (your account has no right to do this here). Nothing was changed.", "azure_refused") from error
+            raise Stop("Azure refused to read the sizes of the machine (your account has no right to do this here).", "azure_refused") from error
         raise Stop(f"the sizes that the machine can take could not be read ({error.status or 'no answer'})", unread=True) from error
     except Refused as error:
         raise Stop("the app may not read the sizes of the machine", unread=True) from error

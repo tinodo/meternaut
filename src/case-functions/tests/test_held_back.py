@@ -109,8 +109,8 @@ class AFindingThatGetsItsWordsIsAskedAbout(unittest.TestCase):
         summary, events, _ = watch(a_subscription_with_a_bill(), extras, clock)
         self.assertEqual((extras.store.plans_open(), summary.held), ([], 1))
         (held,) = [e for e in events if e["type"] == "case.held"]
-        self.assertEqual((held["detector"], held["reason"]), ("advisor-cost", "held back: Meternaut counts no saving in dollars from Azure Advisor"))
-        self.assertIn("1 finding held back: Meternaut counts no saving in dollars from Azure Advisor", [e["note"] for e in events if e["type"] == "run.note"])
+        self.assertEqual((held["detector"], held["reason"]), ("advisor-cost", "held back: no saving in dollars is counted from Azure Advisor"))
+        self.assertIn("1 finding held back: no saving in dollars is counted from Azure Advisor", [e["note"] for e in events if e["type"] == "run.note"])
 
 
 TYPED = {"annualSavingsAmount": "240", "savingsCurrency": "USD", "sku": "Standard_D2s_v6", "term": "P1Y", "lookbackPeriod": "30", "region": "swedencentral", "qty": "1", "scope": "Single",
@@ -256,7 +256,7 @@ class AnOpenRequestThatSaysNothingIsTakenBack(unittest.TestCase):
         summary, events, _ = self.watch()
         plan = self.store.plan_get(self.plan.plan_id)
         self.assertEqual((plan.state, plan.preconditions["takenBack"], summary.held, why_not_ask(words)), ("expired", NO_FIGURE, 1, NO_FIGURE))
-        self.assertEqual([e["reason"] for e in events if e["type"] == "case.held"], ["held back: Meternaut counts no saving in dollars from Azure Advisor"])
+        self.assertEqual([e["reason"] for e in events if e["type"] == "case.held"], ["held back: no saving in dollars is counted from Azure Advisor"])
 
     def test_a_request_of_a_change_is_never_taken_back(self):
         self.store.plan_put(request_for(self.case, family="delete-disk", preconditions={"family": "delete-disk"}))
@@ -311,17 +311,17 @@ class AnOpenRequestForAFindingThatNoSavingBacksIsTakenBack(unittest.TestCase):
         again, events, _ = self.watch()
         self.assertEqual((again.held, [e for e in events if e["type"] == "case.held"], self.store.plan_get(self.plan.plan_id)), (0, [], plan), "a second Watch takes back nothing more")
 
-    def test_the_page_says_taken_back_and_why_and_nothing_was_changed_in_azure(self):
+    def test_the_page_says_taken_back_and_why(self):
         self.watch()
         after, kept = self.store.plan_get(self.plan.plan_id), self.store.case_get(self.case.case_id)
         shown = brief.build_brief(kept, after, now=NOW)
         self.assertEqual((shown.outcome.state, shown.outcome.title), ("expired", "Taken back"))
-        self.assertEqual(shown.outcome.lines, (brief.TAKEN_BACK["rules"], "Nothing was changed in Azure."))
+        self.assertEqual(shown.outcome.lines, (brief.TAKEN_BACK["rules"],))
         self.assertEqual(brief.taken_back(after), "rules")
         _, text = page_of(kept, after)
         self.assertIn("Taken back", text)
-        self.assertIn("Meternaut took this request back because its rules changed. It asked about this resource on less evidence than its rules ask for now.", text)
-        self.assertIn("Nothing was changed in Azure.", text)
+        self.assertIn("Withdrawn: it was asked on less evidence than the rules need now.", text)
+        self.assertNotIn("Nothing was changed in Azure.", text)
 
     def test_a_finding_that_no_saving_backs_gets_no_held_request_either_and_is_not_asked_about_again(self):
         self.watch()
@@ -445,16 +445,16 @@ class AnOpenRequestForAFindingThatNothingMeasuredOrThatNobodyConfirmedIsTakenBac
             self.watch()
             self.assertEqual((self.store.plans_open(), self.store.plans_held()), ([], []), "and nobody is asked about it again")
 
-    def test_the_page_says_taken_back_and_why_and_nothing_was_changed_in_azure(self):
+    def test_the_page_says_taken_back_and_why_for_each_cause(self):
         for reason in self.each():
             case, plan = self.made(reason)
             self.watch()
             after, kept = self.store.plan_get(plan.plan_id), self.store.case_get(case.case_id)
             shown = brief.build_brief(kept, after, now=NOW)
-            self.assertEqual((shown.outcome.state, shown.outcome.title, shown.outcome.lines), ("expired", "Taken back", (brief.TAKEN_BACK["rules"], "Nothing was changed in Azure.")))
+            self.assertEqual((shown.outcome.state, shown.outcome.title, shown.outcome.lines), ("expired", "Taken back", (brief.TAKEN_BACK["rules"],)))
             _, text = page_of(kept, after)
             self.assertIn("Taken back", text)
-            self.assertIn("Meternaut took this request back because its rules changed.", text)
+            self.assertIn("Withdrawn: it was asked on less evidence than the rules need now.", text)
 
     def test_a_request_that_was_made_under_todays_rules_is_never_taken_back_when_its_finding_is_judged_again_without_a_measurement_or_with_another_verdict(self):
         for reason in self.each():

@@ -376,7 +376,7 @@ class TheAgeThatReachesTheOwner(unittest.TestCase):
         keep(store, 9, copy=TINY)
         price, basis = basis_of(box, ask(box, "price_alternatives", meter="m1"))
         self.assertEqual(price["listAge"], 9)
-        self.assertIn("Your bill pays about 46 percent of the list price of Fixed Hours as it was 9 days ago. Meternaut prices Tiny Hours both at its list price and at 46 percent of it.", basis)
+        self.assertIn("Your bill pays about 46 percent of the list price of Fixed Hours as it was 9 days ago. Tiny Hours is priced both at its list price and at 46 percent of it.", basis)
         estate, box, store, tables = booked()
         estate.lines.append(list_line("Basic", "Tiny Hours", 0.3))
         price, basis = basis_of(box, ask(box, "price_alternatives", meter="m1"))

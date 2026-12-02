@@ -235,7 +235,7 @@ def checks(group_id: str, legend: str, name: str, boxes: Sequence[tuple[str, str
 def error_summary(problems: Sequence[tuple[str, str]]) -> Safe:
     """The list at the top of a form that was refused. Each line links to its field."""
     return fmt('<div class="notice error" role="alert" aria-labelledby="problem-title"><h2 class="notice-title" id="problem-title">There is a problem</h2>'
-               "<p>Nothing was saved.</p>{list}</div>", list=items(link(f"#{anchor}", message) for anchor, message in problems))
+               "<p>The form was not saved.</p>{list}</div>", list=items(link(f"#{anchor}", message) for anchor, message in problems))
 
 
 # -- the page --------------------------------------------------------------------------------------------------------------------------------------

@@ -157,7 +157,7 @@ def looked_note(now: int, new: int, total: int, assumed: object = False) -> str:
     if assumed:
         return f"This run looked at {count}. Some of the earlier runs were not recorded by resource, so the dearest resources of the kinds that they looked at were counted as seen."
     how = "" if not now else f", {'for' if new else 'not for'} the first time in {days}" if now == 1 else f", {'all' if new == now else 'none' if not new else format(new, ',')} of them for the first time in {days}"
-    return f"This run looked at {count}{how}." + (f" In {days} Meternaut has looked at {total:,} resource{'' if total == 1 else 's'}." if total > now else "")
+    return f"This run looked at {count}{how}." + (f" In {days} the runs looked at {total:,} resource{'' if total == 1 else 's'}." if total > now else "")
 
 
 def entry_of(finding: "Finding", names: frozenset[str]) -> dict:

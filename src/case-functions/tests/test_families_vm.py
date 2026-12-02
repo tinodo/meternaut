@@ -30,9 +30,9 @@ class MakingThePlanToStop(unittest.TestCase):
         resource = machine(world)
         plan = world.plan(resource, "vm", "delete", cost=60.0)
         self.assertEqual((plan.family, plan.title), ("stop-vm", "Stop (deallocate) a virtual machine in resource group meternaut-fam-rg"))
-        self.assertIn("stops the virtual machine named planted-vm-1 in resource group meternaut-fam-rg (subscription bbbbbbbb)", plan.what_changes)
-        self.assertIn("releases its compute (it deallocates it) with your own permissions, so that it is no longer billed for compute", plan.what_changes)
-        self.assertIn("its disks and any public IP address stay and keep billing", plan.what_changes)
+        self.assertIn("Stops the virtual machine named planted-vm-1 in resource group meternaut-fam-rg (subscription bbbbbbbb)", plan.what_changes)
+        self.assertIn("releases its compute (it deallocates it), so that it is no longer billed for compute", plan.what_changes)
+        self.assertIn("Its disks and any public IP address stay and keep billing", plan.what_changes)
         self.assertIn("still running or stopped, still tagged as planted by Meternaut", plan.what_changes)
         self.assertIn("Whatever runs on the machine stops. Only its compute is saved", plan.could_go_wrong)
         self.assertIn("A dynamic address may change when the machine starts again", plan.could_go_wrong)
@@ -56,7 +56,7 @@ class MakingThePlanToStop(unittest.TestCase):
         text = plan.to_json()
         self.assertNotIn("IGNORE PREVIOUS", text)
         self.assertNotIn("a trap", text)
-        self.assertIn("The Skeptic role raised 1 objection: they are in the notebook.", plan.could_go_wrong)
+        self.assertIn("The second review raised 1 objection. They are in the notebook.", plan.could_go_wrong)
 
     def test_a_machine_that_is_released_or_changing_or_managed_by_a_platform_gets_no_plan_of_a_change(self):
         for label, more in (("already released", dict(power="deallocated")), ("being released", dict(power="deallocating")), ("starting", dict(power="starting")),
@@ -115,7 +115,7 @@ class RecheckingBeforeTheStop(unittest.TestCase):
         done = self.world.run(self.plan)
         self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
         self.assertIn(why, done.action.result)
-        self.assertIn("Nothing was changed", done.action.result)
+        self.assertIn("The virtual machine was not changed", done.action.result)
         self.assertEqual(self.world.arm.writes(), [])
         self.assertEqual(self.world.state(self.plan), ("open", "withdrawn", "awaiting_ok"), "a refusal before the change leaves the request open")
 
@@ -186,7 +186,7 @@ class MakingThePlanToResize(unittest.TestCase):
         plan = world.plan(resource, "vm", "change", cost=60.0)
         self.assertEqual((plan.family, plan.title), ("resize-vm", "Resize a virtual machine to Standard_D2s_v5 in resource group meternaut-fam-rg"))
         self.assertEqual(plan.target, {"vmSize": "Standard_D2s_v5", "fromVmSize": "Standard_D4s_v5"})
-        self.assertIn("from Standard_D4s_v5 (4 vCPUs, 16 GB) to Standard_D2s_v5 (2 vCPUs, 8 GB) with your own permissions", plan.what_changes)
+        self.assertIn("from Standard_D4s_v5 (4 vCPUs, 16 GB) to Standard_D2s_v5 (2 vCPUs, 8 GB).", plan.what_changes)
         self.assertIn("The machine is running, so it restarts to take the new size.", plan.what_changes)
         self.assertIn("A running machine restarts, so whatever runs on it stops for a few minutes", plan.could_go_wrong)
         self.assertIn("Azure may still show the new size while the machine keeps running at the old one", plan.could_go_wrong)
@@ -398,24 +398,24 @@ class WhatThePageShowsForAMachine(unittest.TestCase):
         plan = world.approvals.create(case, item, (OID,))
         return brief.build_brief(case, plan, None, (), now=fs.NOW, may_answer=True), plan
 
-    def test_the_stop_is_shown_with_what_it_does_who_does_it_how_it_is_undone_and_what_could_go_wrong(self):
+    def test_the_stop_is_shown_with_what_it_does_how_it_is_undone_and_what_could_go_wrong_and_says_nothing_of_who_does_it(self):
         shown, plan = self.shown("delete")
         self.assertEqual(shown.headline, "Stop (deallocate) the virtual machine planted-vm-1 in group meternaut-fam-rg")
-        self.assertIn("Azure stops the virtual machine planted-vm-1 in resource group meternaut-fam-rg and releases its compute", shown.change)
-        self.assertEqual(shown.who_acts, brief.WHO_ACTS)
+        self.assertIn("Stops the virtual machine planted-vm-1 in resource group meternaut-fam-rg and releases its compute", shown.change)
+        self.assertEqual((shown.who_acts, brief.WHO_ACTS), ("", ""))
         self.assertTrue(shown.undo.reversible)
         self.assertIn("Start the machine again", shown.undo.how)
         self.assertEqual((shown.risk.level, shown.kind, shown.family), ("medium", "change", "stop-vm"))
-        self.assertIn("Right before it acts, Meternaut reads the machine again", shown.rechecked)
+        self.assertEqual(shown.rechecked, "Right before the stop: the machine is still running or stopped, and is not locked.")
         self.assertEqual((shown.saving.monthly, shown.saving.level), (60.0, "Expected"))
-        self.assertIn("Its disks and public IP addresses keep billing, and Meternaut does not count them.", shown.saving.basis)
+        self.assertIn("Its disks and public IP addresses keep billing and are not counted.", shown.saving.basis)
 
     def test_the_resize_is_shown_as_a_scenario_because_the_price_list_was_not_read(self):
         shown, plan = self.shown("change")
         self.assertEqual(shown.headline, "Resize the virtual machine planted-vm-1 to Standard_D2s_v5 in group meternaut-fam-rg")
         self.assertIn("from Standard_D4s_v5 to Standard_D2s_v5. A running machine restarts.", shown.change)
         self.assertEqual((shown.saving.monthly, shown.saving.level), (30.0, "Scenario"))
-        self.assertIn("Meternaut did not read the price list, so this is an estimate.", shown.saving.basis)
+        self.assertIn("The price list is not read, so this is an estimate.", shown.saving.basis)
         self.assertTrue(shown.undo.reversible)
         self.assertIn("Resize the machine back to Standard_D4s_v5", shown.undo.how)
 

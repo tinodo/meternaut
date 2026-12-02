@@ -180,7 +180,7 @@ class FollowingAStop(unittest.TestCase):
         self.assertEqual(len(self.world.sleeps), POLL_ATTEMPTS - 1)
         self.assertEqual(len(self.deallocates()), 1)
         self.assertIn("still making it", RUNNING_TEXT)
-        self.assertIn("no second try", RUNNING_TEXT)
+        self.assertIn("a new try is a new approval by a person", RUNNING_TEXT)
 
     def test_the_wait_is_bounded_and_makes_no_second_write(self):
         self.arm.operation_polls = ["InProgress"]

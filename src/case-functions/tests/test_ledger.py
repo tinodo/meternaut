@@ -39,17 +39,17 @@ class TheRowsOfTheLedger(unittest.TestCase):
         case, plan = answered_case(), answered_plan(**{FOLLOWED: {"state": "there", "since": "2026-11-02", "checked": "2026-11-09"}, REOFFERED: "p2"})
         decisions = [DecisionRecord("p1", OID, "Maya", "approve", stamp(START + dt.timedelta(days=1)), plan.code, note="PRIVATE-NOTE")]
         found = ledger_of(case, plan, decisions)
-        self.assertEqual([row.label for row in found], ["Found", "Read", "Concluded", "What the second AI doubted", "Asked", "Answered", "What followed", "What followed", "Recorded"])
+        self.assertEqual([row.label for row in found], ["Found", "Read", "Concluded", "Objection of the second review", "Asked", "Answered", "What followed", "What followed", "Recorded"])
         by_label = {row.label: row for row in found}
-        self.assertEqual(by_label["Found"].text, "The AI found it while it looked over the estate. It has been found in 2 searches.")
+        self.assertEqual(by_label["Found"].text, "The investigation found it while it looked over the estate. It has been found in 2 searches.")
         self.assertEqual((by_label["Found"].when, by_label["Answered"].text), (stamp(START), "Maya said that it is worth acting on."))
-        self.assertEqual([row.label for row in found if row.ai], ["What the second AI doubted"])
-        self.assertEqual(by_label["What the second AI doubted"].text, DOUBT)
-        self.assertTrue(by_label["Concluded"].text.startswith("The AI recommended to look closer."), by_label["Concluded"].text)
+        self.assertEqual([row.label for row in found if row.ai], ["Objection of the second review"])
+        self.assertEqual(by_label["Objection of the second review"].text, DOUBT)
+        self.assertTrue(by_label["Concluded"].text.startswith("The first review recommended to look closer."), by_label["Concluded"].text)
         followed = [row.text for row in found if row.label == "What followed"]
         self.assertEqual(followed[0], "On 9 November 2026, the resource was still in Azure.")
-        self.assertEqual(followed[1], "Meternaut could make the change itself, so it made a request to approve it.")
-        self.assertIn("has not been shown to change what Meternaut decides next time", by_label["Recorded"].text)
+        self.assertEqual(followed[1], "A request to approve the change was made.")
+        self.assertIn("No independent comparison of a later decision has been made, so no change in what Meternaut decides is shown.", by_label["Recorded"].text)
         self.assertNotIn("learn", by_label["Recorded"].text.lower(), "the page says nothing of learning in its lines: the claim is not proved")
         self.assertNotIn("PRIVATE-NOTE", " ".join(row.text for row in found), "a person's note is theirs alone: the ledger is for everyone who reads the request")
 
@@ -64,8 +64,8 @@ class TheRowsOfTheLedger(unittest.TestCase):
         case = make_case(detector="advisor-cost", models={}, recommendation="delete", status="proposed", first_seen_at=stamp(START),
                          facts={ADVISOR_KEY: {"n": 1, "usd": 120.0, "rows": [["Reservation", "1 year", "$120"]]}})
         found = ledger_of(case, advice("p1", "c1", state="open"))
-        self.assertEqual(found[0].text, "Azure Advisor listed it. Meternaut's code made it a request, and no AI looked at it.")
-        self.assertEqual([row.label for row in found if row.label in ("Concluded", "What the second AI doubted")], [])
+        self.assertEqual(found[0].text, "Azure Advisor listed it. No AI looked at it.")
+        self.assertEqual([row.label for row in found if row.label in ("Concluded", "Objection of the second review")], [])
 
     def test_the_words_of_an_answer_to_a_change_and_the_reason_of_a_no_are_said(self):
         case = make_case(status="verified", plan_id="p1", first_seen_at=stamp(START))

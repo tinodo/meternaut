@@ -115,7 +115,7 @@ def sentence(text: str) -> str:
 def skeptic_sentence(case: CaseRecord) -> str:
     """What the second AI said, as one sentence of code: how many objections it raised."""
     count = len(case.objections)
-    return f"The Skeptic role raised {count} objection{'s' if count != 1 else ''}: they are in the notebook." if count else "The Skeptic role raised no objection."
+    return f"The second review raised {count} objection{'s' if count != 1 else ''}. They are in the notebook." if count else "The second review raised no objection."
 
 
 def subscription_words(lead: object) -> str:
@@ -331,8 +331,7 @@ class Family:
 def refusal(error: HttpError, what: str) -> str:
     """The plain words for an answer of Azure that says that the person may not do this, with the error's name."""
     named = re.search(r": \d{3} ([A-Za-z]{4,60})", str(error))
-    return (f"Azure refused to {what} ({error.status}{', ' + named.group(1) if named else ''}): your account has no right to do this here. "
-            "Nothing was changed.")
+    return f"Azure refused to {what} ({error.status}{', ' + named.group(1) if named else ''}): your account has no right to do this here."
 
 
 def unreadable(error: Exception) -> str:

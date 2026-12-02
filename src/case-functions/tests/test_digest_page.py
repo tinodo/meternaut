@@ -69,7 +69,7 @@ class TheLetterCountsWhatThePageCounts(unittest.TestCase):
         (subject,) = graph.subjects()
         self.assertEqual(subject, "[Meternaut] 2 decisions wait for you", "a change, and the four storage accounts as one decision")
         self.assertEqual(listed(graph.sent[0][1]["body"]["content"]),
-                         ["4 storage accounts in 4 resource groups. It costs $216 a year; nobody has worked out the saving.", "Delete the unattached disk planted-disk-1. It could save about $86 a year."])
+                         ["4 storage accounts in 4 resource groups. It costs $216 a year; no saving is worked out.", "Delete the unattached disk planted-disk-1. It could save about $86 a year."])
         self.assertEqual(page_count(console.get("/")), 2)
 
     def test_a_request_that_a_person_put_off_is_counted_and_last_as_on_the_page(self):

@@ -172,25 +172,24 @@ class WhatThePageSays(unittest.TestCase):
         decisions = [DecisionRecord("p1", "aaaaaaaa-1111-4222-8333-444444444444", "Maya", "approve", stamp(START), plan.code)]
         return brief_mod.build_brief(make_case(status="acknowledged", plan_id="p1"), plan, None, decisions, now=START + dt.timedelta(days=9)).outcome
 
-    def test_before_anything_was_seen_it_says_what_it_always_said(self):
+    def test_before_anything_was_seen_it_says_only_what_the_person_said(self):
         found = self.outcome(None)
-        self.assertEqual((found.state, found.title, found.lines, found.result), ("answered", "Worth acting on", ("Maya said this is worth acting on.", "Nothing was changed in Azure."), "Worth acting on"))
+        self.assertEqual((found.state, found.title, found.lines, found.result), ("answered", "Worth acting on", ("Maya said this is worth acting on.",), "Worth acting on"))
 
     def test_while_the_resource_is_there_it_says_when_it_looked_and_that_it_looks_again(self):
         found = self.outcome({"state": "there", "since": "2026-11-02", "checked": "2026-11-09"})
         self.assertEqual((found.title, found.result), ("Worth acting on", "Worth acting on"))
-        self.assertEqual(found.lines[2], "On 9 November 2026, Meternaut found the resource still in Azure. It looks again at every run, and says here when it is gone.")
+        self.assertEqual(found.lines[1], "Still in Azure on 9 November 2026. Checked again at every run.")
 
-    def test_once_it_is_gone_it_says_so_that_meternaut_changed_nothing_and_that_the_bill_shows_the_saving_later(self):
+    def test_once_it_is_gone_it_says_so_and_that_the_bill_shows_the_saving_later(self):
         found = self.outcome({"state": "gone", "since": "2026-11-04", "checked": "2026-11-09"})
         self.assertEqual((found.state, found.title, found.result), ("answered", "Worth acting on: gone from Azure", "Gone from Azure"))
-        self.assertEqual(found.lines, ("Maya said this is worth acting on.", "Meternaut changed nothing.", "Azure no longer lists the resource. Meternaut saw that on 4 November 2026.",
-                                       "What it saves shows on the bill after a few days."))
+        self.assertEqual(found.lines, ("Maya said this is worth acting on.", "Azure no longer lists the resource (seen 4 November 2026).", "The saving shows on the bill after a few days."))
 
     def test_when_it_is_back_it_says_something_made_it_again_and_where_to_change_that(self):
         found = self.outcome({"state": "back", "since": "2026-11-06", "goneOn": "2026-11-04", "checked": "2026-11-09"})
         self.assertEqual((found.title, found.result), ("Worth acting on: it is back", "Back in Azure"))
-        self.assertIn("The resource was gone on 4 November 2026, and Azure lists it again since 6 November 2026: something made it again.", found.lines)
+        self.assertIn("The resource was gone on 4 November 2026 and is listed again since 6 November 2026: something made it again.", found.lines)
         self.assertEqual(found.lines[-1], "If an automation manages it, change it where it is defined.")
 
 

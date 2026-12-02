@@ -23,8 +23,8 @@ from cases.memory_store import stamp
 
 ABSENT = {"metrics": {"MetricA": {"total": None, "days": 30, "days_with_data": 0, "totals": [None]}}}  # what the real toolbox records for a measurement that has no data
 ENDPOINTS = "microsoft.network/privateendpoints"
-NO_PLACE_ONE = "The places for requests are full, or nobody is named as an approver. The AI looks at it again at its next search."  # why nobody is asked about a priced, measured finding that no rule holds back
-NOTHING_MEASURED = 'Nothing was measured of its use, and a read of Azure cannot see what depends on it. The second AI says: "Disconnected shows how it is now, not for how long."'  # what could go wrong for the endpoint of the owner's question: that no measurement exists and the doubt of the second AI, and no sentence made from the kind of resource alone ("Other resources can depend on a private endpoint." fitted every private endpoint)
+NO_PLACE_ONE = "The places for requests are full, or nobody is named as an approver. It is looked at again at the next search."  # why nobody is asked about a priced, measured finding that no rule holds back
+NOTHING_MEASURED = 'Its use was not measured, so what depends on it is not known. Objection: "Disconnected shows how it is now, not for how long."'  # what could go wrong for the endpoint of the owner's question: that no measurement exists and the doubt of the second review, and no sentence made from the kind of resource alone ("Other resources can depend on a private endpoint." fitted every private endpoint)
 
 
 def watch(raw, resources, evidence, **options) -> Harness:
@@ -152,17 +152,17 @@ class AdviceSaysNoMoreThanItKnows(unittest.TestCase):
                 self.assertEqual(("Use, last 30 days", NOT_MEASURED), next((f.label, f.value) for f in b.facts if f.label.startswith("Use")))
                 self.assertEqual(b.check_first, CHECK_FIRST)
                 self.assertEqual((b.risk.level, b.risk.text), ("high", NOTHING_MEASURED))
-                self.assertEqual(stake.chips_of(b), ("High risk if you act", "Low confidence", "Answering changes nothing in Azure"))
-                self.assertEqual((b.change, b.undo.how), (brief.ADVICE_CHANGE, ""), "a look proposes no change: answering changes nothing in Azure, and the page says what an answer does apart from the risk")
+                self.assertEqual(stake.chips_of(b), ("High risk if you act", "Low confidence"))
+                self.assertEqual((b.change, b.undo.how), (brief.ADVICE_CHANGE, ""), "a look proposes no change, and the page says nothing of what an answer does")
 
     def test_the_page_the_card_and_the_letter_say_the_two_things_apart_and_never_low_risk(self):
         case = endpoint_case()
         plan = endpoint_plan(case)
         reply, text = page_of(case, plan)
         self.assertEqual(reply.headings(1), ["Check whether the private endpoint pe-apim-demo is still used"])
-        self.assertEqual(reply.main.find("p", class_="chips").text(), "High risk if you act Low confidence Answering changes nothing in Azure")
+        self.assertEqual(reply.main.find("p", class_="chips").text(), "High risk if you act Low confidence")
         self.assertIn(NOTHING_MEASURED, reply.main.text())
-        self.assertIn(brief.ADVICE_CHANGE, reply.main.text())
+        self.assertNotIn("Answering changes nothing", reply.main.text())
         self.assertIn("Check first", reply.headings(2))
         for line in CHECK_FIRST:
             self.assertIn(line, text)
@@ -172,13 +172,14 @@ class AdviceSaysNoMoreThanItKnows(unittest.TestCase):
         b = brief.build_brief(case, plan, now=WEB_NOW, may_answer=True)
         texts = {block["id"]: block["text"] for block in walk_blocks(cards.decision_card(b, cards.CardContext(page_url=f"https://meternaut.example/ok/{plan.plan_id}")))}
         self.assertEqual(texts["headline"], "Check whether the private endpoint pe-apim-demo is still used")
-        self.assertEqual(texts["chips"], "High risk if you act, Low confidence, Answering changes nothing in Azure")
+        self.assertEqual(texts["chips"], "High risk if you act, Low confidence")
         self.assertEqual(texts["check-first"], CHECK_FIRST_SHORT)
-        self.assertTrue(texts["risk"].startswith("**What could go wrong:** Nothing was measured of its use"), texts["risk"])
+        self.assertTrue(texts["risk"].startswith("**What could go wrong:** Its use was not measured"), texts["risk"])
         letter = letters.approval_letter(plan, case, PERSON, BASE, WEB_NOW, CONTACTS)
-        for words in ("Check whether the private endpoint pe-apim-demo is still used", "High risk if you act, Low confidence, Answering changes nothing in Azure", CHECK_FIRST_SHORT,
+        for words in ("Check whether the private endpoint pe-apim-demo is still used", "High risk if you act, Low confidence\n", CHECK_FIRST_SHORT,
                       "What could go wrong: " + NOTHING_MEASURED):
             self.assertIn(words, letter.text)
+        self.assertNotIn("Answering changes nothing", letter.text)
         self.assertNotIn("Consider deleting", letter.text)
         self.assertNotIn("Low risk", letter.text)
 
@@ -187,7 +188,7 @@ class AdviceSaysNoMoreThanItKnows(unittest.TestCase):
                                 facts={"basis": "no-usage", "proposal": "delete", "metrics": {"MetricA": 0}, "metricDaysWithData": {"MetricA": 27}, "metricDays": {"MetricA": 30}})
         b = brief.build_brief(case, make_advice(resource_id=DISK, resource_name="disk-demo", resource_group="rg-platform"), now=WEB_NOW, may_answer=True)
         self.assertEqual(b.headline, "Consider deleting the disk disk-demo in group rg-platform")
-        self.assertEqual((b.risk.level, b.risk.text), ("medium", 'The MetricA metric was 0 in 30 days, 27 of them with a value, which does not show what depends on it. The second AI says: "A monthly job may need the headroom."'))
+        self.assertEqual((b.risk.level, b.risk.text), ("medium", 'The MetricA metric was 0 in 30 days, 27 of them with a value, which does not show what depends on it. Objection: "A monthly job may need the headroom."'))
         self.assertEqual((b.check_first, stake.chips_of(b)[0]), ((), "Medium risk if you act"))
         self.assertEqual(next(f.value for f in b.facts if f.label == "MetricA"), "0 in 30 days, 27 of them with a value", "the row says it as the sentence of the risk does: one fact, one reading")
 
@@ -195,12 +196,12 @@ class AdviceSaysNoMoreThanItKnows(unittest.TestCase):
         asks_to_change = endpoint_case(recommendation="change", facts={"basis": "oversized", "proposal": "change", "metrics": {"MetricA": 4}})
         b = brief.build_brief(asks_to_change, endpoint_plan(asks_to_change, title="Look at the private endpoint pe-apim-demo"), now=WEB_NOW, may_answer=True)
         self.assertEqual((b.headline.startswith("Look at"), b.risk.level, b.risk.text),
-                         (True, "high", 'The MetricA metric was 4 in the period measured, which does not show what depends on it. The second AI says: "Disconnected shows how it is now, not for how long."'))
+                         (True, "high", 'The MetricA metric was 4 in the period measured, which does not show what depends on it. Objection: "Disconnected shows how it is now, not for how long."'))
         self.assertEqual(b.check_first, (), "it is not the question whether the resource is still used")
 
     def test_a_request_with_no_plan_and_a_case_of_waste_that_meternaut_planted_keep_their_words(self):
         planted = make_advice_case(detector="orphan-managed-disk", recommendation="delete", resource_type="microsoft.compute/disks", facts={"state": "unattached", "planted": True})
-        self.assertEqual(brief.build_brief(planted, None, now=WEB_NOW).risk, brief.Risk("low", "Nothing changes in Azure."))
+        self.assertEqual(brief.build_brief(planted, None, now=WEB_NOW).risk, brief.Risk("low", "No change is proposed."))
         self.assertEqual(brief.headline_of("advise", "x", "", "microsoft.compute/disks", "delete", case=planted), "Consider deleting the disk x")
         info = brief.build_brief(endpoint_case(), None, now=WEB_NOW)
         self.assertEqual((info.risk.level, info.headline.startswith("Check whether")), ("high", True))
@@ -241,12 +242,12 @@ class AnAutomationsResourceIsAskedAboutWithAWarning(unittest.TestCase):
         (plan,) = h.store.plans_open()
         (case,) = h.store.cases_recent()
         self.assertEqual((case.owner["automatedEvery"], plan.preconditions["automatedEvery"]), (120, 120))
-        self.assertIn("It keeps doing so, about every 2 hours.", brief.build_brief(case, plan, now=NOW).heads_up)
+        self.assertIn("It repeats about every 2 hours.", brief.build_brief(case, plan, now=NOW).heads_up)
         once = self.watch([self.written(2, self.GUID)])
         (plan,) = once.store.plans_open()
         (case,) = once.store.cases_recent()
         self.assertEqual((case.owner["automatedEvery"], "automatedEvery" in plan.preconditions), (0, False))
-        self.assertNotIn("keeps doing so", brief.build_brief(case, plan, now=NOW).heads_up)
+        self.assertNotIn("It repeats", brief.build_brief(case, plan, now=NOW).heads_up)
 
     def test_a_change_by_a_person_by_meternaut_itself_or_longer_ago_than_14_days_has_no_warning(self):
         own = "99999999-8888-7777-6666-555555555555"  # AZURE_CLIENT_ID of the app in the tests
@@ -339,11 +340,11 @@ class AnOpenRequestThatTheRulesOfTodayHoldBackIsTakenBack(unittest.TestCase):
         self.assertEqual((held["reason"], RULES_CHANGED), ("held back: Meternaut's rules changed", "held back: Meternaut's rules changed"))
         b = brief.build_brief(kept, after, now=WEB_NOW)
         self.assertEqual((b.outcome.state, b.outcome.title), ("expired", "Taken back"))
-        self.assertEqual(b.outcome.lines, ("Meternaut took this request back because its rules changed. It asked about this resource on less evidence than its rules ask for now.", "Nothing was changed in Azure."))
+        self.assertEqual(b.outcome.lines, ("Withdrawn: it was asked on less evidence than the rules need now.",))
         card = cards.closed_card(b, cards.CardContext(page_url=f"https://meternaut.example/ok/{after.plan_id}"))
         text = {block["id"]: block["text"] for block in walk_blocks(card)}["closed"]
-        self.assertTrue(text.startswith("Meternaut took this request back because its rules changed."), text)
-        self.assertIn("Nothing was changed in Azure.", text)
+        self.assertEqual(text, "Withdrawn: it was asked on less evidence than the rules need now.")
+        self.assertNotIn("Nothing was changed", text)
         self.assertEqual(learning.lesson_of(after, kept, [], None, WEB_NOW), None, "a request that Meternaut took back is not one that nobody answered")
 
     def test_a_deletion_of_a_resource_that_nobody_looked_up_the_changes_of_is_taken_back_too(self):
@@ -389,16 +390,16 @@ class AnOpenRequestThatTheRulesOfTodayHoldBackIsTakenBack(unittest.TestCase):
     def test_each_reason_says_what_it_is_and_only_the_rules_say_that_the_rules_changed(self):
         case, plan = self.open_request("Consider deleting the private endpoint pe-apim-demo in group rg-platform")
         ended = replace(plan, state="expired", expires_at="2026-11-04T09:00:00Z")
-        for why, first in (("rules", "Meternaut took this request back because its rules changed. It asked about this resource on less evidence than its rules ask for now."),
-                           ("automation", "Meternaut took this request back. An application changed the resource lately, so an automation may manage it."),
-                           ("unchecked", "Meternaut took this request back, because nobody had looked up who changed the resource.")):
+        for why, first in (("rules", "Withdrawn: it was asked on less evidence than the rules need now."),
+                           ("automation", "Withdrawn: an application changed the resource lately, so an automation may manage it."),
+                           ("unchecked", "Withdrawn: who changed the resource was not looked up.")):
             with self.subTest(why=why):
                 b = brief.build_brief(case, replace(ended, preconditions={**ended.preconditions, "takenBack": why}), now=WEB_NOW)
-                self.assertEqual((b.outcome.title, b.outcome.lines), ("Taken back", (first, "Nothing was changed in Azure.")))
+                self.assertEqual((b.outcome.title, b.outcome.lines), ("Taken back", (first,)))
         for label, shown, learned in (("no reason", {}, {}), ("a reason that is none", {"takenBack": "x"}, {}), ("a reason that is no word", {"takenBack": ["rules"]}, {"taken": {"a": 1}})):
             with self.subTest(case=label):
                 b = brief.build_brief(replace(case, learned=learned), replace(ended, preconditions=shown), now=WEB_NOW)
-                self.assertEqual((b.outcome.title, b.outcome.lines[1]), ("Taken back", "Nothing changed."))
+                self.assertEqual((b.outcome.title, b.outcome.lines), ("Taken back", (brief.TIMER_CLOSED,)))
                 self.assertNotIn("Nobody answered", " ".join(b.outcome.lines))
         old = brief.build_brief(replace(case, learned={"taken": "automation"}), ended, now=WEB_NOW)
         self.assertEqual(old.outcome.title, "Taken back", "a request that was taken back before the plan kept the reason has it in its case")
@@ -475,13 +476,13 @@ class TheHomePageSaysWhyAFindingIsHeldBack(unittest.TestCase):
         console.store.case_put(make_advice_case(case_id="case4000", resource_id=f"{PE}-a", resource_name="endpoint-a", plan_id=None, recommendation="delete", owner={}))
         content = console.get("/").content
         self.assertIn("Held back: 1 finding", content)
-        self.assertIn("1 finding is held back because nobody has looked up who changed the resource, or because what depends on it was not checked.", content)
-        self.assertNotIn("Nobody is asked about", content, "this one is held for another reason, and the page does not say that no saving could be worked out for it")
+        self.assertIn("1 finding is held back because who changed the resource, or what depends on it, is not known yet. A request follows as soon as it is known.", content)
+        self.assertNotIn("held back for another reason", content, "this one is held by a rule, and the page does not say that the places for requests are full")
         console.store.case_put(make_advice_case(case_id="case4001", resource_id=f"{PE}-b", resource_name="endpoint-b", plan_id=None, recommendation="investigate", owner={"lookedUp": True}))
         content = console.get("/").content
         self.assertIn("Held back: 2 findings", content)
-        self.assertIn("1 finding is held back because nobody has looked up who changed the resource", content)
-        self.assertIn(f"1 finding is held back for another reason. Nobody is asked about it yet. {NO_PLACE_ONE}", content)
+        self.assertIn("1 finding is held back because who changed the resource, or what depends on it, is not known yet.", content)
+        self.assertIn(f"1 finding is held back for another reason. {NO_PLACE_ONE}", content)
 
     def test_a_finding_that_an_automation_manages_is_held_by_no_rule(self):
         from test_web_support import Console
@@ -493,7 +494,7 @@ class TheHomePageSaysWhyAFindingIsHeldBack(unittest.TestCase):
         content = console.get("/").content
         self.assertIn("Held back: 1 finding", content)
         self.assertNotIn("because an automation manages the resource", content)
-        self.assertIn(f"Nobody is asked about 1 finding yet. {NO_PLACE_ONE}", content)
+        self.assertIn(f"1 finding is held back. {NO_PLACE_ONE}", content)
 
     def test_the_count_of_what_a_rule_holds_is_made_from_the_findings_that_are_held_and_never_exceeds_them(self):
         from cases.web import home
@@ -506,7 +507,7 @@ class TheHomePageSaysWhyAFindingIsHeldBack(unittest.TestCase):
         console.store.plan_put(make_advice(plan_id="plan40b", case_id="case40b", resource_id=f"{PE}-b", state="declined", created_at=stamp(WEB_NOW - dt.timedelta(days=2))))
         ctx = SimpleNamespace(store=console.store, now=WEB_NOW)
         self.assertEqual((home.held_count(ctx), home.held_by_rules(ctx)), (1, 1), "the finding that somebody answered lately is neither held nor held by a rule")
-        self.assertIn("1 finding is held back because nobody has looked up who changed the resource", console.get("/").content)
+        self.assertIn("1 finding is held back because who changed the resource, or what depends on it, is not known yet", console.get("/").content)
 
 
 class TheWordsAboutWhatWasNotMeasured(unittest.TestCase):
@@ -515,13 +516,13 @@ class TheWordsAboutWhatWasNotMeasured(unittest.TestCase):
                                                                                                                                        "metrics": {}, "asked": "delete"})
         row = next(f for f in brief.facts_of(case) if f.label.startswith("Use"))
         self.assertEqual(row.value, brief.NOT_MEASURED)
-        self.assertEqual(row.value, "The AI cited no measurement, so nothing shows whether anything uses it.")
+        self.assertEqual(row.value, "Its use was not measured.")
         self.assertNotIn("Azure Monitor", row.value + row.source)
 
 
 class TheStyleGuideAndTheRecordHoldTheWords(unittest.TestCase):
     def test_the_words_of_the_two_risks_and_of_the_title_are_in_the_style_guide_and_in_the_record_of_the_brief(self):
-        for path, needed in ((REPO_ROOT / "docs" / "ui" / "style-guide.html", ("High risk" + brief.IF_ACTED, "Answering changes nothing in Azure", brief.UNPROVEN, brief.SHARED_RISK,
+        for path, needed in ((REPO_ROOT / "docs" / "ui" / "style-guide.html", ("High risk" + brief.IF_ACTED, brief.UNPROVEN, brief.SHARED_RISK,
                                                                                "Check whether the private endpoint", brief.NOT_WORKED_OUT, "Check first")),
                              (REPO_ROOT / "docs" / "proposals" / "09-the-decision-brief.md", ("Check whether the private endpoint x is still used", "High risk if you act", brief.UNPROVEN,
                                                                                                brief.SHARED_RISK, "held back: managed by an automation", "Missing data is not zero"))):

@@ -451,9 +451,9 @@ class Holds(unittest.TestCase):
         for kind in ("reminder", *BUDGET_FREE_KINDS):
             with self.subTest(kind=kind, unreadable="the settings"):
                 fixture = Fixture(store=NoSettings())
-                self.held(fixture, fixture.send(kind=kind), "could not be read, so nothing was sent")
+                self.held(fixture, fixture.send(kind=kind), "could not be read, so no message was sent")
         fixture = Fixture(store=NoRecords())
-        self.held(fixture, fixture.send(kind="reminder"), "could not be read, so nothing was sent")
+        self.held(fixture, fixture.send(kind="reminder"), "could not be read, so no message was sent")
         for kind in BUDGET_FREE_KINDS:
             with self.subTest(kind=kind, unreadable="the record of the week"):
                 fixture = Fixture(store=NoRecords())

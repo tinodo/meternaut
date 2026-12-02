@@ -334,11 +334,11 @@ class ADeleteThatDidNotLast(unittest.TestCase):
         b = shown(world, plan)
         self.assertEqual((b.outcome.state, b.outcome.title, b.outcome.result), ("done", "Done, but the resource is back", "Done, but the resource is back"))
         self.assertIn("Deleted, but Azure lists the resource again.", b.outcome.lines)
-        self.assertIn("Azure lists the resource again. Meternaut saw that on 11 November 2026.", b.outcome.lines)
+        self.assertIn("Azure lists the resource again (seen on 11 November 2026).", b.outcome.lines)
         self.assertNotIn("Azure no longer lists the resource.", b.outcome.lines)
         self.assertNotEqual(b.saving.level, "Verified")
         found = rows_of(console_of(world, plan, world.store.case_get(plan.case_id)).get(f"/ok/{plan.plan_id}"))["Checked afterwards"]
-        self.assertIn("Azure lists the resource again. Meternaut saw that on 2026-11-11.", found)
+        self.assertIn("Azure lists the resource again (seen on 2026-11-11).", found)
         self.assertIn("Not counted as a saving", found)
         self.assertNotIn("Azure no longer lists the resource", found)
 
@@ -403,20 +403,20 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
                 self.assertEqual(b.saving.why_none, brief.NOTHING_CHANGED_SAVING)
                 self.assertTrue(b.saving.specific)
 
-    def test_the_decision_brief_says_that_nothing_was_changed_and_not_that_it_was_made_with_their_rights(self):
+    def test_the_decision_brief_says_that_there_was_nothing_to_change_and_not_that_it_was_made(self):
         world, plan, resource, action = self.nothing_to_do("stop-vm")
         b = shown(world, plan)
-        self.assertEqual((b.outcome.state, b.outcome.title, b.outcome.result), ("unchanged", "Nothing was changed", "Nothing was changed"))
-        self.assertEqual(b.outcome.lines, ("Approved by Tino.", "The machine was already stopped and released when Meternaut looked."))
+        self.assertEqual((b.outcome.state, b.outcome.title, b.outcome.result), ("unchanged", "Nothing to change", "Nothing to change"))
+        self.assertEqual(b.outcome.lines, ("Approved by Tino.", "The machine was already stopped and released."))
         for line in b.outcome.lines:
             self.assertNotIn("their own Azure rights", line)
             self.assertNotIn("Nothing to change", line)
         self.assertEqual(b.outcome.by, "Tino")
 
     def test_the_line_of_each_family_and_of_the_old_deletes(self):
-        said = {"stop-vm": "The machine was already stopped and released when Meternaut looked.",
-                "resize-vm": "The machine was already of size Standard_D2s_v5 when Meternaut looked.",
-                "change-disk-tier": "The disk was already a Standard SSD (StandardSSD_LRS) when Meternaut looked."}
+        said = {"stop-vm": "The machine was already stopped and released.",
+                "resize-vm": "The machine was already of size Standard_D2s_v5.",
+                "change-disk-tier": "The disk was already a Standard SSD (StandardSSD_LRS)."}
         for name, line in said.items():
             with self.subTest(name):
                 world, plan, resource, action = self.nothing_to_do(name)
@@ -426,12 +426,12 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
         plan, _ = world.approved(resource, "disk", "delete", 20.0, detector="orphan-managed-disk")
         del world.arm.resources[resource["id"].lower()]
         world.run(plan)
-        self.assertEqual(shown(world, plan).outcome.lines, ("Approved by Tino.", "The resource did not exist any more when Meternaut looked."))
+        self.assertEqual(shown(world, plan).outcome.lines, ("Approved by Tino.", "The resource did not exist any more."))
 
     def test_the_sentence_is_cut_the_same_way_for_any_result(self):
         for result, expected in (("The machine was already stopped. Nothing to change.", "The machine was already stopped."),
                                  ("VM is off. Nothing to delete.", "VM is off."),
-                                 ("", "Nothing was changed."), ("Nothing to change.", "Nothing was changed.")):
+                                 ("", "The resource was already as asked."), ("Nothing to change.", "The resource was already as asked.")):
             self.assertEqual(brief._nothing_changed(result), expected)
 
     def test_the_page_says_it_in_the_notice_and_in_the_details_and_shows_nothing_that_was_checked_afterwards(self):
@@ -440,18 +440,18 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
         reply = console_of(world, plan, case).get(f"/ok/{plan.plan_id}")
         self.assertEqual(reply.status, 200)
         (title,) = reply.main.find_all("p", class_="notice-title")
-        self.assertEqual(title.text(), "Nothing was changed")
+        self.assertEqual(title.text(), "Nothing to change")
         notice = title.parent.text()
         self.assertIn("Approved by Tino.", notice)
-        self.assertIn("The machine was already stopped and released when Meternaut looked.", notice)
+        self.assertIn("The machine was already stopped and released.", notice)
         self.assertNotIn("own Azure rights", notice)
         found = {}
         for dl in reply.main.find_all("dl", class_="summary"):
             for div in dl.find_all("div"):
                 if div.find("dt") is not None and div.find("dd") is not None:
                     found[div.find("dt").text()] = div.find("dd").text()
-        self.assertEqual(found["State"], "Done. Nothing was changed.")
-        self.assertEqual(found["Checked afterwards"], "Nothing was changed, so there is nothing to check afterwards.")
+        self.assertEqual(found["State"], "Nothing to change. The resource was already as the plan asks.")
+        self.assertEqual(found["Checked afterwards"], "The resource was not changed, so nothing is checked afterwards.")
         self.assertNotIn("noChange", reply.text)
         self.assertNotIn("Done and checked", reply.text)
 
@@ -460,9 +460,9 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
         case = world.store.case_get(plan.case_id)
         letter = letters.done_letter(world.store.plan_get(plan.plan_id), action, case, PERSON, BASE, fs.NOW, CONTACTS, world.store.decisions_of_plan(plan.plan_id))
         self.assertEqual(letter.subject, "[Meternaut] Nothing had to change in Azure")
-        for wanted in ("Approved by Tino. Nothing had to be changed in Azure.", "The machine was already stopped and released when Meternaut looked.", "No saving is claimed for this approval."):
+        for wanted in ("Approved by Tino.", "The machine was already stopped and released.", "No saving is counted for this approval."):
             self.assertIn(wanted, letter.text)
-        for unwanted in ("Done:", "has run", "Start the machine again", "cannot be undone", "own Azure rights", "confirm it after a few days", "a month"):
+        for unwanted in ("Done:", "has run", "Start the machine again", "cannot be undone", "own Azure rights", "confirm it after a few days", "a month", "Nothing had to be changed in Azure"):
             self.assertNotIn(unwanted, letter.text)
 
     def test_the_card_says_it_and_holds_no_saving_and_no_undo(self):
@@ -471,7 +471,7 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
         card = cards.card_for(b, CardContext(page_url=f"{BASE}/ok/{b.plan_id}", contacts=CONTACTS))
         found = texts_of(card)
         self.assertEqual(cardcheck.check(card), [])
-        self.assertEqual(found["outcome"], "Nothing was changed")
+        self.assertEqual(found["outcome"], "Nothing to change")
         self.assertEqual(found["outcome-line-1"], "Approved by Tino.")
         self.assertTrue(found["outcome-line-2"].startswith("The machine was already stopped"))
         for absent in ("undo", "saving-word", "value"):
@@ -481,19 +481,20 @@ class AnApprovalThatChangedNothing(unittest.TestCase):
         world, plan, resource, action = self.nothing_to_do("stop-vm")
         reply = console_of(world, plan, world.store.case_get(plan.case_id)).get("/history")
         lines = [tuple(c.text() for c in li.children if hasattr(c, "tag") and c.tag == "span") for ul in reply.main.find_all("ul", class_="recent") for li in ul.find_all("li")]
-        self.assertTrue(any(line[:1] == ("Nothing changed",) and line[1].startswith("Stop (deallocate) the virtual machine planted-vm-1") for line in lines), lines)
+        self.assertTrue(any(line[:1] == ("Nothing to change",) and line[1].startswith("Stop (deallocate) the virtual machine planted-vm-1") for line in lines), lines)
         self.assertFalse(any(line[:1] == ("Change made",) for line in lines), lines)
 
-    def test_a_change_that_was_made_still_reads_as_before(self):
+    def test_a_change_that_was_made_names_the_approver(self):
         world = World()
         plan, resource = approved(world, "stop-vm")
         world.run(plan)
         b = shown(world, plan)
         self.assertEqual((b.outcome.state, b.outcome.title), ("done", "Done"))
-        self.assertEqual(b.outcome.lines[0], "Approved by Tino, and made with their own Azure rights.")
+        self.assertEqual(b.outcome.lines[0], "Approved by Tino.")
         letter = letters.done_letter(world.store.plan_get(plan.plan_id), world.action(plan), world.store.case_get(plan.case_id), PERSON, BASE, fs.NOW, CONTACTS, world.store.decisions_of_plan(plan.plan_id))
         self.assertEqual(letter.subject, "[Meternaut] A change to Azure has run")
-        self.assertIn("Approved by Tino, and made with their own Azure rights.", letter.text)
+        self.assertIn("Approved by Tino.", letter.text)
+        self.assertNotIn("own Azure rights", letter.text)
 
 
 # -- 3. a plan whose app stopped ----------------------------------------------------------------------------------------------------------------------

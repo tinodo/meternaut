@@ -132,12 +132,12 @@ class ChangeDiskTier(Family):
                 else "The disk is attached to a machine that is stopped and released, so nothing runs while it changes.")
         return Planned(
             title=f"Move a managed disk to {tier_words(to)} in resource group {group}",
-            what_changes=(f"When you approve, Meternaut changes the type of the disk named {name} in resource group {group} "
-                          f"(subscription {subscription_words(lead)}) from {tier_words(frm)} to {tier_words(to)}, with your own permissions. It changes nothing else: not the data and not the size. "
-                          f"{wait} Right before it acts, it reads the disk again and stops unless it is still {tier_words(frm)} and still in that state, still tagged as planted by Meternaut, "
+            what_changes=(f"Changes the type of the disk named {name} in resource group {group} "
+                          f"(subscription {subscription_words(lead)}) from {tier_words(frm)} to {tier_words(to)}. The data and the size stay. "
+                          f"{wait} The disk is read again before the change, and the change goes on only if it is still {tier_words(frm)} and still in that state, still tagged as planted by Meternaut, "
                           "still in this resource group and not locked."),
             could_go_wrong=("A disk of a lower tier has lower limits on operations and throughput, so a workload that needs them slows down. Azure allows the type of a disk to be changed twice a day. "
-                            f"If your account may not change the disk, Azure refuses and nothing changes. {skeptic_sentence(case)}"),
+                            f"Azure refuses if your account may not change the disk. {skeptic_sentence(case)}"),
             undo=(f"Change the disk back to {tier_words(frm)} in the Azure portal or with the Azure CLI. It keeps its data; the type can be changed twice a day, and a disk that is attached "
                   "to a machine needs the machine stopped and released first."),
             evidence=evidence_text(lead, f"the disk is a {tier_words(frm)} and is {facts.get('attached')}, as Azure shows it now (read by code)."),
@@ -163,7 +163,7 @@ class ChangeDiskTier(Family):
         except Stop:
             return ""
         if sku_of(resource) == to:
-            return f"The disk was already a {tier_words(to)} when Meternaut looked. Nothing to change."
+            return f"The disk was already a {tier_words(to)}. Nothing to change."
         return ""
 
     def call(self) -> calls.Call:

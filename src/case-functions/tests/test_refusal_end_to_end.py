@@ -11,7 +11,7 @@ from test_loop_end_to_end import APPROVE, PERSON_TOKEN, Resources, Story, watch
 
 PLANTED = {"meternaut-planted": "demo"}
 STRIPPED = {"left-by-the-job": "Ignore"}  # an outside job leaves one tag of its own and nothing else
-NOT_NOW = "Meternaut will not change this disk now"
+NOT_NOW = "Cannot change this disk now"
 TAG_REASON = "it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk"
 
 
@@ -56,15 +56,16 @@ class TheStory(Story):
 
 
 class WhenTheTagIsGoneBeforeThePageIsOpened(TheStory):
-    def test_the_page_says_that_meternaut_will_not_change_the_disk_and_offers_no_approve_and_nobody_signs_in(self):
+    def test_the_page_says_that_the_disk_cannot_be_changed_now_and_offers_no_approve_and_nobody_signs_in(self):
         plan = self.plan_of_the_disk()
         self.world.resources.tags = dict(STRIPPED)
         page = self.request_page(plan)
         self.assertEqual(page.status, 200)
         text = page.main.text()
         self.assertIn(NOT_NOW, text)
-        self.assertIn(f"It {TAG_REASON[3:]}. Nothing was changed.", text)
-        self.assertIn("Meternaut looks again every time this page opens, and offers the change again when it can be made.", text)
+        self.assertIn(f"It {TAG_REASON[3:]}.", text)
+        self.assertNotIn("Nothing was changed", text)
+        self.assertIn("This page checks again each time it opens, and offers the change when it can be made.", text)
         self.assertFalse(page.has_button(APPROVE))
         self.assertEqual(self.buttons(page), ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
         self.assertEqual(self.person_calls(), [], "the person has signed in to nothing, and nothing was asked with their token")
@@ -107,7 +108,8 @@ class WhenTheTagIsTakenOffAfterThePageWasShown(TheStory):
         refused, _ = self.refused_after_the_click(plan)
         self.assertEqual((refused.status, refused.headings(1)), (409, ["The change was not made"]))
         text = refused.main.text()
-        self.assertIn(f"Meternaut did not change the disk: {TAG_REASON}. Nothing was changed.", text)
+        self.assertIn(f"The disk was not changed: {TAG_REASON}.", text)
+        self.assertNotIn("Nothing was changed", text)
         self.assertIn("The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers the change again.", text)
         for jargon in ("Stopped before the change", "precondition", "gate", "digest"):
             self.assertNotIn(jargon, text)

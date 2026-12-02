@@ -21,7 +21,7 @@ from typing import Callable, Collection, Sequence, TypeVar
 
 from .arm import DNS_ZONE_ID, SCOPE_ID, Arm
 from .brief import IMPACT as KEY
-from .brief import AUTOMATION_DAYS, MEASURED_DAYS, NEVER_SEEN, day_text, may_deploy, modifies_only, plain, policy_fields, policy_phrase, quantity, who_text
+from .brief import AUTOMATION_DAYS, IMPACT_VERSION, MEASURED_DAYS, NEVER_SEEN, day_text, may_deploy, modifies_only, plain, policy_fields, policy_phrase, quantity, who_text
 from .costs import scope_of
 from .escalation import existence
 from .http import HttpError, Refused
@@ -47,14 +47,14 @@ WORDS = {NOT_VISIBLE: "not visible with this access", UNAVAILABLE: "the read fai
 # may have carried traffic. Learn does not settle whether the owner can approve a rejected connection again (its pages say both), so no sentence here says either.
 STATE_SAYS = {
     "approved": "It is approved, so it can carry traffic.",
-    "pending": "It waits for the owner of the service to approve it. Somebody asked for it, and removing it drops that request.",
-    "rejected": "The owner of the service rejected it, so it cannot carry traffic now. Only an approved endpoint can.",
-    "disconnected": "The owner of the service removed the connection, so the endpoint cannot carry traffic. Microsoft says that it can be deleted now, to clean up.",
+    "pending": "It waits for the service owner to approve it. Removing it drops that request.",
+    "rejected": "The service owner rejected it, so it cannot carry traffic.",
+    "disconnected": "The service owner removed the connection, so it cannot carry traffic. Microsoft says it can be deleted to clean up.",
     "unknown": "Its connection state could not be read.",
 }
-UNDO = ("Create the endpoint again in the same subnet, for the same service, and ask the owner of the service to approve it. Then add its DNS zone group, so that the records come back. "
-        "Its addresses may be different.")
-GONE_SAYS = "The service is gone: Azure Resource Graph lists nothing at its address, in a subscription that Meternaut read in full"
+UNDO = ("Create the endpoint again in the same subnet, for the same service, and ask the service owner to approve it. Then add its DNS zone group, so that the records come back. "
+        "Its addresses may differ.")
+GONE_SAYS = "No longer exists"
 NIC = "microsoft.network/networkinterfaces"
 # Queries start with the line that marks them as this app's own (the logs and the tests tell them by it).
 ONE = "// meternaut:impact-one\nresources\n| where id =~ '{id}'\n| project id, name, properties"
@@ -100,7 +100,7 @@ def _connections(props: dict) -> list[tuple[str, str, str]]:
         link = _props(item)
         said = _dict(link.get("privateLinkServiceConnectionState"))
         state = str(said.get("status") or "").strip().lower()
-        words = "; ".join(part for part in (plain(said.get("description"), 80), f"actions required: {plain(said.get('actionsRequired'), 40)}" if said.get("actionsRequired") else "") if part)
+        words = "; ".join(part for part in (plain(said.get("description"), 80), f"actions required: {plain(said.get('actionsRequired'), 40)}" if str(said.get("actionsRequired") or "none").strip().lower() != "none" else "") if part)
         found.append((str(link.get("privateLinkServiceId") or ""), state if state in STATES else "unknown", words))
     return found
 
@@ -184,7 +184,7 @@ def _traffic(reader: Reader, failed: dict[str, str], endpoint: str) -> tuple[str
         return "some", f"{said}{_days_said(max(days), 'on')}"
     if all(total == 0 for total in totals) and min(days) >= MEASURED_DAYS:
         return "zero", f"{said}{_days_said(min(days), 'with a value on')}"
-    return "unmeasured", "Not measured, because the read failed" if "traffic" in failed else f"Not measured, because Azure Monitor gave a value on {max(days)} of {WINDOW} days and {MEASURED_DAYS} are needed"
+    return "unmeasured", "No data: the read failed" if "traffic" in failed else f"No data: Azure Monitor has values on {max(days)} of {WINDOW} days"
 
 
 def _days_said(days: int, lead: str) -> str:
@@ -199,23 +199,23 @@ def _day(value: dt.datetime | str) -> str:
     return day_text(moment.date().isoformat())
 
 
-EFFECT_SAYS = {"modify": "it modifies what exists", "append": "it adds to what exists", "deployIfNotExists": "it deploys what is missing"}
+EFFECT_SAYS = {"modify": "modify", "append": "append", "deployIfNotExists": "deploys what is missing"}
 
 
 def _writer_row(writer: dict) -> str:
-    """The row "What rewrites it": the writes of the last AUTOMATION_DAYS days by something that is no person, and by whom the Activity Log says they were made (Azure Policy, with its effect and what it
+    """The row "Rewritten by": the writes of the last AUTOMATION_DAYS days by something that is no person, and by whom the Activity Log says they were made (Azure Policy, with its effect and what it
     manages), as far as the log was read. Without a policy the log does not say: it may be a template, a pipeline or a script. Only what the log shows, in Azure's words cleaned and cut."""
     runs, direct, last = writer["runs"], writer["direct"], _day(writer["last"])
     policy = writer.get("policy") if isinstance(writer.get("policy"), dict) else None
-    span = f"in the last {AUTOMATION_DAYS} days that the log shows"
+    span = f"in {AUTOMATION_DAYS} days"
     if policy is None:
-        return f"{runs} write{'s' if runs != 1 else ''} by an application or a service identity {span}, the last on {last}. No Azure Policy event explains them: it may be a template, a pipeline or a script."
-    effects = " and ".join(EFFECT_SAYS[effect] for effect in policy.get("effects") or [] if effect in EFFECT_SAYS)
+        return f"{runs} write{'s' if runs != 1 else ''} by an application {span}, the last on {last}. No Azure Policy explains them (a template, pipeline or script)."
+    effects = ", ".join(EFFECT_SAYS[effect] for effect in policy.get("effects") or [] if effect in EFFECT_SAYS)
     where = f"assigned at a {policy['level']}" if policy.get("level") else ""
-    inside = "; ".join(part for part in (effects, where) if part)
-    manages = f" It manages {policy_fields(policy.get('fields'))}." if policy_fields(policy.get("fields")) else ""
-    others = f" {direct} more by something that no policy explains." if direct else ""
-    return f"{policy_phrase(writer)}{f' ({inside})' if inside else ''} wrote {policy['runs']} time{'s' if policy['runs'] != 1 else ''} {span}, the last on {last}.{manages}{others}"
+    inside = ", ".join(part for part in (effects, where) if part)
+    manages = f" Manages {policy_fields(policy.get('fields'))}." if policy_fields(policy.get("fields")) else ""
+    others = f" {direct} more that no policy explains." if direct else ""
+    return f"{policy_phrase(writer)}{f' ({inside})' if inside else ''}: {policy['runs']} write{'s' if policy['runs'] != 1 else ''} {span}, the last on {last}.{manages}{others}"
 
 
 def _change(reader: Reader, failed: dict[str, str], endpoint: str) -> tuple[str, str, str]:
@@ -225,11 +225,11 @@ def _change(reader: Reader, failed: dict[str, str], endpoint: str) -> tuple[str,
     writes = reader.owners.writes(endpoint)
     if writes is None:
         failed["log"] = UNAVAILABLE
-        return "none", "", "Not read, because the Activity Log could not be read"
+        return "none", "", "Not read: the Activity Log could not be read"
     whole = reader.owners.complete(endpoint)
     if not whole:
         failed["log"] = "only part of the 90 days was read"
-    span = "the 90 days before Meternaut read it" if whole else "the part of the 90 days that was read"
+    span = "the last 90 days" if whole else "the part of the last 90 days that was read"
     if not writes:
         return "none", "", f"No change found in {span}"
 
@@ -254,7 +254,7 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
     good: list[str] = [STATE_SAYS[state]] if state in ("rejected", "disconnected") else []
     if state == "approved":
         if use == "some":
-            keep.append("It carries traffic. Azure Monitor counted some in the 30 days before Meternaut read it.")
+            keep.append("It carries traffic: Azure Monitor counted some in the last 30 days.")
         if not f["othersApproved"] and f["publicAccess"] == "disabled":
             keep.append("It is the only approved private way to the service, and the service does not accept public traffic.")
         if not keep:
@@ -262,11 +262,10 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
     elif state in ("pending", "unknown"):
         check.append(STATE_SAYS[state])
     elif use == "some":
-        check.append(f"Azure Monitor counted traffic in the 30 days before Meternaut read it, and the endpoint is {state} now. The connection may have changed inside those 30 days, "
-                     "so something may have used it until then.")
+        check.append(f"Azure Monitor counted traffic in the last 30 days, and the endpoint is {state} now. Something may have used it until the connection changed.")
     if state in ("rejected", "disconnected"):
         if f["service"] == "gone":
-            good.append("The service that it pointed at is gone.")
+            good.append("The service it pointed at no longer exists.")
         if f["serviceSays"] in ("approved", "pending"):
             check.append(f"The service lists it as {f['serviceSays']}, not as {state}. The two disagree.")
         if f["othersApproved"] and f["service"] == "seen":
@@ -278,18 +277,18 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
     if f["changedBy"] == "automation":
         writer = f.get("writer")
         if modifies_only(writer):
-            good.append(f"{policy_phrase(writer)} rewrites it, and it only modifies what exists: it does not make a resource that was deleted.")
+            good.append(f"{policy_phrase(writer)} rewrites it but only modifies what exists. It does not recreate deleted resources.")
         else:
-            check.append(f"An automation changed it on {_day(f['changedAt'])}. That automation may manage the endpoint and change it again.")
+            check.append(f"An automation changed it on {_day(f['changedAt'])} and may change it again.")
             if f["service"] == "seen":
-                check.append("The service still exists, so an endpoint that the automation makes again may come back connected to it.")
+                check.append("The service still exists: an endpoint that the automation makes again may come back connected.")
             if may_deploy(writer):
                 check.append(f"{policy_phrase(writer)} deploys what is missing, so it may make the endpoint, or what belongs to it, again after a delete.")
     if not f["complete"]:
-        check.append("Not everything could be read, so this cannot be called safe.")
+        check.append(f"Not read: {'; '.join(f['unread'])}." if f.get("unread") else "Not everything could be read.")
     if keep:
         return "keep", keep
-    return ("check", check) if check else ("safe", good + {"zero": ["Azure Monitor shows no traffic."], "unmeasured": ["Its traffic was not measured, and its state says that it carries none."]}.get(use, []))
+    return ("check", check) if check else ("safe", good + {"zero": ["Azure Monitor shows no traffic."], "unmeasured": ["Its traffic was not measured; its state says it carries none."]}.get(use, []))
 
 
 def _removal(f: dict, names: Sequence[str], zones: Sequence[str]) -> list[str]:
@@ -298,12 +297,12 @@ def _removal(f: dict, names: Sequence[str], zones: Sequence[str]) -> list[str]:
         traffic = ("Clients that use it must use another approved endpoint. Their DNS decides which one they reach." if f["othersApproved"] else
                    "Clients lose their private way to the service, and use its public address if it accepts public traffic." if f["publicAccess"] == "enabled" else
                    "Clients lose their private way to the service, and cannot reach it." if f["publicAccess"] == "disabled" else
-                   "Clients lose their private way to the service. Whether they can still reach it depends on its public access, which Meternaut could not read.")
+                   "Clients lose their private way to the service. Whether they can still reach it depends on its public access, which could not be read.")
     else:
-        traffic = "Nothing carries traffic through it yet, and the request to connect is withdrawn." if f["state"] == "pending" else "No traffic changes, because it cannot carry any."
-    dns = (f"Azure removes its DNS records ({', '.join(sorted(names)[:MAX_NAMES])}{' and more' if len(names) > MAX_NAMES else ''}) from {', '.join(zones[:MAX_ZONES]) or 'the zone'}"
-           f"{', and a record that also holds the addresses of others keeps theirs' if f['dnsShared'] else ''}. "
-           "Computers that use that zone get no answer for those names unless another record answers them." if names else "It has no DNS records that Meternaut could read.")
+        traffic = "Nothing carries traffic through it yet, and the request to connect is withdrawn." if f["state"] == "pending" else "No traffic changes: it cannot carry any."
+    dns = (f"Its DNS records ({', '.join(sorted(names)[:MAX_NAMES])}{' and more' if len(names) > MAX_NAMES else ''}) are removed from {', '.join(zones[:MAX_ZONES]) or 'the zone'}"
+           f"{'; a record that also holds the addresses of others keeps theirs' if f['dnsShared'] else ''}. "
+           "Computers that use that zone get no answer for those names unless another record answers them." if names else "It has no DNS records.")
     return [traffic, dns]
 
 
@@ -339,7 +338,7 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
         found = reader.graph(failed, "service", ONE.format(id=service))
         seen = "seen" if found else "gone" if "service" not in failed and _gone(reader, service) else "unseen"
         if seen == "unseen":  # a service in a subscription that the app cannot read gives no row: that is not a service with nothing to say, and it is the usual shape of a shared service
-            failed.setdefault("service", "it could not be seen: it may be in a subscription that Meternaut cannot read")
+            failed.setdefault("service", "it could not be seen: it may be in a subscription that this access does not cover")
         theirs = _props(found[0]) if found else {}
         said = _theirs(theirs, endpoint)
         public = str(theirs.get("publicNetworkAccess") or "").strip().lower()
@@ -347,7 +346,7 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
                   for item in reader.graph(failed, "others", OTHERS.format(pe=endpoint, service=service))]
     names, sharing, zones = _dns(reader, failed, endpoint, mine)
     if not mine or len(mine) > MAX_ADDRESSES:
-        failed["addresses"] = f"only {MAX_ADDRESSES} of its {len(mine)} were searched for" if mine else "none could be read, so nothing could be searched for"
+        failed["addresses"] = f"only {MAX_ADDRESSES} of its {len(mine)} were searched for" if mine else "it has no address to search for"
     hits = reader.graph(failed, "mentions", MENTIONS.format(pe=endpoint, any=" or ".join(f"tostring(properties) has '{ip}'" for ip in sorted(mine)[:MAX_ADDRESSES]))) if mine else []
     found_types = [item for item in hits if isinstance(item.get("n"), int) and isinstance(item.get("type"), str)]
     if mine and "mentions" not in failed and not any(item["type"].lower() == NIC for item in found_types):  # the endpoint's own interface holds its address: a search that misses it misses things
@@ -358,32 +357,31 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
     writer = writer_of(reader.owners.log(endpoint)[0] or [], reader.own, reader.now, AUTOMATION_DAYS)  # who rewrites it, from the events that were read already: nothing more is read
     use, traffic = _traffic(reader, failed, endpoint)
     states = Counter(other for _, other in rivals)
+    unread = [f"{LABELS[what]} ({WORDS.get(word, word)})" for what, word in failed.items()]
     f = {"state": state, "service": seen, "serviceSays": said, "publicAccess": public if public in ("enabled", "disabled") else "unknown", "others": len(rivals),
          "othersApproved": states["approved"], "dnsNames": len(names), "dnsShared": len(sharing), "mentions": sum(item["n"] for item in found_types), "searched": not {"addresses", "mentions"} & failed.keys(),
-         "traffic": use, "changedBy": by, "changedAt": changed_at, "writer": writer, "complete": not failed}
+         "traffic": use, "changedBy": by, "changedAt": changed_at, "writer": writer, "complete": not failed, "unread": unread}
 
     def gap(what: str, value: str) -> str:
         """A read that failed, or that was not made, is never "none": the row says so."""
         return f"Not known ({WORDS.get(failed[what], failed[what])})" if what in failed else value
 
     why = failed.get("mentions") or failed.get("addresses") or ""
-    rows = [["State that the endpoint reports", (f"{state.capitalize()}{': ' + links[0][2] if links[0][2] else ''}" if len(links) == 1 else
-                                                 f"{state.capitalize()} at best, of {len(links)} connections ({', '.join(link[1] for link in links)})") if links else "Not read",
-             "Azure Resource Graph: the endpoint"],
-            ["What the service says about it", {"unlisted": "It does not list this endpoint", "unknown": "It gives no list of its endpoints"}.get(said, said.capitalize()) if seen == "seen"
-             else GONE_SAYS if seen == "gone" else "The service could not be seen" if seen == "unseen" else "No service is named", "Azure Resource Graph: the service"],
-            ["Public access of the service", f["publicAccess"].capitalize() if f["publicAccess"] != "unknown" else "Not stated" if seen == "seen" else "None: the service is gone" if seen == "gone" else
+    rows = [["Connection", (f"{state.capitalize()}{': ' + links[0][2] if links[0][2] else ''}" if len(links) == 1 else
+                            f"{state.capitalize()} at best, of {len(links)} connections ({', '.join(link[1] for link in links)})") if links else "Not read", "Azure Resource Graph"],
+            ["Service", {"unlisted": "Does not list this endpoint", "unknown": "Gives no list of its endpoints"}.get(said, said.capitalize()) if seen == "seen"
+             else GONE_SAYS if seen == "gone" else "Could not be seen" if seen == "unseen" else "None named", "Azure Resource Graph"],
+            ["Service public access", f["publicAccess"].capitalize() if f["publicAccess"] != "unknown" else "Not stated" if seen == "seen" else "None: the service no longer exists" if seen == "gone" else
              f"Not known ({('the service could not be read' if failed.get('service') in WORDS else 'the service could not be seen') if seen == 'unseen' else 'no service is named'})",
-             "Azure Resource Graph: the service"],
+             "Azure Resource Graph"],
             ["Other endpoints to the service", gap("others", f"{len(rivals)}" + (f" ({', '.join(f'{count} {word}' for word, count in sorted(states.items()))})" if rivals else "")) if service else "Not read",
              "Azure Resource Graph"],
-            ["DNS records of the endpoint", gap("dns", (", ".join(sorted(names)[:MAX_NAMES]) + (f"; {len(sharing)} also hold the addresses of others" if sharing else "")) if names else "None found"),
-             "Azure Resource Manager: its DNS zone groups and their zones"],
-            ["Things that mention its addresses", things or ("None" if f["searched"] else "Not searched" if not mine else f"Not known ({WORDS.get(why, why)})"), "Azure Resource Graph"],
-            ["Last change", changed, "Activity Log"], *([["What rewrites it", _writer_row(writer), "Activity Log"]] if writer else []), ["Traffic in the 30 days before it was read", traffic, "Azure Monitor"]]
+            ["DNS records", gap("dns", (", ".join(sorted(names)[:MAX_NAMES]) + (f"; {len(sharing)} also hold the addresses of others" if sharing else "")) if names else "None"), "Azure Resource Manager"],
+            ["Mentions of its addresses", things or ("None" if f["searched"] else "Not searched: it has no address" if not mine else f"Not known ({WORDS.get(why, why)})"), "Azure Resource Graph"],
+            ["Last change", changed, "Activity Log"], *([["Rewritten by", _writer_row(writer), "Activity Log"]] if writer else []), ["Traffic, last 30 days", traffic, "Azure Monitor"]]
     verdict, reasons = _judge(f, things)
-    unchecked = [*(f"{LABELS[what]} ({WORDS.get(word, word)})" for what, word in failed.items()), *NEVER_SEEN]
-    return {"verdict": verdict, "complete": f["complete"], "reasons": reasons[:6], "rows": [[plain(cell, 360 if row[0] == "What rewrites it" else 240) for cell in row] for row in rows],
+    unchecked = [*unread, *NEVER_SEEN]
+    return {"verdict": verdict, "complete": f["complete"], "reasons": reasons[:6], "rows": [[plain(cell, 360 if row[0] == "Rewritten by" else 240) for cell in row] for row in rows],
             "removal": _removal(f, sorted(names), zones),
             "undo": UNDO, "unchecked": unchecked, "facts": f}
 
@@ -404,7 +402,7 @@ def analyse(reader: Reader, resource_id: str, rtype: object) -> dict | None:
         return None
     at = reader.now.astimezone(dt.timezone.utc).strftime(STAMP)
     try:
-        return {**check(reader, resource_id), "readAt": at}
+        return {**check(reader, resource_id), "readAt": at, "v": IMPACT_VERSION}
     except Exception:  # noqa: BLE001 (a check never stops an investigation)
-        return {"verdict": "check", "complete": False, "readAt": at, "reasons": ["The check could not be made."], "rows": [], "removal": [], "undo": "", "unchecked": list(NEVER_SEEN),
+        return {"verdict": "check", "complete": False, "readAt": at, "v": IMPACT_VERSION, "reasons": ["The check could not be made."], "rows": [], "removal": [], "undo": "", "unchecked": list(NEVER_SEEN),
                 "facts": {"complete": False, "writer": {}}}

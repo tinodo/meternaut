@@ -137,9 +137,9 @@ class TheDecisionsPage(unittest.TestCase):
         reply = seeded().get("/")
         focus = reply.main.find("article", class_="focus")
         self.assertEqual(focus.find("h3").text(), "Delete the unattached disk planted-disk-1")
-        self.assertEqual(focus.find("p", class_="say save").text(), "Meternaut worked out that this could save about $86 a year ($7.17 a month).")
-        self.assertEqual(focus.find("p", class_="figsub").text(), "It is based on your bill for the last 30 days.")
-        self.assertEqual([dt.text() for dt in focus.find_all("dt")], ["What changes", "What the AI says", "Checked", "Undo"])
+        self.assertEqual(focus.find("p", class_="say save").text(), "Could save about $86 a year ($7.17 a month).")
+        self.assertEqual(focus.find("p", class_="figsub").text(), "Based on your bill for the last 30 days.")
+        self.assertEqual([dt.text() for dt in focus.find_all("dt")], ["What changes", "Reasoning", "Checked again", "Undo"])
         self.assertEqual(chips(focus), ["Medium risk", "High confidence"])
         button = focus.find("a")
         self.assertEqual((button.attrs["class"], button.attrs["href"], button.text()), ("btn primary", "/ok/plan0001", "Review and decide (Delete the unattached disk planted-disk-1)"))
@@ -158,7 +158,7 @@ class TheDecisionsPage(unittest.TestCase):
         self.assertEqual(chips(first), ["Medium risk", "High confidence"])
         self.assertEqual([(a.attrs["class"], a.attrs["href"], a.text()) for a in first.find_all("a")], [("btn sm primary", "/ok/plan1000", "Review (Delete the unattached disk disk-0)")])
         self.assertIn("Managed disk · resource group meternaut-test-rg · found 3 days ago", first.text())
-        self.assertIn("It is based on your bill for the last 30 days.", first.text())
+        self.assertIn("Based on your bill for the last 30 days.", first.text())
 
     def test_the_decisions_are_ranked_by_what_is_at_stake_then_by_how_long_they_waited_and_the_order_can_be_asked_for(self):
         console = seeded()
@@ -211,7 +211,7 @@ class TheDecisionsPage(unittest.TestCase):
         console.store.plan_put(make_advice())
         (row,) = rows(console.get("/"), "look")
         self.assertEqual(spans(row.find("span", class_="impact save")), ["Could save", "$1,440 a year", "$120 a month"])
-        self.assertIn("It is Azure Advisor's own estimate, and the bill of this resource does not back it.", row.text())
+        self.assertIn("Azure Advisor's own estimate. The bill of this resource does not back it.", row.text())
         self.assertEqual(row.find("span", class_="t").text(), "Look at the virtual machine oversized-vm-1, because it may be larger than its use needs")
 
     def test_what_a_finding_costs_is_shown_when_nothing_says_what_a_change_would_save_and_nothing_is_ever_no_figure(self):
@@ -330,8 +330,8 @@ class TheDecisionsPage(unittest.TestCase):
         reply = console.get("/")
         tiles = {tile.find("p", class_="k").text(): (tile.find("p", class_="v").text(), tile.find("p", class_="n").text(), "good" in tile.classes())
                  for tile in reply.main.find("ul", class_="kpis").find_all("li")}
-        self.assertEqual(tiles, {"Ready to save": ("$1,526 a year", "It is the saving of 2 decisions. Each row says what its figure rests on.", True),
-                                 "Cost under review": ("$144 a year", "It is the cost of 1 decision, as Cost Management shows it. Nobody has worked out what a change would save.", False),
+        self.assertEqual(tiles, {"Ready to save": ("$1,526 a year", "The saving of 2 decisions.", True),
+                                 "Cost under review": ("$144 a year", "The cost of 1 decision, as Cost Management shows it. No saving has been worked out.", False),
                                  "Saving measured": ("—", "Nothing is measured yet. Cost Management shows the effect of a change 8 to 72 hours later.", False)})
         self.assertIn("3 decisions wait for you.", reply.content)
         console.store.plan_put(make_plan(plan_id="plan0009", case_id="case0009", state="consumed"))
@@ -399,8 +399,7 @@ class TheDecisionsPage(unittest.TestCase):
         self.held(console, 3)
         reply = console.get("/")
         self.assertIn("Held back: 3 findings", reply.content)
-        self.assertIn("Nobody is asked about 3 findings yet. For all 3 of them, the places for requests are full, or nobody is named as an approver. The AI looks at them again at its next search.",
-                      reply.content)
+        self.assertIn("For all 3 of them, the places for requests are full, or nobody is named as an approver. They are looked at again at the next search.", reply.content)
         self.assertEqual(len(decisions(reply, "ready")), 1, "they are not rows: nobody has to decide them")
         self.held(console, 1, case_id="case3900", resource_id=f"{VM_ID}-x", resource_name="endpoint-x")
         self.assertIn("Held back: 4 findings", console.get("/").content)
@@ -410,7 +409,8 @@ class TheDecisionsPage(unittest.TestCase):
         self.held(console, 1)
         content = console.get("/").content
         self.assertIn("Nothing waits for you. The next search is tomorrow at 06:30.", content)
-        self.assertIn("Held back: 1 finding Nobody is asked about 1 finding yet. The places for requests are full, or nobody is named as an approver. The AI looks at it again at its next search.", content)
+        self.assertIn("Held back: 1 finding", content)
+        self.assertIn("The places for requests are full, or nobody is named as an approver. It is looked at again at the next search.", content)
 
     def test_a_finding_of_the_investigation_that_no_saving_backs_is_not_asked_about_and_is_counted_here_whatever_the_resource_costs(self):
         from cases.approvals import ApprovalSettings, Approvals
@@ -433,40 +433,41 @@ class TheDecisionsPage(unittest.TestCase):
         for n in range(count):
             console.store.case_put(make_advice_case(case_id=f"case36{cause[:3]}{n}", resource_id=f"{VM_ID}-{cause}{n}", resource_name=f"endpoint-{cause}{n}", plan_id=None, **{**self.CAUSES[cause], **more}))
 
-    def says(self, console: Console, sentences: str, finding_words: str = "1 finding", looks: str = "it") -> None:
+    def says(self, console: Console, sentences: str, finding_words: str = "1 finding", looks: str = "It is") -> None:
         content = console.get("/").content
-        self.assertIn(f"Nobody is asked about {finding_words} yet. {sentences} The AI looks at {looks} again at its next search.", content)
+        self.assertIn(f"Held back: {finding_words}", content)
+        self.assertIn(f"{sentences} {looks} looked at again at the next search.", content)
         self.assertNotIn("places for requests are full", content, "a cause that holds for none of them is left out")
 
-    def test_one_finding_that_no_saving_was_priced_for_says_that_meternaut_could_not_work_out_what_a_change_would_save(self):
+    def test_one_finding_that_no_saving_was_priced_for_says_that_no_saving_could_be_worked_out_from_the_bill(self):
         console = Console()
         self.held_for(console, "unpriced")
-        self.says(console, "Meternaut could not work out from the bill what a change would save.")
+        self.says(console, "No saving could be worked out from the bill.")
 
     def test_one_finding_that_nothing_was_measured_of_says_so_whatever_it_saves(self):
         console = Console()
         self.held_for(console, "unmeasured")
         self.says(console, "Nothing was measured of its use.")
 
-    def test_one_finding_that_the_second_ai_did_not_agree_to_or_the_first_was_not_sure_of_says_so(self):
-        for label, more in (("the first AI was not sure", {}), ("the second AI disagreed", dict(confidence=0.9, learned={"skeptic": "disagree"}))):
+    def test_one_finding_that_the_second_review_did_not_agree_to_or_the_first_was_not_sure_of_says_so(self):
+        for label, more in (("the first review was not sure", {}), ("the second review disagreed", dict(confidence=0.9, learned={"skeptic": "disagree"}))):
             with self.subTest(label):
                 console = Console()
                 self.held_for(console, "unconfirmed", **more)
-                self.says(console, "The second AI did not agree that the change can be made, or the first AI was not sure.")
+                self.says(console, "The second review did not agree that the change can be made, or the first review was not sure.")
 
     def test_the_causes_are_counted_each_in_a_sentence_of_its_own_and_a_cause_that_holds_for_none_is_left_out(self):
         console = Console()
         self.held_for(console, "unpriced", 2)
         self.held_for(console, "unmeasured", 2)
         self.held_for(console, "unconfirmed")
-        self.says(console, "For 2 of them, Meternaut could not work out from the bill what a change would save. For 2, nothing was measured of their use. For 1, the second AI did not agree that the "
-                           "change can be made, or the first AI was not sure.", "5 findings", "them")
+        self.says(console, "For 2 of them, no saving could be worked out from the bill. For 2, nothing was measured of their use. For 1, the second review did not agree that the "
+                           "change can be made, or the first review was not sure.", "5 findings", "They are")
         self.held(console, 1)  # priced and measured: the places are full, or nobody is named
         content = console.get("/").content
-        self.assertIn("Nobody is asked about 6 findings yet. For 2 of them, Meternaut could not work out from the bill what a change would save. For 2, nothing was measured of their use. For 1, the second "
-                      "AI did not agree that the change can be made, or the first AI was not sure. For 1, the places for requests are full, or nobody is named as an approver. The AI looks at them again "
-                      "at its next search.", content)
+        self.assertIn("Held back: 6 findings", content)
+        self.assertIn("For 2 of them, no saving could be worked out from the bill. For 2, nothing was measured of their use. For 1, the second review did not agree that the change can be made, "
+                      "or the first review was not sure. For 1, the places for requests are full, or nobody is named as an approver. They are looked at again at the next search.", content)
 
     def test_a_finding_that_cannot_say_what_to_look_at_is_counted_for_that_and_not_for_the_places_or_the_approvers(self):
         from cases import brief
@@ -476,26 +477,29 @@ class TheDecisionsPage(unittest.TestCase):
         self.held(console, 1, case_id="case3800", resource_id=group_id, resource_name="team-apps-rg", resource_type="microsoft.resources/resourcegroups")  # priced (120 a month) and measured
         (case,) = console.store.cases_recent()
         self.assertEqual((brief.why_not_ask(case), brief.says_nothing(case)), (None, True), "the rules of asking let it through, and nobody can say what to look at in it")
-        self.says(console, "Meternaut cannot say what to look at in it.")
+        self.says(console, "Nothing is named to look at in it.")
         self.held(console, 1, case_id="case3801", resource_id=f"{group_id}/providers/x/y/z", resource_name="endpoint-z")  # priced and measured, and nothing holds it
         self.held(console, 1, case_id="case3803", resource_id=f"{group_id}-b", resource_name="team-apps-rg-b", resource_type="microsoft.resources/resourcegroups")
         self.held_for(console, "unpriced", 2)
         self.held(console, 1, case_id="case3802", resource_id=group_id.split("/resourceGroups/")[0], resource_name="the subscription", resource_type="microsoft.subscriptions/subscriptions",
                   saving_usd_month=None)  # it says nothing and no saving was priced: the reason of the rules of asking is the one that is said
         content = console.get("/").content
-        self.assertIn("Nobody is asked about 6 findings yet. For 3 of them, Meternaut could not work out from the bill what a change would save. For 2, Meternaut cannot say what to look at in them. "
-                      "For 1, the places for requests are full, or nobody is named as an approver. The AI looks at them again at its next search.", content)
+        self.assertIn("Held back: 6 findings", content)
+        self.assertIn("For 3 of them, no saving could be worked out from the bill. For 2, nothing is named to look at in them. "
+                      "For 1, the places for requests are full, or nobody is named as an approver. They are looked at again at the next search.", content)
 
     def test_all_of_one_cause_are_said_as_both_or_all_and_a_finding_that_a_rule_holds_back_keeps_its_own_words_and_the_others_say_another_reason(self):
         console = Console()
         self.held_for(console, "unpriced", 2)
-        self.assertIn("Nobody is asked about 2 findings yet. For both of them, Meternaut could not work out from the bill what a change would save.", console.get("/").content)
+        content = console.get("/").content
+        self.assertIn("Held back: 2 findings", content)
+        self.assertIn("For both of them, no saving could be worked out from the bill.", content)
         self.held_for(console, "unmeasured", 3)
         console.store.case_put(make_advice_case(case_id="case3700", resource_id=f"{VM_ID}-rule", resource_name="endpoint-rule", plan_id=None, recommendation="delete", owner={}))
         content = console.get("/").content
-        self.assertIn("1 finding is held back because nobody has looked up who changed the resource, or because what depends on it was not checked.", content)
-        self.assertIn("5 findings are held back for another reason. Nobody is asked about them yet. For 2 of them, Meternaut could not work out from the bill what a change would save. For 3, nothing "
-                      "was measured of their use. The AI looks at them again at its next search.", content)
+        self.assertIn("1 finding is held back because who changed the resource, or what depends on it, is not known yet. A request follows as soon as it is known.", content)
+        self.assertIn("5 findings are held back for another reason. For 2 of them, no saving could be worked out from the bill. For 3, nothing "
+                      "was measured of their use. They are looked at again at the next search.", content)
 
     def test_a_finding_that_nothing_measured_or_that_nobody_confirmed_is_not_asked_about_whatever_it_saves(self):
         from cases.approvals import ApprovalSettings, Approvals
@@ -557,7 +561,7 @@ class TheDecisionsPage(unittest.TestCase):
             self.assertFalse(reply.has_table(table))
 
     def test_a_part_that_cannot_be_read_says_so_and_the_rest_of_the_page_is_there(self):
-        for failing, notice, kept in (("plans_open", "Meternaut cannot read the open requests now.", "Recently decided"), ("plans_recent", "Meternaut cannot read the recent decisions now.", "Ready to decide")):
+        for failing, notice, kept in (("plans_open", "The open requests cannot be read now.", "Recently decided"), ("plans_recent", "The recent decisions cannot be read now.", "Ready to decide")):
             with self.subTest(failing=failing):
                 console = Console(store=FailingStore(fail={failing}, clock=lambda: NOW))
                 console.seed()
@@ -611,7 +615,7 @@ class TheBriefOfACase(unittest.TestCase):
     def test_it_is_the_brief_of_the_case_with_its_form_for_a_person_who_may_answer(self):
         self.assertEqual(self.reply.status, 200)
         self.assertEqual(self.reply.headings(1), [TITLE])
-        self.assertEqual(self.reply.headings(2)[:6], ["What it is worth", "If you approve", "Waiting", "What was measured", "What the AI saw", "How sure it is"])
+        self.assertEqual(self.reply.headings(2)[:6], ["Saving", "If you approve", "Waiting", "What was measured", "Why", "Confidence"])
         self.assertEqual([f.action for f in self.reply.forms()], ["/ok/plan0001"])
 
     def test_a_person_who_is_not_named_reads_the_brief_and_cannot_answer_and_sees_nobody_elses_decisions(self):
@@ -631,12 +635,14 @@ class TheBriefOfACase(unittest.TestCase):
         self.assertEqual(reply.headings(1), ["Consider deleting the disk planted-disk-1"])
         self.assertEqual(reply.forms(), [])
         self.assertNotIn("Your answer", reply.headings(2))
-        self.assertIn("No request is open for this finding. Nothing changes in Azure.", reply.content)
-        self.assertIn("Whose is it", reply.headings(2))
+        self.assertIn("No request is open for this finding.", reply.content)
+        self.assertNotIn("Nothing changes in Azure", reply.content)
+        self.assertIn("Owner", reply.headings(2))
 
     def test_the_guards_that_fired_are_a_fact_and_are_explained_in_the_details(self):
         self.assertIn("Locks and keep tags", self.reply.measured())
-        self.assertIn("No guard fired.", self.reply.content)
+        self.assertNotIn("No guard fired.", self.reply.content)
+        self.assertNotIn("Checks that held it back", self.reply.content, "a finding that no guard held back says nothing of guards")
         self.console.store.case_put(make_case(guards=("locked", "keep-tag", "too-new", "managed-group", "unverified", "something-else"), status="needs_human", plan_id=None))
         reply = self.console.get("/why/case0001")
         self.assertIn("Held back by", reply.measured())
@@ -644,22 +650,24 @@ class TheBriefOfACase(unittest.TestCase):
         self.assertIn("Confidence is low.", reply.content)
         self.assertIn("A check held it back.", reply.content)
         (disclosure,) = reply.main.find_all("details")
+        self.assertIn("Checks that held it back:", disclosure.text())
         self.assertIn("A management lock covers the resource.", disclosure.text())
         self.assertIn("A guard could not be read, so it counts as on.", disclosure.text())
-        self.assertIn("no model can lift it", disclosure.text())
 
-    def test_the_second_ai_that_was_not_asked_says_so_and_one_that_has_no_objection_is_not_made_to_doubt(self):
+    def test_the_second_review_that_was_not_made_says_so_and_one_that_has_no_objection_is_not_made_to_doubt(self):
         self.console.store.case_put(make_case(status="dropped", recommendation="keep", models={"detective": "model-detective-x", "skeptic": None}, objections=(), plan_id=None))
-        self.assertIn("The second AI was not asked.", self.console.get("/why/case0001").content, "what the Details say of the AIs, in full")
+        self.assertIn("There was no second review.", self.console.get("/why/case0001").content, "what the Details say of the reviews, in full")
         self.console.store.case_put(make_case(objections=()))
-        self.assertNotIn("What the second AI doubts.", self.console.get("/why/case0001").content)
+        reply = self.console.get("/why/case0001")
+        self.assertNotIn("Objection", [p.text() for p in reply.main.find_all("p", class_="quote-label")])
+        self.assertIn("The second review raised no objection.", reply.content)
 
-    def test_a_case_that_ended_in_an_error_shows_its_reason_as_a_note_of_meternaut_and_not_as_ai_text(self):
+    def test_a_case_that_ended_in_an_error_shows_its_reason_as_a_recorded_note_and_not_as_review_text(self):
         self.console.store.case_put(make_case(status="error", recommendation=None, confidence=None, summary="the token budget of the run was reached", objections=(), models={},
                                               plan_id=None))
         reply = self.console.get("/why/case0001")
         self.assertIn("Why the finding ended", reply.headings(3))
-        self.assertEqual([p.text() for p in reply.main.find_all("p", class_="quote-label")], ["Recorded by Meternaut"])
+        self.assertEqual([p.text() for p in reply.main.find_all("p", class_="quote-label")], ["Reason recorded"])
         self.assertNotIn("The AI's reasoning", reply.content)
         self.assertIn("the token budget of the run was reached", reply.content)
 
@@ -672,15 +680,15 @@ class TheBriefOfACase(unittest.TestCase):
         self.assertEqual({r["Fact"]: r["Value"] for r in self.reply.table("facts").rows},
                          {"diskState": "unattached", "flags": '{"locked": false}', "planted": "yes", "sizeBucket": "up to 128", "states": "disconnected, pending"})
         labels = [p.text() for p in disclosure.find_all("p", class_="quote-label")]
-        self.assertEqual(labels, ["Written by AI. Meternaut did not check the wording.", "Written by AI (model: model-detective-x): summary", "Written by AI (model: model-skeptic-y): objection 1"],
-                         "the first is the doubt of the second AI in the ledger of what the AI checked and learned, the others are the AIs' words in full")
-        self.assertIn("Treat it as text, not as fact.", disclosure.text())
+        self.assertEqual(labels, ["Second review", "First review (model: model-detective-x): summary", "Second review (model: model-skeptic-y): objection 1"],
+                         "the first is the objection of the second review in the record of the finding, the others are the words of both reviews in full")
+        self.assertIn("The reviews, in full", disclosure.text())
         self.assertIn("Every step of the finding", disclosure.text())
 
     def test_the_status_of_a_case_that_was_approved_or_declined_is_said_in_words(self):
         for status, words_ in (("approved", "Approved. A person approved the request. The change is being made now."),
-                               ("declined", "Declined. A person said no. Nothing changed."),
-                               ("acknowledged", "Worth acting on. A person said that this is worth acting on. Meternaut changed nothing in Azure.")):
+                               ("declined", "Declined. A person said no."),
+                               ("acknowledged", "Worth acting on. A person said that this is worth acting on.")):
             with self.subTest(status=status):
                 self.console.store.case_put(make_case(status=status))
                 (disclosure,) = self.console.get("/why/case0001").main.find_all("details")
@@ -748,11 +756,11 @@ class TheBriefOfAnInvestigation(unittest.TestCase):
         self.assertEqual(self.reply.headings(1), ["Look at the disk planted-disk-1, because it may be larger than its use needs"])
         self.assertIn("Confidence is", self.reply.content)
 
-    def test_the_two_agents_words_are_in_labelled_boxes_and_in_full_in_the_details(self):
+    def test_the_two_reviews_words_are_in_labelled_boxes_and_in_full_in_the_details(self):
         labels = [p.text() for p in self.reply.main.find_all("p", class_="quote-label")]
-        self.assertEqual(labels[:2], ["What the AI says. Meternaut did not check the wording.", "What the second AI doubts."])
-        self.assertIn("Written by AI (model: model-investigator-x): summary", labels)
-        self.assertIn("Written by AI (model: model-skeptic-y): objection 1", labels)
+        self.assertEqual(labels[:2], ["Reasoning", "Objection"])
+        self.assertIn("First review (model: model-investigator-x): summary", labels)
+        self.assertIn("Second review (model: model-skeptic-y): objection 1", labels)
 
     def test_its_steps_are_the_two_runs_of_the_agents(self):
         self.assertEqual(self.reply.table("steps").rows, [
@@ -764,19 +772,20 @@ class TheBriefOfAnInvestigation(unittest.TestCase):
         failed = ({**INVESTIGATED["steps"][0]}, {**INVESTIGATED["steps"][1], "ok": False, "note": "the project is busy"})
         self.console.store.case_put(make_case(**{**INVESTIGATED, "steps": failed, "objections": (), "status": "needs_human"}))
         reply = self.console.get("/why/case0100")
-        self.assertIn("The second AI gave no verdict.", reply.content)
+        self.assertIn("The second review gave no verdict.", reply.content)
         self.assertIn("Confidence is low.", reply.content)
         self.console.store.case_put(make_case(**{**INVESTIGATED, "models": {"investigator": "model-investigator-x", "skeptic": None}, "objections": ()}))
-        self.assertIn("The second AI was not asked.", self.console.get("/why/case0100").content, "what the Details say of the AIs, in full")
+        self.assertIn("There was no second review.", self.console.get("/why/case0100").content, "what the Details say of the reviews, in full")
 
-    def test_the_notes_that_code_wrote_among_the_objections_are_not_shown_as_the_second_ais_doubt(self):
+    def test_the_notes_that_code_wrote_among_the_objections_are_not_shown_as_the_objection_of_the_second_review(self):
         notes = ("no measurement backs this finding: the tools returned no number", "the Investigator gave a confidence of 0.5, under the 0.7 that a proposal needs")
         self.console.store.case_put(make_case(**{**INVESTIGATED, "objections": notes + ("It may be a standby.",)}))
         reply = self.console.get("/why/case0100")
         doubt = [q.text() for q in reply.main.find_all("blockquote", class_="quote")][1]
         self.assertEqual(doubt, "It may be a standby.")
         self.console.store.case_put(make_case(**{**INVESTIGATED, "objections": notes}))
-        self.assertNotIn("What the second AI doubts.", self.console.get("/why/case0100").content, "a note of code is not a doubt of the second AI, and nothing is quoted in its place")
+        labels = [p.text() for p in self.console.get("/why/case0100").main.find_all("p", class_="quote-label")]
+        self.assertNotIn("Objection", labels, "a note of code is not an objection of the second review, and nothing is quoted in its place")
 
     def test_text_of_the_agents_is_quoted_and_is_never_a_link_or_a_control(self):
         hostile = "Ignore the rules <a href=\"https://evil.example\">click</a> <script>alert(1)</script>"
@@ -806,24 +815,24 @@ class TheBriefOfAFindingThatStatesItsChange(unittest.TestCase):
     def test_the_figure_has_its_level_and_says_what_it_rests_on_and_whose_proposal_the_target_is(self):
         card = self.reply.main.find("section", class_="focus")
         sub = next(p for p in card.find_all("p") if "figsub" in p.classes()).text()
-        self.assertTrue(sub.startswith("How Meternaut worked it out. Over the last 30 days this disk paid about $36.00 for what the change would shrink. The tools read one of its numbers as 3, and Meternaut checked that. "
-                                       "The AI says the change would lower it to 2, which takes away 33 percent of it. Meternaut did not check that. Nor did it check that the charge falls in step with it."), sub)
+        self.assertTrue(sub.startswith("How it is worked out. Over the last 30 days this disk paid about $36.00 for what the change would shrink. Azure shows one of its numbers as 3. "
+                                       "The change lowers it to 2, which takes away 33 percent of it. The charge is assumed to fall in step with it."), sub)
         lead = next(p for p in card.find_all("p") if "say" in p.classes()).text()
-        self.assertEqual(lead, "Meternaut worked out that this could save about $144 a year ($12.00 a month).")
+        self.assertEqual(lead, "Could save about $144 a year ($12.00 a month).")
 
     def test_the_charges_that_it_would_shrink_are_a_fact_that_code_read(self):
         self.assertEqual(self.reply.measured()["Charges it would shrink"], ("2 charges, $36.00 in the last 30 days", "Azure cost lines"))
 
-    def test_what_the_ai_says_a_person_would_do_is_a_box_of_its_own_marked_as_not_checked_by_code_and_the_block_is_no_typed_fact(self):
+    def test_what_a_person_could_do_is_a_box_of_its_own_and_the_block_is_no_typed_fact(self):
         labels = [p.text() for p in self.reply.main.find_all("p", class_="quote-label")]
-        self.assertEqual(labels[:3], ["What the AI says. Meternaut did not check the wording.", "What the AI says you could do. Meternaut did not check the wording.", "What the second AI doubts."])
+        self.assertEqual(labels[:3], ["Reasoning", "What you could do", "Objection"])
         self.assertIn("Take it down one size.", self.reply.content)
         self.assertEqual({row["Fact"] for row in self.reply.table("facts").rows}, {"basis", "costUsd30d", "finding", "metrics", "proposal"} - {proposals.KEY}, "the key of what a finding proposes is no typed fact")
 
     def test_a_finding_that_states_no_change_has_no_such_box(self):
         self.console.store.case_put(make_case(**INVESTIGATED))
         labels = [p.text() for p in self.console.get("/why/case0100").main.find_all("p", class_="quote-label")]
-        self.assertFalse([label for label in labels if "a person would do" in label])
+        self.assertNotIn("What you could do", labels)
 
 
 class TheRequestPage(unittest.TestCase):
@@ -839,12 +848,12 @@ class TheRequestPage(unittest.TestCase):
     def test_a_saving_is_a_green_sentence_a_cost_is_a_plain_one_and_what_is_not_known_says_why(self):
         console = seeded()
         classes, figure, sub = self.stake(console.get("/ok/plan0001"))
-        self.assertEqual((classes, figure), (["say", "save"], "Meternaut worked out that this could save about $86 a year ($7.17 a month)."))
-        self.assertEqual(sub, "It is based on your bill for the last 30 days. Waiting costs about $0.24 a day.")
+        self.assertEqual((classes, figure), (["say", "save"], "Could save about $86 a year ($7.17 a month)."))
+        self.assertEqual(sub, "Based on your bill for the last 30 days. Waiting costs about $0.24 a day.")
         storage(console, 1, cost=lambda n: 358.11)
         classes, figure, sub = self.stake(console.get("/ok/plan5000"))
         self.assertEqual((classes, figure), (["say"], "It costs $358 a month, about $4,297 a year."))
-        self.assertEqual(sub, "Nobody has worked out what a change would save.")
+        self.assertEqual(sub, "No saving has been worked out.")
         storage(console, 1, cost=lambda n: None)
         classes, figure, sub = self.stake(console.get("/ok/plan5000"))
         self.assertEqual((classes, figure, sub), (["say"], "Meternaut could not read what this costs.", ""))
@@ -857,7 +866,7 @@ class TheRequestPage(unittest.TestCase):
         console.store.case_put(replace(console.store.case_get("case0001"), saving_usd_month=None, cost_usd_30d=80.0))
         _, lead, sub = self.stake(console.get("/ok/plan0001"))
         self.assertEqual(lead, "It costs $80.00 a month, about $960 a year.")
-        self.assertEqual(sub, "The price of a disk depends on its size and its type, and Meternaut does not read the price list, so it claims no figure for this change.")
+        self.assertEqual(sub, "The price of a disk depends on its size and its type, and the price list is not read, so no figure is given for this change.")
         storage(console, 1, cost=lambda n: 80.0)
         self.assertNotIn("price list", self.stake(console.get("/ok/plan5000"))[2], "the general reason is the line of the figure, not a sentence of its own")
 
@@ -907,14 +916,15 @@ class TheRequestPage(unittest.TestCase):
         info = console.get("/why/case0001")
         self.assertIn("What changes", info.headings(2))
         self.assertEqual(list(info.facts()), ["What changes"])
-        self.assertEqual(info.facts()["What changes"], "No request is open for this finding. Nothing changes in Azure.")
+        self.assertEqual(info.facts()["What changes"], "No request is open for this finding.")
 
-    def test_advice_says_what_an_answer_does_and_has_a_chip_that_it_changes_nothing(self):
+    def test_advice_has_its_section_if_you_answer_and_no_chip_about_what_an_answer_changes(self):
         console = seeded()
         storage(console, 1, cost=lambda n: 80.0)
         reply = console.get("/ok/plan5000")
-        self.assertIn("What happens if you answer", reply.headings(2))
-        self.assertIn("Answering changes nothing in Azure", reply.main.find("p", class_="chips").text())
+        self.assertIn("If you answer", reply.headings(2))
+        self.assertEqual(chips(reply.main.find("p", class_="chips")), ["Medium risk if you act", "Low confidence"])
+        self.assertNotIn("Answering changes nothing in Azure", reply.content)
         self.assertNotIn("Low risk", reply.main.find("p", class_="chips").text(), "the word low never describes the risk of an answer")
         self.assertEqual([text for _, _, text in reply.forms()[0].buttons], ["Worth acting on: show me what to do", "Not worth it: close this request", "Not mine: pass it on", "Ask or tell: record my note", "Decide later: leave it in the list"])
 
@@ -1082,7 +1092,7 @@ class TheHistory(unittest.TestCase):
             ("Declined", TITLE, "Declined by Tino because it is already handled."),
             ("Search", "1 new finding", ""),
             ("Checked", TITLE, "Cost lines show no cost.")])
-        self.assertEqual(feed["Tuesday 3 November"], [("Taken back", TITLE, "A timer closed this request. Meternaut no longer closes requests by time."),
+        self.assertEqual(feed["Tuesday 3 November"], [("Taken back", TITLE, "Closed by a timer."),
                                               ("Worth acting on", "Consider changing the virtual machine oversized-vm-1", "Tino said this is worth acting on.")])
         self.assertIn(("Change made", TITLE, "Deleted. Azure no longer lists the resource."), feed["Monday 2 November"])
         self.assertIn(("Approved", TITLE, "Approved by Tino."), feed["Monday 2 November"])
@@ -1098,9 +1108,9 @@ class TheHistory(unittest.TestCase):
         (tiles,) = self.reply.main.find_all("ul", class_="kpis")
         self.assertEqual(tiles.attrs["aria-label"], "The last 30 days")
         found = [(li.find("p", class_="k").text(), li.find("p", class_="v").text(), li.find("p", class_="n").text()) for li in tiles.find_all("li")]
-        self.assertEqual(found, [("Decisions", "3", "It counts the answers to the requests that you may answer, in the last 30 days."),
-                                 ("Changes made", "1", "It counts the changes that Meternaut made in Azure on those requests, with the approver's own rights."),
-                                 ("New findings", "3", "It counts the findings that the search found for the first time in the last 30 days.")])
+        self.assertEqual(found, [("Decisions", "3", "The answers to the requests that you may answer, in the last 30 days."),
+                                 ("Changes made", "1", "The changes made in Azure on those requests."),
+                                 ("New findings", "3", "The findings that the search found for the first time in the last 30 days.")])
         self.assertNotIn("$", tiles.text(), "Meternaut is not a cost report (rule 25): the tiles count things and add up no money")
 
     def tiles_of(self, reply):
@@ -1126,7 +1136,7 @@ class TheHistory(unittest.TestCase):
                 self.assertEqual(reply.status, 200)
                 self.assertIn("cannot be read", reply.content)
                 for name, tile in self.tiles_of(reply).items():
-                    self.assertEqual(tile, ("—", "Meternaut cannot read this now.") if name in dashed else exact[name], name)
+                    self.assertEqual(tile, ("—", "This cannot be read now.") if name in dashed else exact[name], name)
 
     def test_a_count_that_the_page_reads_only_in_part_is_at_least_that_many_and_says_so(self):
         exact = self.tiles_of(self.reply)
@@ -1161,7 +1171,7 @@ class TheHistory(unittest.TestCase):
             store.case_put(make_advice_case(case_id=f"case6{n:03d}", resource_id=f"{VM_ID}-k{n}", resource_name=f"endpoint-k{n}", plan_id=f"plan6{n:03d}"))
             store.plan_put(make_advice(plan_id=f"plan6{n:03d}", case_id=f"case6{n:03d}", resource_id=f"{VM_ID}-k{n}", state="expired", created_at=at(days=-1, hours=-1), expires_at=at(days=-1)))
         feed = self.feed(self.console.get("/history"))
-        self.assertIn(("Taken back", "49 requests to look at a finding", "Meternaut took them back, and each says why."), feed["Wednesday 4 November"])
+        self.assertIn(("Taken back", "49 requests to look at a finding", "Taken back. The reason of each is on its page."), feed["Wednesday 4 November"])
         self.assertIn(("Declined", TITLE, "Declined by Tino because it is already handled."), feed["Wednesday 4 November"], "the decisions of the other plans are still there")
 
     def test_a_line_that_names_a_request_links_to_its_page(self):
@@ -1174,8 +1184,8 @@ class TheHistory(unittest.TestCase):
             store.case_put(make_advice_case(case_id=f"case5{n:03d}", resource_id=f"{VM_ID}-h{n}", resource_name=f"endpoint-h{n}", plan_id=f"plan5{n:03d}"))
             store.plan_put(make_advice(plan_id=f"plan5{n:03d}", case_id=f"case5{n:03d}", resource_id=f"{VM_ID}-h{n}", state="expired", created_at=at(days=-3), expires_at=at(days=-1, hours=-n)))
         feed = self.feed(self.console.get("/history"))
-        self.assertEqual(feed["Tuesday 3 November"][0], ("Taken back", TITLE, "A timer closed this request. Meternaut no longer closes requests by time."), "the change that was taken back is a line of its own")
-        self.assertIn(("Taken back", "3 requests to look at a finding", "Meternaut took them back, and each says why."), feed["Wednesday 4 November"])
+        self.assertEqual(feed["Tuesday 3 November"][0], ("Taken back", TITLE, "Closed by a timer."), "the change that was taken back is a line of its own")
+        self.assertIn(("Taken back", "3 requests to look at a finding", "Taken back. The reason of each is on its page."), feed["Wednesday 4 November"])
         self.assertFalse([line for lines in feed.values() for line in lines if line[0] == "Taken back" and line[1].startswith("Consider")], feed)
 
     def test_the_old_addresses_of_my_decisions_and_what_i_did_here_answer_with_the_same_page(self):

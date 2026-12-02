@@ -472,7 +472,7 @@ class TheDiskAndTheDetectorThatFoundItAreOneCase(unittest.TestCase):
         content = reply.content
         self.assertEqual(reply.table("advisor").headers, ["What", "Where", "Saves a year"], "a disk has no term, look-back or scope: those columns are left out")
         self.assertIn("Advisor's list", content)
-        self.assertIn("Also found by Meternaut", content)
+        self.assertIn("Also found by a built-in check", content)
         self.assertIn("Not attached to any virtual machine", content)
 
     def test_an_older_case_is_not_rewritten_by_advisor_it_only_gets_what_advisor_says_and_keeps_its_status_its_time_and_its_words(self):
@@ -579,9 +579,9 @@ class WhatThePageTheLetterAndTheCardSay(unittest.TestCase):
                          [("1 year", "$321", "7 days"), ("3 years", "$960", "60 days")], "the smallest first")
         text = reply.content.replace("&#x27;", "'")
         self.assertIn("6 options of one purchase (Standard_D2s_v6 × 2, swedencentral, one subscription) that differ by term and how far back Advisor looked", text)
-        self.assertIn(f"You buy only one of them, so they are alternatives. Meternaut counts the smallest, which is {self.year} a year", text)
+        self.assertIn(f"You buy only one of them, so they are alternatives. The smallest is counted, which is {self.year} a year", text)
         self.assertIn("The largest is $960 a year with a term of 3 years", text)
-        self.assertIn(f"Azure Advisor estimates that this could save about {self.year} a year", text)
+        self.assertIn(f"Azure Advisor estimates a saving of about {self.year} a year", text)
         self.assertIn(brief_mod.ADVISOR_BASIS_MANY, text)
         self.assertNotIn("add up to", text)
 
@@ -595,22 +595,23 @@ class WhatThePageTheLetterAndTheCardSay(unittest.TestCase):
         self.assertEqual(watched.extras.approvals.hold_back_empty(), [], "a request that a person put off stays")
         text = Console(store=watched.store).get(f"/ok/{plan.plan_id}").content.replace("&#x27;", "'")
         self.assertIn("Azure Advisor lists another purchase for this subscription that would save more (reservations)", text)
-        self.assertIn("it adds nothing for this request", text)
-        self.assertNotIn("Meternaut worked out that this could save", text)
+        self.assertIn("Only one is bought, so only the larger saving counts, and this request adds nothing.", text)
+        self.assertNotIn("Could save about", text)
+        self.assertNotIn("Azure Advisor estimates a saving", text)
         self.assertEqual(brief_mod.build_brief(case, plan, now=NOW).saving.monthly, None)
 
-    def test_the_page_says_the_order_of_work_that_nothing_was_checked_and_that_meternaut_does_not_buy(self):
+    def test_the_page_says_the_order_of_work_and_that_a_commitment_is_bought_in_the_portal(self):
         content = self.page.content
-        for words in (brief_mod.ADVISOR_FIRST, brief_mod.ADVISOR_FIRST_RISK, "Meternaut does not buy it", brief_mod.ADVISOR_RISK):
+        for words in (brief_mod.ADVISOR_FIRST, brief_mod.ADVISOR_FIRST_RISK, brief_mod.ADVISOR_BUY, brief_mod.ADVISOR_RISK):
             self.assertIn(words, content)
-        self.assertNotIn("Why the AIs think so", content)
-        self.assertIn("How sure it is", content)
+        self.assertNotIn("Why", self.page.headings(2))
+        self.assertIn("Confidence", self.page.headings(2))
 
     def test_the_details_say_that_no_ai_looked_at_it_and_claim_no_text_or_fact_of_an_ai(self):
-        content = self.page.content
-        self.assertIn("No AI looked at this finding", content)
+        content = self.page.content.replace("&#x27;", "'")
+        self.assertIn("Azure Advisor's own recommendation. No AI looked at it.", content)
         self.assertIn("The typed facts that Meternaut recorded", content)
-        for text in ("What the AIs wrote, in full", "The typed facts that the AIs saw", "The second AI was not asked"):
+        for text in ("The reviews, in full", "The typed facts that the reviews saw", "There was no second review", "What the AIs wrote, in full", "The typed facts that the AIs saw", "The second AI was not asked"):
             self.assertNotIn(text, content)
 
     def test_the_footer_names_no_model_and_the_weekly_summary_says_that_no_ai_looked_at_it(self):
@@ -646,5 +647,5 @@ class WhatThePageTheLetterAndTheCardSay(unittest.TestCase):
         self.assertIn(f"${round(self.case.facts['advisor']['usd']):,}", letter.text)
         built = brief_mod.build_brief(self.case, self.plan, now=NOW, may_answer=True)
         card = json.dumps(cards.decision_card(built, cards.CardContext(page_url=f"https://meternaut.example/ok/{self.plan.plan_id}", contacts=())))
-        self.assertIn("Remove what is idle and resize what is too big first, and then commit.", card)
+        self.assertIn("Remove what is idle and resize what is too big first, then commit.", card)
         self.assertIn("Advisor's list", card)

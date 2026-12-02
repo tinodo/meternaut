@@ -125,11 +125,11 @@ class TheLedgerSaysIt(unittest.TestCase):
         self.assertEqual(self.view(), [])
         self.assertEqual(self.view(state="better", on=DAY), [])
         self.assertEqual(self.view(state="none", on="yesterday"), [])
-        self.assertEqual([row.label for row in ledger_of(answered_case(), answered_plan())][:4], ["Found", "Read", "Concluded", "What the second AI doubted"])
+        self.assertEqual([row.label for row in ledger_of(answered_case(), answered_plan())][:4], ["Found", "Read", "Concluded", "Objection of the second review"])
 
     def test_the_row_comes_after_what_the_ai_concluded(self):
         labels = [row.label for row in ledger_of(answered_case(advisor_view={"state": "none", "on": DAY}), answered_plan())]
-        self.assertEqual(labels[:5], ["Found", "Read", "Concluded", "Compared with Azure Advisor", "What the second AI doubted"])
+        self.assertEqual(labels[:5], ["Found", "Read", "Concluded", "Compared with Azure Advisor", "Objection of the second review"])
 
 
 def own(status: str, name: str, monthly: float, **more):
@@ -165,7 +165,7 @@ class TheSavingsPageSetsThemAgainstTheList(unittest.TestCase):
         content = self.reply.content
         self.assertIn("Compared with Azure Advisor", self.reply.headings(2))
         self.assertIn("Azure Advisor is Microsoft's own list of savings.", content)
-        self.assertIn("It does not say that Meternaut is better than Advisor: that needs the two compared change by change.", content)
+        self.assertIn("A finding that Advisor's list does not show is not a better finding: that needs the two compared change by change.", content)
         self.assertIn("That is not always the same change: nobody has compared the two.", content)
 
     def test_the_page_has_none_of_it_when_no_finding_of_its_own_is_counted(self):

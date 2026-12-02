@@ -337,7 +337,8 @@ class TheWordsAreTheWordsOfThePages(unittest.TestCase):
             self.assertEqual(forbidden.findall(text), [], text)
             self.assertNotRegex(text, r"(?i)urgent|immediately|hurry|deadline|expires in|only \d+ hours|you must")
         for text in (twopeople.ALONE, twopeople.FIRST, twopeople.MINE, twopeople.STALE.format(name="Tino")):
-            self.assertTrue(text.endswith("Nothing is approved."), text)
+            self.assertNotIn("Nothing is approved", text)
+            self.assertTrue(text.endswith("."), text)
 
     def test_the_kinds_that_the_rule_page_offers_are_every_family_with_the_phrase_of_its_own(self):
         from cases.brief import kinds

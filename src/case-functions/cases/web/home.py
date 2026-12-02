@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
 from .. import costs as cost_words
-from ..brief import IF_ACTED, NO_FIGURE, NOT_WORKED_OUT, UNCONFIRMED, UNMEASURED, UNPRICED, Brief, ago_text, held_reason, plain, plan_headline, says_nothing, taken_back, things, waited_text, why_not_ask
+from ..brief import IF_ACTED, NO_FIGURE, NOT_WORKED_OUT, UNCONFIRMED, UNMEASURED, UNPRICED, Brief, ago_text, held_reason, plain, plan_headline, says_nothing, taken_back, things, waiting_short, why_not_ask
 from ..models import ADVICE_QUIET_DAYS, ADVISE, ADVISOR, INVESTIGATION, ActionRecord, CaseRecord, PlanRecord
 from .common import answerable, brief_of, cases_by_id, closed_by_the_bill, counted as _count, cut_notice, decisions_for, measured_tile, off_notice, read, verified_brief
 from .core import Ctx, Response, Safe, esc, fmt, join, link_part, stamp
@@ -227,7 +227,7 @@ def _focus(ctx: Ctx, unit: Unit) -> Safe:
     markup, name = _title(unit)
     lead, rest = says(brief, figure) if len(unit.members) == 1 else says_many(figure)
     big = fmt('<p class="say{save}">{lead}</p>', save=" save" if figure.state == "save" else "", lead=lead)
-    facts = ([("What changes", brief.change)] if brief.kind != "advice" else []) + [("What the AI says", plain(brief.reasoning, 240)), ("Checked", brief.rechecked)] + ([("Undo", brief.undo.how)] if brief.kind == "change" else [])
+    facts = ([("What changes", brief.change)] if brief.kind != "advice" else []) + [("Reasoning", plain(brief.reasoning, 240)), ("Checked again", brief.rechecked)] + ([("Undo", brief.undo.how)] if brief.kind == "change" else [])
     return fmt('<article class="focus" aria-labelledby="focus-title"><div><p class="eyebrow"><span class="rank first" aria-hidden="true">1</span>Start here</p>'
                '<h3 id="focus-title">{title}</h3><p class="m meta">{meta}</p>{big}{rest}{under}<p class="chips">{chips}</p><dl class="facts">{facts}</dl>'
                '<p class="acts"><a class="btn primary" href="{href}">Review and decide<span class="visually-hidden"> ({name})</span></a></p></div><div>{chart}</div></article>',
@@ -250,10 +250,10 @@ def _lane(ctx: Ctx, anchor: str, title: str, blurb: str, units: Sequence[Unit], 
 def _summary(units: Sequence[Unit], measured: tuple[float, int]) -> Safe:
     saves = [u for u in units if u.figure.state == "save"]
     costs = [u for u in units if u.figure.state == "cost" and u.figure.counts]
-    ready = (kpi("Ready to save", a_year(sum(u.figure.monthly for u in saves)), "a year", f"It is the saving of {_count(len(saves), 'decision')}. Each row says what its figure rests on.", True)  # type: ignore[misc]
+    ready = (kpi("Ready to save", a_year(sum(u.figure.monthly for u in saves)), "a year", f"The saving of {_count(len(saves), 'decision')}.", True)  # type: ignore[misc]
              if saves else kpi("Ready to save", "—", "", "No saving is known yet."))
     under = (kpi("Cost under review", a_year(sum(u.figure.monthly for u in costs)), "a year",
-                 f"It is the cost of {_count(len(costs), 'decision')}, as Cost Management shows it. {NOT_WORKED_OUT}")  # type: ignore[misc]
+                 f"The cost of {_count(len(costs), 'decision')}, as Cost Management shows it. {NOT_WORKED_OUT}")  # type: ignore[misc]
              if costs else kpi("Cost under review", "—", "", "Nothing is under review."))
     return kpis(ready, under, measured_tile(*measured))
 
@@ -303,26 +303,25 @@ def _held(ctx: Ctx) -> Safe:
     if not cases and not listed:
         return Safe("")
     held, ruled = len(cases), sum(1 for case in cases if held_reason(case, ctx.now))
-    lines = [paragraph(f"{_count(ruled, 'finding')} {'are' if ruled != 1 else 'is'} held back because nobody has looked up who changed the resource, or because "
-                       "what depends on it was not checked. Meternaut makes a request as soon as it knows. Nothing was changed in Azure.")] if ruled else []
+    lines = [paragraph(f"{_count(ruled, 'finding')} {'are' if ruled != 1 else 'is'} held back because who changed the resource, or what depends on it, is not known yet. "
+                       "A request follows as soon as it is known.")] if ruled else []
     rest = held - ruled
     if rest:
         many = rest != 1
         counts = Counter(why_not_ask(case) or ("nothing" if says_nothing(case) else "") for case in cases if not held_reason(case, ctx.now))
-        first = f"{_count(rest, 'finding')} {'are' if many else 'is'} held back for another reason. Nobody is asked about {'them' if many else 'it'} yet." if ruled else f"Nobody is asked about {_count(rest, 'finding')} yet."
-        who = "Meternaut" if counts[NO_FIGURE] else "The AI"  # the AIs look at no recommendation of Azure Advisor: code reads it again
-        lines.append(paragraph(f"{first} {_why_held(counts, rest)} {who} looks at {'them' if many else 'it'} again at its next search."))
+        first = f"{_count(rest, 'finding')} {'are' if many else 'is'} held back for another reason." if ruled else f"{_count(rest, 'finding')} {'are' if many else 'is'} held back."
+        lines.append(paragraph(f"{first} {_why_held(counts, rest)} {'They are' if many else 'It is'} looked at again at the next search."))
     if listed:
-        lines.append(fmt('<p>These findings are held back, so nothing is asked of you.</p><ul class="recent">{rows}</ul>', rows=join(row for _, row in listed[:HELD_LISTED])))
+        lines.append(fmt('<ul class="recent">{rows}</ul>', rows=join(row for _, row in listed[:HELD_LISTED])))
     others = len({case_id for case_id, _ in listed} - {case.case_id for case in cases})  # held findings of the older detectors, which held_cases does not count
     return details(f"Held back: {_count(held + others, 'finding')}", *lines)
 
 
 # Why nobody is asked about a finding that no guard of held_reason holds back, in the words of the page: the key of brief.why_not_ask, "nothing" for a finding that cannot say what to look at (brief.says_nothing),
 # and the clause that says it. "" is no reason that the findings themselves carry.
-HELD_WHY = ((UNPRICED, "Meternaut could not work out from the bill what a change would save"), (UNMEASURED, "nothing was measured of {their} use"),
-            (UNCONFIRMED, "the second AI did not agree that the change can be made, or the first AI was not sure"), (NO_FIGURE, "Meternaut counts no saving in dollars from Azure Advisor"),
-            ("nothing", "Meternaut cannot say what to look at in {them}"), ("", "the places for requests are full, or nobody is named as an approver"))
+HELD_WHY = ((UNPRICED, "no saving could be worked out from the bill"), (UNMEASURED, "nothing was measured of {their} use"),
+            (UNCONFIRMED, "the second review did not agree that the change can be made, or the first review was not sure"), (NO_FIGURE, "no saving in dollars is counted from Azure Advisor"),
+            ("nothing", "nothing is named to look at in {them}"), ("", "the places for requests are full, or nobody is named as an approver"))
 
 
 def _why_held(counts: Mapping[str, int], total: int) -> str:
@@ -389,11 +388,10 @@ def walk(ctx: Ctx, skip: str = "") -> list[str]:
 
 
 def walk_start(ctx: Ctx, ids: Sequence[str]) -> Safe:
-    """The way into the walk through the requests, when there are at least two: one link to the first, which then leads to the next after each answer. It says that each request has its
-    own page and its own answer, and that no answer is given for several at once."""
+    """The way into the walk through the requests, when there are at least two: one link to the first, which then leads to the next after each answer."""
     if len(ids) < 2:
         return Safe("")
-    return fmt('<p class="acts"><a class="btn sm" href="{href}">Go through the {n} requests one by one</a><span class="m"> Each has its own page and its own answer. After each answer the next one opens.</span></p>',
+    return fmt('<p class="acts"><a class="btn sm" href="{href}">Go through the {n} requests one by one</a><span class="m"> After each answer the next one opens.</span></p>',
                href=ctx.url(f"/ok/{link_part(ids[0])}?walk=1"), n=len(ids))
 
 
@@ -415,7 +413,7 @@ def _recently(ctx: Ctx, plans: Sequence[PlanRecord], ok: bool, actions: Mapping[
     have = {p.plan_id for p in decided}
     mine = [*decided, *[p for p in closed if p.plan_id not in have and answerable(ctx, p)][:DECIDED_SHOWN]]
     if not ok or not closed_ok or ctx.told_failed:  # the index of the person is read by `answerable`: without it the requests that they were told about are missing
-        return join([heading, notice("error", "The decisions cannot be read", "Meternaut cannot read the recent decisions now. Nothing has changed.")])
+        return join([heading, notice("error", "The decisions cannot be read", "The recent decisions cannot be read now.")])
     rows: list[tuple[str, Safe]] = []
     for plan in mine:
         outcome = brief_of(ctx, plan, None, action=actions.get(plan.plan_id), decisions=read(lambda plan=plan: ctx.store.decisions_of_plan(plan.plan_id), [])[0]).outcome
@@ -437,8 +435,8 @@ def _longest(ctx: Ctx, rows: Sequence[Row]) -> Safe:
     longest = sorted((r for r in rows if r.brief.waiting is not None and r.brief.waiting.days >= 1), key=lambda r: (-r.brief.waiting.days, r.brief.plan_id))[:LONGEST_SHOWN]  # type: ignore[union-attr]
     if not longest:
         return Safe("")
-    items = [fmt('<li><a href="{href}">{title}</a><span class="quiet">It has waited {days}, and it is with {whom}. {cost}</span></li>', href=ctx.url(f"/ok/{link_part(r.brief.plan_id)}"), title=r.brief.headline,
-                 days=waited_text(r.brief.waiting.days), whom=r.brief.waiting.with_whom, cost=r.brief.waiting.cost)  # type: ignore[union-attr]
+    items = [fmt('<li><a href="{href}">{title}</a><span class="quiet">{short} {cost}</span></li>', href=ctx.url(f"/ok/{link_part(r.brief.plan_id)}"), title=r.brief.headline,
+                 short=waiting_short(r.brief.waiting), cost=r.brief.waiting.cost)  # type: ignore[arg-type,union-attr]
              for r in longest]
     return join([Safe('<div class="sec"><h2 id="longest">Waiting the longest</h2></div>'), fmt('<ul class="recent">{items}</ul>', items=join(items))])
 
@@ -451,7 +449,7 @@ def home(ctx: Ctx) -> Response:
     actions = {a.plan_id: a for a in read(lambda: ctx.store.actions_recent(RECENT_ACTIONS), [])[0]}
     units = _ranked(_units(rows), sort)
     if not ok or ctx.told_failed:  # the open requests, or the index of the requests that the person was told about, could not be read
-        top = join([Safe("<h1>Decisions</h1>"), notice("error", "The requests cannot be read", "Meternaut cannot read the open requests now. Nothing has changed.")])
+        top = join([Safe("<h1>Decisions</h1>"), notice("error", "The requests cannot be read", "The open requests cannot be read now.")])
     else:
         ready = [u for u in units if u.first.brief.kind == "change"]
         look = [u for u in units if u.first.brief.kind != "change"]
@@ -461,8 +459,8 @@ def home(ctx: Ctx) -> Response:
         order = next(blurb for key, _, blurb in SORTS if key == sort)
         more = paragraph(fmt('{n} more {waits}. <a href="{href}">Show all</a>.', n=rest, waits="decision waits" if rest == 1 else "decisions wait", href=ctx.url(f"/?sort={sort}&all=1"))) if rest else Safe("")
         top = join([_head(ctx, units, sort), walk_start(ctx, walk_ids(ctx, rows)), _summary(units, _measured(ctx, plans, actions)) if units else Safe(""),
-                    _lane(ctx, "ready", "Ready to decide", f"Each of these is a change that Meternaut would make in Azure after you approve it. {order}", ready, largest, show, True),
-                    _lane(ctx, "look", "Worth a closer look", "Meternaut makes no change for these. Your answer to each is recorded with your name. A saving here is an estimate. Where a row shows only a cost, "
-                          f"nobody has worked out what a change would save. {order}", look, largest, show, False),
+                    _lane(ctx, "ready", "Ready to decide", f"Changes to Azure that wait for your approval. {order}", ready, largest, show, True),
+                    _lane(ctx, "look", "Worth a closer look", "Each asks whether a change is worth making, and you make it yourself in Azure. A saving here is an estimate. A row that shows only a cost has no saving worked out. "
+                          f"{order}", look, largest, show, False),
                     more, _longest(ctx, rows), off_notice(ctx) if rows else Safe(""), cut_notice(ctx), _held(ctx)])
     return page(ctx, "Decisions", join([top, _recently(ctx, plans, plans_ok, actions)]), current="/", ai=True, why="you are signed in and listed as a person who may use this page", wide=True)

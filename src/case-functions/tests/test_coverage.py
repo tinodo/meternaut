@@ -243,15 +243,15 @@ class TheInputOfABeat(unittest.TestCase):
 class TheNoteOfARun(unittest.TestCase):
     def test_it_reads_right_at_none_one_and_many(self):
         words = activity.looked_note
-        self.assertEqual(words(0, 0, 52), "This run looked at no resources. In 21 days Meternaut has looked at 52 resources.")
-        self.assertEqual(words(0, 0, 1), "This run looked at no resources. In 21 days Meternaut has looked at 1 resource.")
+        self.assertEqual(words(0, 0, 52), "This run looked at no resources. In 21 days the runs looked at 52 resources.")
+        self.assertEqual(words(0, 0, 1), "This run looked at no resources. In 21 days the runs looked at 1 resource.")
         self.assertEqual(words(1, 1, 1), "This run looked at 1 resource, for the first time in 21 days.")
-        self.assertEqual(words(1, 0, 5), "This run looked at 1 resource, not for the first time in 21 days. In 21 days Meternaut has looked at 5 resources.")
-        self.assertEqual(words(19, 14, 52), "This run looked at 19 resources, 14 of them for the first time in 21 days. In 21 days Meternaut has looked at 52 resources.")
-        self.assertEqual(words(2, 1, 9), "This run looked at 2 resources, 1 of them for the first time in 21 days. In 21 days Meternaut has looked at 9 resources.")
+        self.assertEqual(words(1, 0, 5), "This run looked at 1 resource, not for the first time in 21 days. In 21 days the runs looked at 5 resources.")
+        self.assertEqual(words(19, 14, 52), "This run looked at 19 resources, 14 of them for the first time in 21 days. In 21 days the runs looked at 52 resources.")
+        self.assertEqual(words(2, 1, 9), "This run looked at 2 resources, 1 of them for the first time in 21 days. In 21 days the runs looked at 9 resources.")
         self.assertEqual(words(19, 19, 19), "This run looked at 19 resources, all of them for the first time in 21 days.")
-        self.assertEqual(words(19, 0, 30), "This run looked at 19 resources, none of them for the first time in 21 days. In 21 days Meternaut has looked at 30 resources.")
-        self.assertEqual(words(1234, 1000, 5678), "This run looked at 1,234 resources, 1,000 of them for the first time in 21 days. In 21 days Meternaut has looked at 5,678 resources.", "thousands are written with a separator")
+        self.assertEqual(words(19, 0, 30), "This run looked at 19 resources, none of them for the first time in 21 days. In 21 days the runs looked at 30 resources.")
+        self.assertEqual(words(1234, 1000, 5678), "This run looked at 1,234 resources, 1,000 of them for the first time in 21 days. In 21 days the runs looked at 5,678 resources.", "thousands are written with a separator")
 
     def test_every_sentence_is_whole_and_short_with_no_id_and_no_stray_space(self):
         for numbers in ((0, 0, 52), (1, 1, 1), (1, 0, 5), (19, 14, 52), (19, 19, 19), (19, 0, 30), (2, 1, 3), (0, 0, 0, True), (1, 1, 1, True), (5, 5, 5, True)):
@@ -429,8 +429,8 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
             finished.append({key: h.of("investigation.finished")[0].get(key) for key in ("profiled", "firstTime", "inWindow")})
             self.assertEqual(h.notes[0], notes[-1][0], "the first of the notes of the run: a run keeps its first twenty, and this is the one that says what it looked at")
         self.assertEqual(notes, [["This run looked at 5 resources, all of them for the first time in 21 days."],
-                                 ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days Meternaut has looked at 10 resources."],
-                                 ["This run looked at 5 resources, 2 of them for the first time in 21 days. In 21 days Meternaut has looked at 12 resources."]])
+                                 ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days the runs looked at 10 resources."],
+                                 ["This run looked at 5 resources, 2 of them for the first time in 21 days. In 21 days the runs looked at 12 resources."]])
         self.assertEqual(finished, [{"profiled": 5, "firstTime": 5, "inWindow": 5}, {"profiled": 5, "firstTime": 5, "inWindow": 10}, {"profiled": 5, "firstTime": 2, "inWindow": 12}])
         oldest, middle, newest = reversed(self.store.investigations_recent())
         self.assertEqual(oldest.profiled, tuple(sorted(digest(estate.id_of(f"w{n}")) for n in range(1, 6))))
@@ -550,7 +550,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
         h, _, box = self.go(1)
         names, body = self.seeded(h, box)
         self.assertEqual((names, body["lookedAt"], box.backfill), (["w1", "w2", "w3", "w4", "w5"], {"days": 21, "resources": 5}, {}), "w1 to w5 are not in a hash, and nothing says that an older run looked at them")
-        self.assertEqual([n for n in h.notes if n.startswith("This run")], ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days Meternaut has looked at 10 resources."])
+        self.assertEqual([n for n in h.notes if n.startswith("This run")], ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days the runs looked at 10 resources."])
 
     def test_a_record_from_before_the_hashes_that_is_older_than_the_window_assumes_nothing(self):
         self.legacy(days_ago=22)
@@ -579,7 +579,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
         later, _, box = self.go(2, days=19)  # the record from before is 22 days old now, and the run before it 19
         names, body = self.seeded(later, box)
         self.assertEqual((names, body["lookedAt"], box.backfill), (["w1", "w2", "w3", "w4", "w5"], {"days": 21, "resources": 5}, {}), "only the five of the first run are seen")
-        self.assertEqual([n for n in later.notes if n.startswith("This run")], ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days Meternaut has looked at 10 resources."])
+        self.assertEqual([n for n in later.notes if n.startswith("This run")], ["This run looked at 5 resources, all of them for the first time in 21 days. In 21 days the runs looked at 10 resources."])
 
     def test_the_listing_of_the_investigator_is_the_dearest_first_while_the_dearest_five_are_assumed_to_be_looked_at(self):
         self.legacy()
@@ -611,7 +611,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
         self.store.investigation_put(InvestigationRecord(run_id="a" * 32, at=stamp(self.clock() - dt.timedelta(days=2)), profiled=("aaaaaaaaaaaa", "bbbbbbbbbbbb")))
         quiet = ti.Harness(tbeats.BeatFoundry([tbeats.script()]), tbeats.SeedToolbox({}), ti.make_settings(), extras=ti.loop_for(self.clock, self.store), clock=self.clock)
         quiet.go()
-        self.assertEqual([n for n in quiet.notes if n.startswith("This run")], ["This run looked at no resources. In 21 days Meternaut has looked at 2 resources."])
+        self.assertEqual([n for n in quiet.notes if n.startswith("This run")], ["This run looked at no resources. In 21 days the runs looked at 2 resources."])
         self.assertEqual({key: quiet.of("investigation.finished")[0].get(key) for key in ("profiled", "firstTime", "inWindow")}, {"profiled": 0, "firstTime": 0, "inWindow": 2})
 
 

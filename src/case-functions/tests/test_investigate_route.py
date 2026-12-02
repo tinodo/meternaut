@@ -153,8 +153,8 @@ class AModelNameWithASlash(unittest.TestCase):
         self.assertEqual(reply.status, 200)
         self.assertEqual([row["Model"] for row in reply.table("steps").rows], [INVESTIGATOR_MODEL, SKEPTIC_MODEL])
         labels = [p.text() for p in reply.main.find_all("p", class_="quote-label")]
-        self.assertEqual(labels[2:], ["Written by AI. Meternaut did not check the wording.", f"Written by AI (model: {INVESTIGATOR_MODEL}): summary", f"Written by AI (model: {SKEPTIC_MODEL}): objection 1"],
-                         "after the two in the page: the doubt in the ledger of what the AI checked and learned, then the words of both AIs in full")
+        self.assertEqual(labels[2:], ["Second review", f"First review (model: {INVESTIGATOR_MODEL}): summary", f"Second review (model: {SKEPTIC_MODEL}): objection 1"],
+                         "after the two in the page: the doubt in the ledger of what the reviews checked and learned, then the words of both reviews in full")
         self.assertIn(f"The AIs that wrote this are {INVESTIGATOR_MODEL} and {SKEPTIC_MODEL}.", reply.root.find("footer").text())
         letter = letters.approval_letter(make_letter_plan(), make_letter_case(detector="investigation", models=slashed["models"]), PERSON, BASE, NOW)
         self.assertIn("An AI wrote this, and a person approves every change.", letter.text)

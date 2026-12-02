@@ -26,9 +26,9 @@ from cases.families.gates import ChangeScope
 from cases.memory_store import MemoryStore, stamp
 from cases.models import ADVICE_OPEN_HARD, ADVISE, AUTOMATED, AUTOMATED_EVERY, HELD, started
 
-TWO_DAYS = ("An automation changed this 2 days ago and would change it back, so a change by hand would not last. "
+TWO_DAYS = ("An automation changed this 2 days ago. A change by hand would be undone. "
             "Change it where it is defined (the template or pipeline that deploys it).")
-EVERY_TWO_HOURS = ("An automation changed this today and would change it back, so a change by hand would not last. It keeps doing so, about every 2 hours. "
+EVERY_TWO_HOURS = ("An automation changed this today. It repeats about every 2 hours. A change by hand would be undone. "
                    "Change it where it is defined (the template or pipeline that deploys it).")
 POLICY = {"runs": 6, "direct": 0, "last": "2026-11-08T10:10:00Z", "policy": {"effects": ["modify"], "names": ["Add or replace a tag on resources"], "level": "management group",
                                                                          "fields": ["tags[SecurityControl]"], "runs": 6}}  # what ownership.writer_of says of a resource that only a policy that modifies rewrites
@@ -45,7 +45,7 @@ class TheWarning(unittest.TestCase):
         for days, said in ((0, "today"), (1, "yesterday"), (14, "2 weeks ago")):
             with self.subTest(days=days):
                 note = brief.automation_note(automation(owner={"lookedUp": True, "automatedAt": days_ago(days)}), NOW)
-                self.assertIn(f"changed this {said} and would change it back", note)
+                self.assertIn(f"changed this {said}. A change by hand would be undone.", note)
                 self.assertTrue(note.endswith("(the template or pipeline that deploys it)."))
         for label, owner in (("15 days ago", {"lookedUp": True, "automatedAt": days_ago(15)}), ("no write", {"lookedUp": True}), ("nothing looked up", {}),
                              ("a record from before the field: a person changed it", {"lookedUp": True, "changedBy": "alice@example.com", "changedAt": days_ago(1)})):
@@ -73,13 +73,13 @@ class TheWarning(unittest.TestCase):
     def test_it_holds_no_name_and_no_id_and_the_old_words_of_the_hold_stay_as_they_were(self):
         for text in (brief.automation_note(automation(), NOW), brief.HEADS_UP):
             self.assertNotRegex(text, r"(?i)alice|platform-team|[0-9a-f]{8}-|/subscriptions/")
-        self.assertEqual(brief.HOLD_WORDS["automation"][1], "An automation changed this {when} and would change it back, so a change by hand would not last.")
+        self.assertEqual(brief.HOLD_WORDS["automation"][1], "An automation changed this {when}.")
         self.assertIn("automation", brief.TAKEN_BACK)
         self.assertEqual(brief.held_reason(automation(), NOW), "", "an automation is no hold")
 
     OWNED = {"lookedUp": True, "automatedAt": days_ago(0), "automatedEvery": 83}
-    ALONE = ('Azure Policy "Add or replace a tag on resources" changed this today, and keeps doing so, about every 83 minutes. '
-             "It only modifies the tag SecurityControl, so a change by hand to anything else stays, and a delete is not undone by it.")
+    ALONE = ('Azure Policy "Add or replace a tag on resources" changed this today and repeats about every 83 minutes. '
+             "It only modifies the tag SecurityControl. A delete is not undone by it.")
 
     def test_when_only_azure_policy_that_modifies_rewrites_the_resource_the_warning_says_what_it_changes_and_that_a_delete_is_not_undone(self):
         said = brief.automation_note(automation(owner={**self.OWNED, "automatedBy": POLICY}), NOW)
@@ -87,19 +87,19 @@ class TheWarning(unittest.TestCase):
         self.assertNotIn("template or pipeline", said)
         self.assertEqual(brief.automation_note(automation(owner={**self.OWNED, "automatedEvery": 0, "automatedBy": POLICY}), NOW).split(". ")[0], 'Azure Policy "Add or replace a tag on resources" changed this today')
         two = {**POLICY, "policy": {**POLICY["policy"], "fields": ["tags[a]", "properties.minimumTlsVersion"]}}
-        self.assertIn("It only modifies the tag a and properties.minimumTlsVersion, so", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": two}), NOW))
+        self.assertIn("It only modifies the tag a and properties.minimumTlsVersion. A delete is not undone by it.", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": two}), NOW))
         unnamed = {**POLICY, "policy": {"effects": ["append"], "names": [], "level": "", "fields": [], "runs": 2}}
-        self.assertTrue(brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW).startswith("An Azure Policy changed this today, and keeps doing so"))
-        self.assertIn("It only modifies what it lists, so", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW))
+        self.assertTrue(brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW).startswith("An Azure Policy changed this today and repeats about every"))
+        self.assertIn("It only modifies what it lists. A delete is not undone by it.", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW))
 
     def test_a_policy_that_deploys_what_is_missing_may_make_a_deleted_resource_again_and_says_so(self):
         deploying = {**POLICY, "policy": {**POLICY["policy"], "effects": ["deployIfNotExists"], "fields": []}}
         said = brief.automation_note(automation(owner={**self.OWNED, "automatedBy": deploying}), NOW)
-        self.assertIn("It deploys what is missing, so a change by hand may be made again, and so may a resource that is deleted. Change it in the policy.", said)
+        self.assertIn("It deploys what is missing, so a deleted resource may be made again. Change it in the policy.", said)
         self.assertNotIn("is not undone", said)
 
     def test_when_something_else_rewrites_it_too_or_the_log_says_nothing_the_words_are_the_old_ones(self):
-        old = ("An automation changed this today and would change it back, so a change by hand would not last. It keeps doing so, about every 83 minutes. "
+        old = ("An automation changed this today. It repeats about every 83 minutes. A change by hand would be undone. "
                "Change it where it is defined (the template or pipeline that deploys it).")
         for why, by in (("a write that no policy explains", {**POLICY, "direct": 2}), ("only direct writes", {"runs": 3, "direct": 3}), ("nobody", {}), ("a text", "x"), ("nothing", None),
                         ("a policy with no effect", {**POLICY, "policy": {**POLICY["policy"], "effects": []}})):
@@ -111,10 +111,10 @@ class TheWarning(unittest.TestCase):
     def test_the_line_whose_is_it_names_the_policy_that_wrote_and_not_an_application_when_only_a_policy_wrote(self):
         owner = {"lookedUp": True, "changedBy": "aaaaaaaa-1111-4222-8333-444444444444", "changedAt": days_ago(1), "automatedAt": days_ago(1)}
         said = brief.owner_of(automation(owner={**owner, "automatedBy": POLICY}), NOW).text
-        self.assertIn('Azure Policy "Add or replace a tag on resources" changed it on', said)
+        self.assertIn('Last changed by Azure Policy "Add or replace a tag on resources" on', said)
         self.assertNotIn("An application", said)
         for by in ({**POLICY, "direct": 1}, {}, None):
-            self.assertIn("An application changed it on", brief.owner_of(automation(owner={**owner, "automatedBy": by}), NOW).text)
+            self.assertIn("Last changed by an application on", brief.owner_of(automation(owner={**owner, "automatedBy": by}), NOW).text)
         person = brief.owner_of(automation(owner={**owner, "changedBy": "alice@example.com", "automatedBy": POLICY}), NOW).text
         self.assertIn("alice@example.com", person)
         self.assertNotIn("Azure Policy", person)
@@ -146,7 +146,7 @@ class AFindingThatAnAutomationManagesIsAsked(Base):
         self.assertEqual(brief.build_brief(case, plan, now=self.now).heads_up, EVERY_TWO_HOURS)
         older = replace(plan, preconditions={key: value for key, value in plan.preconditions.items() if key != AUTOMATED_EVERY})
         self.assertEqual(brief.heads_up_of(older, self.now, case=case), EVERY_TWO_HOURS, "a request that was made before the rhythm was kept takes it from its case")
-        self.assertNotIn("keeps doing so", brief.heads_up_of(older, self.now), "and with no case there is none")
+        self.assertNotIn("repeats about every", brief.heads_up_of(older, self.now), "and with no case there is none")
 
     def test_a_single_write_makes_no_rhythm_and_the_request_keeps_none(self):
         case = automation()
@@ -210,9 +210,9 @@ class TheWarningIsOneLineOnEveryChannel(unittest.TestCase):
             with self.subTest(path=path):
                 reply = self.console.get(path)
                 self.assertEqual((reply.status, reply.problems), (200, []))
-                (line,) = [p.text() for p in reply.main.find_all("p", class_="m") if p.text().startswith("Heads-up:")]
-                self.assertEqual(line, f"Heads-up: {TWO_DAYS}")
-                self.assertEqual(reply.main.text().count("Heads-up:"), 1, "one distinct line, said once")
+                (line,) = [p.text() for p in reply.main.find_all("p", class_="m") if p.text().startswith("Automation:")]
+                self.assertEqual(line, f"Automation: {TWO_DAYS}")
+                self.assertEqual(reply.main.text().count("Automation:"), 1, "one distinct line, said once")
                 self.assertFalse(reply.has_button("Approve this change"))
                 self.assertTrue(reply.has_button("Worth acting on: show me what to do"))
 
@@ -222,33 +222,33 @@ class TheWarningIsOneLineOnEveryChannel(unittest.TestCase):
         reply = self.console.submit(self.console.get(path).form(path, has_button=answer), answer)
         self.assertEqual((reply.status, reply.problems), (200, []))
         self.assertIn("What to do next", reply.headings(2))
-        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Heads-up:")]
-        self.assertEqual(line, f"Heads-up: {TWO_DAYS}", "a change by hand would not last, and the person who is about to make one is told")
-        self.assertEqual(reply.main.text().count("Heads-up:"), 1)
+        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Automation:")]
+        self.assertEqual(line, f"Automation: {TWO_DAYS}", "a change by hand would be undone, and the person who is about to make one is told")
+        self.assertEqual(reply.main.text().count("Automation:"), 1)
 
     def test_the_card_has_it_as_one_block_and_a_request_without_it_has_none(self):
         card = cards.decision_card(self.brief, cards.CardContext(page_url=f"https://meternaut.example/ok/{self.plan.plan_id}"))
         texts = {block["id"]: block["text"] for block in walk_blocks(card)}
-        self.assertEqual(texts["heads-up"], f"**Heads-up:** {TWO_DAYS}")
+        self.assertEqual(texts["heads-up"], f"**Automation:** {TWO_DAYS}")
         plain = brief.build_brief(make_advice_case(), make_advice(), now=NOW, may_answer=True)
         self.assertNotIn("heads-up", {block["id"] for block in walk_blocks(cards.decision_card(plain, cards.CardContext(page_url="https://meternaut.example/ok/plan0002")))})
 
     def test_the_letter_has_it_as_one_line(self):
         letter = letters.approval_letter(self.plan, self.case, PERSON, LETTER_BASE, NOW, CONTACTS)
-        self.assertEqual(letter.text.count(f"Heads-up: {TWO_DAYS}"), 1)
-        self.assertEqual(letters.approval_letter(make_advice(), make_advice_case(), PERSON, LETTER_BASE, NOW, CONTACTS).text.count("Heads-up"), 0)
+        self.assertEqual(letter.text.count(f"Automation: {TWO_DAYS}"), 1)
+        self.assertEqual(letters.approval_letter(make_advice(), make_advice_case(), PERSON, LETTER_BASE, NOW, CONTACTS).text.count("Automation:"), 0)
 
     def test_the_letters_of_the_ladder_have_it(self):
         one = letters.escalation_letter(self.plan, self.case, PERSON, LETTER_BASE, NOW, CONTACTS, source="same")
         many = letters.escalation_digest_letter(PERSON, LETTER_BASE, NOW, [(self.plan, self.case, "same")], CONTACTS)
         weekly = letters.escalation_weekly_letter(PERSON, LETTER_BASE, NOW, [(self.plan, self.case)], CONTACTS)
         for letter in (one, many, weekly):
-            self.assertIn(f"Heads-up: {TWO_DAYS}", letter.text)
+            self.assertIn(f"Automation: {TWO_DAYS}", letter.text)
 
     def test_the_weekly_desk_has_it_on_the_line_of_the_request(self):
         graph = desk(self.console)
         (line,) = listed(graph.sent[0][1]["body"]["content"])
-        self.assertTrue(line.endswith(f"Heads-up: {TWO_DAYS}"), line)
+        self.assertTrue(line.endswith(f"Automation: {TWO_DAYS}"), line)
 
 
 class TheRhythmIsOnEveryChannelToo(unittest.TestCase):
@@ -262,16 +262,16 @@ class TheRhythmIsOnEveryChannelToo(unittest.TestCase):
 
     def test_the_page_and_the_page_after_worth_acting_on_and_the_card_and_the_letter_say_how_often_it_comes_back(self):
         path = f"/ok/{self.plan.plan_id}"
-        (line,) = [p.text() for p in self.console.get(path).main.find_all("p", class_="m") if p.text().startswith("Heads-up:")]
-        self.assertEqual(line, f"Heads-up: {EVERY_TWO_HOURS}")
+        (line,) = [p.text() for p in self.console.get(path).main.find_all("p", class_="m") if p.text().startswith("Automation:")]
+        self.assertEqual(line, f"Automation: {EVERY_TWO_HOURS}")
         answer = "Worth acting on: show me what to do"
         reply = self.console.submit(self.console.get(path).form(path, has_button=answer), answer)
-        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Heads-up:")]
-        self.assertEqual(line, f"Heads-up: {EVERY_TWO_HOURS}", "the page that says what to do next says it too")
+        (line,) = [p.text() for p in reply.main.find_all("p") if p.text().startswith("Automation:")]
+        self.assertEqual(line, f"Automation: {EVERY_TWO_HOURS}", "the page that says what to do next says it too")
         found = brief.build_brief(self.case, self.plan, now=NOW, may_answer=True)
         card = cards.decision_card(found, cards.CardContext(page_url=f"https://meternaut.example/ok/{self.plan.plan_id}"))
-        self.assertEqual({block["id"]: block["text"] for block in walk_blocks(card)}["heads-up"], f"**Heads-up:** {EVERY_TWO_HOURS}")
-        self.assertEqual(letters.approval_letter(self.plan, self.case, PERSON, LETTER_BASE, NOW, CONTACTS).text.count(f"Heads-up: {EVERY_TWO_HOURS}"), 1)
+        self.assertEqual({block["id"]: block["text"] for block in walk_blocks(card)}["heads-up"], f"**Automation:** {EVERY_TWO_HOURS}")
+        self.assertEqual(letters.approval_letter(self.plan, self.case, PERSON, LETTER_BASE, NOW, CONTACTS).text.count(f"Automation: {EVERY_TWO_HOURS}"), 1)
 
 
 class NoChangePlanIsMadeForAManagedResource(unittest.TestCase):
@@ -508,7 +508,7 @@ class TheLadderTreatsAPromotedRequestLikeAnyOpenOne(unittest.TestCase):
         self.assertEqual((step.number, step.source), (1, "same"), "the reminder is due at once: it has waited five days")
         (sent,) = world.mail.sent_to("ada@example.com")
         self.assertIn("A decision has waited 5 days", sent[1])
-        self.assertIn("Heads-up: An automation changed this yesterday and would change it back", sent[2])
+        self.assertIn("Automation: An automation changed this yesterday. A change by hand would be undone.", sent[2])
         world.clock.advance(days=2)
         world.tick()
         self.assertEqual([r.number for r in world.steps("p1")], [1, 2], "and the next step on the seventh day, as for any request")
@@ -534,7 +534,7 @@ class TheFirstDay(unittest.TestCase):
         (sent,) = world.mail.sent_to("ada@example.com")
         self.assertEqual(sent[1], "[Meternaut] 5 decisions have waited without an answer")
         self.assertEqual(len(listed(sent[2])), 5)
-        self.assertEqual(sent[2].count("Heads-up: An automation changed this 2 days ago"), 5)
+        self.assertEqual(sent[2].count("Automation: An automation changed this 2 days ago. A change by hand would be undone."), 5)
         world.clock.advance(hours=23)
         world.tick()
         self.assertEqual(len(world.mail.sent_to("ada@example.com")), 1, "never more than one a day")
@@ -552,7 +552,7 @@ class TheFirstDay(unittest.TestCase):
         self.assertEqual((len(sent), len(held), len(world.queue_fake.cards())), (3, 2, 3), "three cards at most in a week: the other two wait for Monday")
         self.assertIn("weekly budget of 3 messages", held[0].detail)
         for text in (block for card in world.queue_fake.cards() for block in [b for b in walk_blocks(card) if b["id"] == "heads-up"]):
-            self.assertTrue(text["text"].startswith("**Heads-up:** An automation changed this 2 days ago"))
+            self.assertTrue(text["text"].startswith("**Automation:** An automation changed this 2 days ago. A change by hand would be undone."))
 
     def test_the_weekly_desk_lists_five_lines_with_the_warning_once_on_the_desk_day(self):
         console = Console()
@@ -565,7 +565,7 @@ class TheFirstDay(unittest.TestCase):
         graph = desk(console)
         (subject,) = graph.subjects()
         self.assertEqual(subject, "[Meternaut] 5 decisions wait for you")
-        self.assertEqual(sum(line.count("Heads-up:") for line in listed(graph.sent[0][1]["body"]["content"])), 5)
+        self.assertEqual(sum(line.count("Automation:") for line in listed(graph.sent[0][1]["body"]["content"])), 5)
 
 
 class TheCapAndTheOrderOfTheRequests(Base):
@@ -584,8 +584,8 @@ class TheCapAndTheOrderOfTheRequests(Base):
 
     def test_the_places_are_thirty_up_to_a_ceiling_of_forty_five_and_the_waiting_words_say_so(self):
         self.assertEqual((ADVICE_OPEN_MAX, ADVICE_OPEN_HARD), (30, 45))
-        self.assertEqual(brief.HOLD_WORDS["waiting"][1], "Nothing holds it back any more, but it waits for a free place. Meternaut keeps 30 requests open at once for findings that the AIs did not settle, "
-                                                           "and up to 45 when a finding is worth more than the smallest of them.")
+        self.assertEqual(brief.HOLD_WORDS["waiting"][1], "Nothing holds it back any more, but 30 requests about findings that the reviews did not settle are open already "
+                                                           "(up to 45 when a finding is worth more than the smallest of them).")
 
     def test_the_ceiling_holds_whatever_a_finding_is_worth_nothing_open_is_displaced_and_a_freed_place_goes_to_the_dearest_that_waits(self):
         self.fill()

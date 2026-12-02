@@ -129,27 +129,26 @@ class TheDecisionCardOfAChange(unittest.TestCase):
         self.assertEqual(self.ids["headline"]["text"], "Delete the unattached disk disk-zq7-name", "the title of the page: the place is on the line under it")
         self.assertEqual(self.ids["place"]["text"], "Managed disk, resource group rg-zq7-group")
         self.assertEqual(self.ids["chips"]["text"], "Medium risk, High confidence, Cannot be undone", "the chips of the page as words")
-        self.assertEqual(self.ids["asked"]["text"], "You are asked whether to let Meternaut delete the unattached disk disk-zq7-name in group rg-zq7-group.", "what is asked of the person, in one sentence, in the words of the title")
+        self.assertEqual(self.ids["asked"]["text"], "You are asked whether to delete the unattached disk disk-zq7-name in group rg-zq7-group.", "what is asked of the person, in one sentence, in the words of the title")
         self.assertEqual([n["id"] for n in self.ids["value-tile"]["items"]], ["value", "price-basis"])
-        self.assertEqual(self.ids["value"]["text"].replace("\\", ""), "Meternaut worked out that this could save about $494 a year ($41.20 a month).")
-        self.assertEqual(self.ids["price-basis"]["text"], "It is based on your bill for the last 30 days.", "every figure carries its basis")
+        self.assertEqual(self.ids["value"]["text"].replace("\\", ""), "Could save about $494 a year ($41.20 a month).")
+        self.assertEqual(self.ids["price-basis"]["text"], "Based on your bill for the last 30 days.", "every figure carries its basis")
         self.assertNotIn("waiting", self.ids, "what waiting costs is on the page: it does not help a person decide, and it pushes")
         self.assertNotIn("Waiting costs", " ".join(texts(self.card)))
         self.assertNotIn("when", self.ids, "how long ago it was found and until when it is open are on the page")
-        self.assertEqual(self.ids["confidence"]["text"], "Confidence is high. Both AIs agree. Meternaut read the facts from Azure itself.")
+        self.assertEqual(self.ids["confidence"]["text"], "Confidence is high. A second review agreed.")
         self.assertLessEqual(len(self.ids["facts"]["facts"]), 3)
-        self.assertTrue(self.ids["change"]["text"].startswith("**If you approve:** "))
-        self.assertIn("It runs with your own permissions.", self.ids["change"]["text"], "whose rights it uses")
-        self.assertEqual(self.ids["change"]["text"].count("own permissions"), 1)
+        self.assertEqual(self.ids["change"]["text"], "**If you approve:** Deletes the disk disk-zq7-name in resource group rg-zq7-group.")
+        self.assertNotIn("own permissions", self.ids["change"]["text"])
         self.assertEqual(self.ids["undo"]["text"], "Undo: This cannot be undone.")
         self.assertEqual(self.ids["undo"]["weight"], "Bolder", "an irreversible change is one bold line")
         self.assertTrue(self.ids["risk"]["text"].startswith("**What could go wrong:** "))
         self.assertIn("alice@example.com", self.ids["owner"]["text"])
 
-    def test_no_text_and_no_button_of_the_card_says_sign_in_and_who_makes_the_change_is_said_once(self):
+    def test_no_text_and_no_button_of_the_card_says_sign_in_or_who_makes_the_change(self):
         everything = " ".join(texts(self.card))
         self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", everything), [])
-        self.assertEqual(everything.count("own permissions"), 1)
+        self.assertNotIn("own permissions", everything)
 
     def test_the_only_link_is_the_page_of_the_request_and_the_approval_is_made_there(self):
         (page,) = actions_of(self.card)
@@ -210,10 +209,12 @@ class TheDecisionCardOfAdvice(unittest.TestCase):
         self.card = cards.decision_card(self.brief, ctx_for(self.brief))
         self.ids = by_id(self.card)
 
-    def test_it_holds_the_link_to_the_page_where_the_answer_is_given_and_changes_nothing_in_azure(self):
+    def test_it_holds_the_link_to_the_page_where_the_answer_is_given_and_has_no_line_for_what_an_answer_does(self):
         self.assertEqual(cardcheck.check(self.card), [])
         self.assertEqual([a["type"] for a in actions_of(self.card)], ["Action.OpenUrl"], "the answers of advice are given on the page, as the approval of a change is")
-        self.assertTrue(self.ids["change"]["text"].startswith("**If you answer:** Meternaut changes nothing in Azure."))
+        self.assertEqual([n["id"] for n in self.card["body"] if "id" in n],
+                         ["header", "headline", "place", "chips", "asked", "value-tile", "confidence", "facts", "risk", "owner", "decisions", "ai-footer"], "no line says what an answer does: the buttons say it")
+        self.assertNotIn("changes nothing in Azure", " ".join(texts(self.card)))
         self.assertNotIn("undo", self.ids, "an answer to advice changes nothing, so the card has nothing to say about an undo")
         (link,) = actions_of(self.card)
         self.assertEqual((link["title"], link["url"]), ("Review and decide", URL))
@@ -235,16 +236,17 @@ class TheDecisionCardOfAChangeThatNeedsTwoPeople(unittest.TestCase):
     def test_it_says_that_two_people_approve_it_and_each_card_says_where_it_stands_for_its_reader(self):
         confirmed = DecisionRecord(PLAN_ID, self.OTHER, "Olga", "confirm", "2026-11-05T09:00:00Z", "7F3K92QD", plan_digest=self.DIGEST)
         stale = DecisionRecord(PLAN_ID, self.OTHER, "Olga", "confirm", "2026-11-05T09:00:00Z", "7F3K92QD", plan_digest="e" * 64)
-        for label, viewer, decisions, words in (("first", OID, (), "Nobody has confirmed it yet."), ("mine", self.OTHER, (confirmed,), "You confirmed the request"),
-                                                ("second", OID, (confirmed,), "Olga confirmed the request"), ("stale", OID, (stale,), "that confirmation does not count any more")):
+        for label, viewer, decisions, words in (("first", OID, (), "Needs two approvers: one confirms, then another approves. Nobody has confirmed yet."),
+                                                ("mine", self.OTHER, (confirmed,), "Needs two approvers. You confirmed today. A second person approves."),
+                                                ("second", OID, (confirmed,), "Needs two approvers. Olga confirmed today. You approve now."),
+                                                ("stale", OID, (stale,), "Needs two approvers. The request changed after Olga confirmed it today, so that confirmation no longer counts. It must be confirmed again.")):
             with self.subTest(label):
                 _, card = self.card_of(viewer, decisions)
                 text = by_id(card)["change"]["text"]
                 self.assertIn(words, text)
                 self.assertTrue(text.startswith("**If you approve:** "))
-                self.assertIn("Two people approve this.", text)
                 self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", " ".join(texts(card))), [])
-                self.assertEqual(" ".join(texts(card)).count("own permissions"), 1, "who makes the change is said once, whatever the stage")
+                self.assertNotIn("own permissions", " ".join(texts(card)), "who makes the change is not said, whatever the stage")
                 self.assertEqual(cardcheck.check(card), [])
 
     def test_no_card_has_a_button_that_confirms_or_approves_and_the_link_is_the_way_to_both(self):
@@ -257,12 +259,12 @@ class TheDecisionCardOfAChangeThatNeedsTwoPeople(unittest.TestCase):
     def test_a_request_that_nobody_can_approve_says_so_and_offers_only_the_page(self):
         brief = brief_of(plan=make_plan(approval_class="R3", approvers=(OID,)), viewer=OID)
         card = cards.decision_card(brief, ctx_for(brief))
-        self.assertIn("fewer than two people are listed as approvers", by_id(card)["change"]["text"])
+        self.assertIn("Needs two approvers, but fewer than two are listed, so nobody can approve it.", by_id(card)["change"]["text"])
         (page,) = [a for a in by_id(card)["decisions"]["actions"] if a["type"] == "Action.OpenUrl"]
         self.assertEqual(page["title"], "See the request")
 
     def test_a_request_for_one_person_says_nothing_of_two(self):
-        self.assertNotIn("Two people", by_id(cards.decision_card(brief_of(), ctx_for(brief_of())))["change"]["text"])
+        self.assertNotIn("two approvers", by_id(cards.decision_card(brief_of(), ctx_for(brief_of())))["change"]["text"])
 
 
 class TheFigureOnTheCard(unittest.TestCase):
@@ -275,18 +277,18 @@ class TheFigureOnTheCard(unittest.TestCase):
         ids = by_id(card)
         return card, {name: ids[name]["text"].replace("\\", "") for name in ("value", "price-basis") if name in ids}
 
-    def test_a_saving_is_one_sentence_that_says_that_meternaut_worked_it_out_and_the_sentence_of_its_basis(self):
+    def test_a_saving_is_one_sentence_and_the_sentence_of_its_basis(self):
         card, tile = self.tile()
-        self.assertEqual(tile, {"value": "Meternaut worked out that this could save about $494 a year ($41.20 a month).", "price-basis": "It is based on your bill for the last 30 days."})
+        self.assertEqual(tile, {"value": "Could save about $494 a year ($41.20 a month).", "price-basis": "Based on your bill for the last 30 days."})
         self.assertEqual([item["id"] for item in by_id(card)["value-tile"]["items"]], ["value", "price-basis"])
 
     def test_a_scenario_says_what_it_rests_on(self):
         _, tile = self.tile(detector="advisor-cost")
-        self.assertEqual(tile["price-basis"], "It is Azure Advisor's own estimate, and the bill of this resource does not back it.")
+        self.assertEqual(tile["price-basis"], "Azure Advisor's own estimate. The bill of this resource does not back it.")
 
-    def test_a_cost_says_what_it_costs_and_that_nobody_has_worked_out_the_saving(self):
+    def test_a_cost_says_what_it_costs_and_that_no_saving_has_been_worked_out(self):
         _, tile = self.tile(saving=None, cost=358.11)
-        self.assertEqual(tile, {"value": "It costs $358 a month, about $4,297 a year.", "price-basis": "Nobody has worked out what a change would save."})
+        self.assertEqual(tile, {"value": "It costs $358 a month, about $4,297 a year.", "price-basis": "No saving has been worked out."})
 
     def test_nothing_that_can_be_shown_has_no_year_and_says_why(self):
         for cost, why in ((0.0, "Azure has not reported a cost for this yet."), (None, "Meternaut could not read what this costs.")):
@@ -314,7 +316,7 @@ class WhenASwitchHoldsTheAnswer(unittest.TestCase):
         self.assertNotIn("approve", brief.answers)
         card = cards.decision_card(brief, ctx_for(brief))
         ids = by_id(card)
-        self.assertEqual(ids["paused"]["text"], "Changes are paused here. Nothing has changed, and your OK cannot be recorded now.")
+        self.assertEqual(ids["paused"]["text"], "Changes are paused. Your OK cannot be recorded now.")
         (link,) = [a for a in actions_of(card) if a["type"] == "Action.OpenUrl" and "id" in a]
         self.assertEqual(link["title"], "See the request")
         self.assertNotIn("style", link)
@@ -324,7 +326,7 @@ class WhenASwitchHoldsTheAnswer(unittest.TestCase):
         brief = brief_of(plan=make_advice_plan(), case=make_case(status="needs_human"), changes_paused=True)
         self.assertNotIn("approve", brief.answers)
         card = cards.decision_card(brief, ctx_for(brief))
-        self.assertIn("Meternaut is paused here.", by_id(card)["paused"]["text"])
+        self.assertEqual(by_id(card)["paused"]["text"], "Meternaut is paused. Your answer cannot be recorded now.")
         (link,) = actions_of(card)
         self.assertEqual(link["title"], "See the request")
 
@@ -343,13 +345,14 @@ class TheCardOfWhatBecameOfARequest(unittest.TestCase):
         self.assertNotIn("planCode", json.dumps(card))
         self.assertEqual(ids["kind"]["text"], "Recorded")
 
-    def test_advice_that_was_answered_says_that_nothing_changed_in_azure(self):
+    def test_advice_that_was_answered_says_who_said_it_is_worth_acting_on_and_no_more(self):
         plan = make_advice_plan(state="consumed")
         decision = DecisionRecord(plan_id=PLAN_ID, approver_oid=OID, approver_name="Maya", decision="approve", at="2026-11-05T10:00:00Z", plan_code="7F3K92QD")
         brief = brief_of(plan=plan, case=make_case(status="acknowledged"), decisions=[decision])
         ids = by_id(cards.result_card(brief, ctx_for(brief)))
         self.assertEqual(ids["outcome"]["text"], "Worth acting on")
-        self.assertIn("Nothing was changed in Azure.", ids["outcome-line-2"]["text"])
+        self.assertEqual(ids["outcome-line-1"]["text"], "Maya said this is worth acting on.")
+        self.assertNotIn("outcome-line-2", ids)
 
     def test_a_request_that_a_timer_closed_says_taken_back_and_never_expired(self):
         brief = brief_of(plan=make_plan(state="expired"))
@@ -366,7 +369,7 @@ class TheCardOfWhatBecameOfARequest(unittest.TestCase):
         ids = by_id(card)
         self.assertEqual(cardcheck.check(card), [])
         self.assertEqual(ids["outcome"]["text"], "Done and checked")
-        self.assertEqual(ids["value"]["text"].replace("\\", ""), "The change saves about $494 a year ($41.20 a month).", "Verified, and only because the cost lines confirm it")
+        self.assertEqual(ids["value"]["text"].replace("\\", ""), "Saves about $494 a year ($41.20 a month).", "Verified, and only because the cost lines confirm it")
         self.assertEqual(ids["price-basis"]["text"], "The bill since the change shows no cost for this resource.")
         self.assertEqual(ids["place"]["text"], "Managed disk, resource group rg-zq7-group")
         self.assertEqual(ids["undo"]["text"], "Undo: This cannot be undone.")
@@ -437,8 +440,10 @@ class TheFirstContactCard(unittest.TestCase):
         self.assertEqual({a["url"] for a in actions_of(card)}, {f"{BASE}/"})
         self.assertEqual([a["type"] for a in actions_of(card)], ["Action.OpenUrl"])
         self.assertEqual(ids["hello"]["text"], "Hello Maya. I am Meternaut, an AI that looks for Azure resources that cost money and are not used. I write to you when a decision waits for you.")
-        self.assertEqual(ids["rules"]["text"], "I never change anything on my own. You answer a request with the buttons on its card. A button opens a page that sends your answer, "
-                                               "and a change to Azure runs with your own Azure rights.", "said once, before the first request, which may be advice or a change that Meternaut makes after the approval: true of both")
+        self.assertEqual(ids["rules"]["text"], "You answer a request with the buttons on its card. A button opens a page that sends your answer.",
+                         "said once, before the first request, which may be advice or a change that Meternaut makes after the approval: true of both")
+        self.assertNotIn("I never change anything on my own", json.dumps(card))
+        self.assertNotIn("own Azure rights", json.dumps(card))
         self.assertNotIn("cannot answer", json.dumps(card), "a card can be answered now")
         self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", json.dumps(card)), [])
         self.assertEqual(ids["ai-footer"]["text"], "An AI wrote this, and a person approves every change. You are on my list of people. Maya (maya@example.com) answers for Meternaut.")

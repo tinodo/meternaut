@@ -78,7 +78,7 @@ def handle(request: Request, services: Services) -> Response:
         return secured(_handle(request, services))
     except StoreError as error:
         LOG.warning("web: the store failed (status %s)", error.status)
-        return secured(_fault(request, services, 503, "Meternaut cannot reach its records", "Try again in a few minutes."))
+        return secured(_fault(request, services, 503, "The records cannot be reached", "Try again in a few minutes."))
     except Exception as error:  # noqa: BLE001 (a page must never show a trace)
         LOG.warning("web: %s", type(error).__name__)
         return secured(_fault(request, services, 500, "Something went wrong in Meternaut", "Try again in a few minutes."))
@@ -90,7 +90,7 @@ def _fault(request: Request, services: Services, status: int, title: str, advice
         if principal is None:
             return denied()
         ctx = Ctx(request, services, principal, utc(services.now()))
-        said = "Nothing has changed." if request.method in ("GET", "HEAD") else "Open the page again to see what was stored."
+        said = "The page could not be shown." if request.method in ("GET", "HEAD") else "Open the page again to see what was stored."
         return message_page(ctx, status, title, said, advice, back=BACK)
     except Exception:  # noqa: BLE001 (the last resort: a bare page)
         return respond(status, "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Error</title></head><body><main><h1>Error</h1></main></body></html>")
@@ -107,30 +107,30 @@ def _handle(request: Request, services: Services) -> Response:
         return denied()
     ctx = Ctx(request, services, principal, utc(services.now()))
     if request.problem == "too_large":
-        return message_page(ctx, 413, "The form is too large", "A form may hold at most 16 KB. Nothing was sent.", back=BACK)
+        return message_page(ctx, 413, "The form is too large", "A form may hold at most 16 KB.", back=BACK)
     if request.problem:
-        return message_page(ctx, 400, "The form cannot be read", "Nothing was sent.", back=BACK)
+        return message_page(ctx, 400, "The form cannot be read", "The form is not in the expected format.", back=BACK)
     if method not in ("GET", "HEAD", "POST"):
         refusal = message_page(ctx, 405, "This kind of request is not accepted", "Pages are opened with GET and answered with POST.", back=BACK)
         return Response(405, {**refusal.headers, "Allow": "GET, HEAD, POST"}, refusal.body)
     if method == "POST":
         if headers.get("sec-fetch-site", "same-origin") != "same-origin":
-            return message_page(ctx, 403, "This form was not sent from this page", "Nothing was changed.", back=BACK)
+            return message_page(ctx, 403, "This form was not sent from this page", "Forms are accepted only from the pages of this app.", back=BACK)
         if headers.get("content-type", "").split(";")[0].strip().lower() != FORM_TYPE:
-            return message_page(ctx, 415, "This form cannot be read", "Nothing was changed.", back=BACK)
+            return message_page(ctx, 415, "This form cannot be read", "A form must be sent as form data.", back=BACK)
     found = path is not None and [(m, rx.fullmatch(path), h, r) for m, rx, h, r in COMPILED if rx.fullmatch(path)]
     if not found:
-        return message_page(ctx, 404, "Meternaut cannot find this page", "No page has this address. Nothing has changed.", back=BACK)
+        return message_page(ctx, 404, "Meternaut cannot find this page", "No page has this address.", back=BACK)
     wanted = "GET" if method == "HEAD" else method
     route = next(((match, handler, roles) for m, match, handler, roles in found if m == wanted and not (method == "HEAD" and handler in NO_HEAD)), None)
     if route is None:
-        refusal = message_page(ctx, 405, "This page does not take that kind of request", "Nothing has changed.", back=BACK)
+        refusal = message_page(ctx, 405, "This page does not take that kind of request", "Pages are opened with GET and answered with POST.", back=BACK)
         head_ok = any(m == "GET" and handler not in NO_HEAD for m, _, handler, _ in found)
         allowed = sorted({m for m, *_ in found} | ({"HEAD"} if head_ok else set()))
         return Response(405, {**refusal.headers, "Allow": ", ".join(allowed)}, b"" if method == "HEAD" else refusal.body)
     match, handler, roles = route
     if roles and not any(principal.has(role) for role in roles):
-        return message_page(ctx, 403, "You do not have the role that this page needs", f"This page is for people with the role {' or '.join(roles)}. Nothing has changed.",
+        return message_page(ctx, 403, "You do not have the role that this page needs", f"This page is for people with the role {' or '.join(roles)}.",
                             back=BACK)
     response = handler(ctx, **match.groupdict())
     return Response(response.status, response.headers, b"") if method == "HEAD" else response

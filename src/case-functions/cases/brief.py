@@ -54,7 +54,7 @@ ACCESS_WORDS = {
 }
 RESOURCE_GRAPH = "Azure Resource Graph"
 MONITOR = "Azure Monitor"
-CHECKED = "Azure, checked by Meternaut"
+CHECKED = "Azure"
 # The verb of a headline, from what the first AI recommends and states: a finding that asks for a look (investigate, a change that no typed action names, or no recommendation that is known) is
 # "Look at", and then the title may say why, from the finding's typed basis (BASIS_TITLES). A change that the finding states in typed form is named by its action, in the words of what it does to the
 # resource: a reduction lowers a number ("Scale down"), a schedule turns the resource off on some days (TURN_OFF_WHEN), and no title says "reduce".
@@ -83,34 +83,35 @@ HELD_SHARED = "others share this kind of resource, so this asks for a look and n
 AUTOMATION_DAYS = 14
 # And a finding that asks to delete a resource of the network that others do not share is held back when what depends on it was not checked to the end (cases/impact.py): `impact`.
 HELD_REASONS = ("unchecked", "impact")
-HEADS_UP = "Heads-up"  # the label of the warning line of a request about a resource that an automation manages (the page, the card, the letters)
+HEADS_UP = "Automation"  # the label of the warning line of a request about a resource that an automation manages (the page, the card, the letters)
 AUTOMATION_ACT = "Change it where it is defined (the template or pipeline that deploys it)."
+AUTOMATION_UNDONE = "A change by hand would be undone."
 # Why a finding has no request, as every page and letter says it: the heading (a short label), the guard's sentence and what the guard still needs. `{when}` is how long ago something that runs
 # by itself changed the resource. A finding that a guard holds back is shown, in a request of its own that no person is asked to approve (cases/approvals.py Approvals.settle). `automation` is no
 # guard now (automation_note is a warning on a request): its words stay for the held requests that were made before, and are shown as they were.
 HOLD_WORDS = {
     "automation": ("An automation changes it",
-                   "An automation changed this {when} and would change it back, so a change by hand would not last.",
-                   f"Whoever looks after the automation can change it there. Meternaut asks about it as usual when nothing has changed it for {AUTOMATION_DAYS} days."),
+                   "An automation changed this {when}.",
+                   f"Whoever looks after the automation can change it there. It is asked about as usual when no automation has changed it for {AUTOMATION_DAYS} days."),
     "unchecked": ("Who changed it is not known",
-                  "Meternaut cannot yet say who changed this resource, so it does not ask anyone to delete it.",
-                  "Meternaut looks it up at its next search. Nothing is asked of you."),
+                  "Who changed this resource is not known yet, so nobody is asked to delete it.",
+                  "Looked up again at the next search."),
     "impact": ("What depends on it is not known",
-               "Meternaut did not finish checking what depends on this resource, so it does not ask anyone to remove it.",
-               "Meternaut checks again at its next search. Meanwhile you can look at what uses it."),
-    "nothing": ("Meternaut has nothing to say about it yet",
-                "Meternaut has no figure, no name and no words from Azure Advisor for this finding, so it cannot say what to look at.",
-                "Nothing is asked of you. Meternaut asks again when it can say what to look at."),
-    "rules": ("Meternaut's rules changed",
-              "Meternaut's rules changed. It had asked about this on less evidence than it asks for now.",
-              "Nothing is asked of you. Meternaut looks at it again at its next search."),
+               "What depends on this resource is not checked yet, so nobody is asked to remove it.",
+               "Checked again at the next search. Meanwhile you can look at what uses it."),
+    "nothing": ("Nothing to say about it yet",
+                "There is no figure, no name and no Azure Advisor text for this finding, so it is not clear what to look at.",
+                "Asked again when it can say what to look at."),
+    "rules": ("The rules changed",
+              "It was asked on less evidence than the rules need now.",
+              "Looked at again at the next search."),
     "waiting": ("Waiting for a free place",
-                f"Nothing holds it back any more, but it waits for a free place. Meternaut keeps {ADVICE_OPEN_MAX} requests open at once for findings that the AIs did not settle, "
-                f"and up to {ADVICE_OPEN_HARD} when a finding is worth more than the smallest of them.",
-                "Nothing is asked of you. Meternaut asks about it when a place is free."),
+                f"Nothing holds it back any more, but {ADVICE_OPEN_MAX} requests about findings that the reviews did not settle are open already (up to {ADVICE_OPEN_HARD} when a finding is worth more than the smallest of them).",
+                "Asked about when a place is free."),
 }
 # What removing the resource would do (cases/impact.py makes the digest of the check, code gives the verdict and no model sees it), kept in the facts of the case under IMPACT.
 IMPACT = "impact"
+IMPACT_VERSION = 2  # the version of the words and rows of a digest: the Watch reads a digest of an older version again, so that a change of words reaches the pages that hold one
 CHANGE = pricing.KEY  # the key of the change that a finding states, kept in the facts of the case (cases/pricing.py makes its digest)
 
 
@@ -125,52 +126,51 @@ def __getattr__(name: str) -> str:
 
 
 IMPACT_VERDICTS = {"safe": "Safe to remove", "check": "Check first", "keep": "Do not remove"}
-IMPACT_SAYS = {"safe": "It looks safe to remove.", "check": "Check what depends on it before you remove it.", "keep": "Do not remove it."}  # the verdict as the first sentence of the line of a card or a letter
-NOT_ANALYSED = "Meternaut did not look at what depends on it."
-NEVER_SEEN = ("whether a policy or a template makes it again", "name servers and firewall rules that Azure Resource Graph does not list", "anything in a subscription that Meternaut cannot read")  # what no impact check can see
-SAFE_RISK = "Meternaut found nothing that depends on it, but it could not read everything, so acting on it still has some risk."
-KEEP_RISK = "It is in use, so removing it would break what uses it."
+IMPACT_SAYS = {"safe": "Safe to remove.", "check": "Check what depends on it first.", "keep": "Do not remove it."}  # the verdict as the first sentence of the line of a card or a letter
+NOT_ANALYSED = "What depends on it was not checked."
+NEVER_SEEN: tuple[str, ...] = ()  # what no impact check can see: no page says it any more, because a list of what is never seen says nothing about this resource
+SAFE_RISK = "Not everything that depends on it could be read."
+KEEP_RISK = "It is in use. Removing it breaks what uses it."
 # The risk of doing what an advice suggests, which is not the risk of answering: the second says so on every page, letter and card. Each sentence says what acting does, so that it stands alone
 # (Risk.acting marks them).
 IF_ACTED = " if you act"  # what the chip of such a risk adds to its word: "High risk if you act"
-UNPROVEN = "Nothing proves that it is unused, so acting on it could break something that still uses it."
+UNPROVEN = "Nothing shows that it is unused. Acting on it may break what still uses it."
 SHARED_RISK = "Traffic that you cannot see from here may depend on it."
-RARE_USE = "Acting on it could break something that uses it less often than Meternaut measured."
-CHANGE_RISK = "If you act, what depends on it can slow down or stop."
-NOT_MEASURED_USE = "Nothing was measured of its use, and a read of Azure cannot see what depends on it."  # what could go wrong, for a finding of the investigation that nothing measured: said instead of a stock sentence
-NO_FINDING = "Meternaut has no record of the finding behind this request, so it cannot say what could go wrong."  # for a request whose finding is not in the records
-COMMIT_RISK = "It commits you to pay for a term."  # the risk of a commitment that a finding names (a purchase, which no resource is changed or removed for)
-NOT_MEASURED = "The AI cited no measurement, so nothing shows whether anything uses it."
-NOT_LOOKED_UP = "Meternaut did not look up who changed it."
-TAKEN_BACK = {"rules": "Meternaut took this request back because its rules changed. It asked about this resource on less evidence than its rules ask for now.",
-              "no-figure": "Meternaut took this request back because its rules changed. It asked about this recommendation although no saving was counted for it.",
-              "automation": "Meternaut took this request back. An application changed the resource lately, so an automation may manage it.",
-              "unchecked": "Meternaut took this request back, because nobody had looked up who changed the resource.",
-              "impact": "Meternaut took this request back, because nobody had checked what depends on the resource.",
-              "advisor": "Meternaut took this request back. It was one request for all of Azure Advisor's recommendations about this subscription, and each recommendation has its own request now.",
-              "delisted": "Meternaut took this request back, because Azure Advisor does not list this recommendation any more.",
-              "group": "Meternaut took this request back. It was one of several requests about single resources, and one request for the whole group waits now.",
-              "nothing": "Meternaut took this request back, because the finding does not say what to look at.",
-              "gone": "Meternaut took this request back, because the resource is not in Azure any more. There is nothing left to decide.",
-              "own": "Meternaut took this request back, because the resource is one of Meternaut's own parts. Meternaut does not ask about itself.",
-              "upgraded": "Meternaut took this request back, because it can make this change itself now. A new request asks you to approve the change.",
-              "changed": "Meternaut took this request back, because it no longer matches the finding or the resource, which changed after the request was made.",
-              "verified": "The cost of this has gone down since the request was made, as it suggested. Meternaut closed the request.",
-              "released": "Nothing holds this finding back any more, so Meternaut closed this note. It asks about the finding as it does about any other.",
-              "left-alone": "A person asked Meternaut to leave this resource alone, so Meternaut closed this note and asks nothing more about it.",
-              "left-alone-request": "Meternaut closed this request, because a person marked the resource do-not-touch."}  # why Meternaut took a request back (cases/approvals.py hold_back_empty, cases/advisor.py), or closed the note of a held finding, in a sentence; `left-alone` is stored for both, and taken_back_words says the sentence that is true for the one that it was
+RARE_USE = "Something may use it less often than the period that was measured."
+CHANGE_RISK = "What depends on it may slow down or stop."
+NOT_MEASURED_USE = "Its use was not measured, so what depends on it is not known."  # what could go wrong, for a finding of the investigation that nothing measured: said instead of a stock sentence
+NO_FINDING = "The finding behind this request is not on record."  # for a request whose finding is not in the records
+COMMIT_RISK = "You pay for the full term."  # the risk of a commitment that a finding names (a purchase, which no resource is changed or removed for)
+NOT_MEASURED = "Its use was not measured."
+NOT_LOOKED_UP = "Who changed it was not looked up."
+TAKEN_BACK = {"rules": "Withdrawn: it was asked on less evidence than the rules need now.",
+              "no-figure": "Withdrawn: no saving was counted for this recommendation.",
+              "automation": "Withdrawn: an application changed the resource lately, so an automation may manage it.",
+              "unchecked": "Withdrawn: who changed the resource was not looked up.",
+              "impact": "Withdrawn: what depends on the resource was not checked.",
+              "advisor": "Withdrawn: each Azure Advisor recommendation about this subscription has its own request now.",
+              "delisted": "Withdrawn: Azure Advisor no longer lists this recommendation.",
+              "group": "Withdrawn: one request for the whole group replaces the requests about single resources.",
+              "nothing": "Withdrawn: the finding does not say what to look at.",
+              "gone": "Withdrawn: the resource no longer exists in Azure.",
+              "own": "Withdrawn: the resource is one of Meternaut's own parts.",
+              "upgraded": "Replaced by a request to make the change itself.",
+              "changed": "Withdrawn: the finding or the resource changed after the request was made.",
+              "verified": "Closed: the cost went down after the request was made.",
+              "released": "Closed: nothing holds this finding back any more.",
+              "left-alone": "Closed: a person asked to leave this resource alone.",
+              "left-alone-request": "Closed: a person marked the resource do-not-touch."}  # why Meternaut took a request back (cases/approvals.py hold_back_empty, cases/advisor.py), or closed the note of a held finding, in a sentence; `left-alone` is stored for both, and taken_back_words says the sentence that is true for the one that it was
+TIMER_CLOSED = "Closed by a timer."  # a request that the clock of before rule 38 closed: the page and the History say it the same way
+LOOK_IN_AZURE = "Check the resource in Azure before doing anything else with it."  # what a change that did not complete asks of a person: the page, the card and the letter say it the same way
 # What a step of the ladder is, in words for "with whom it is now" (cases/escalation.py).
-TIMER_CLOSED = "A timer closed this request. Meternaut no longer closes requests by time."  # a request that the clock of before rule 38 closed: the page and the History say it the same way
-LOOK_IN_AZURE = "Look at the resource in Azure before anything else is done with it."  # what a change that did not complete asks of a person: the page, the card and the letter say it the same way
-# What a step of the ladder is, in words for "with whom it is now" (cases/escalation.py).
-WITH_WHOM = {"same": "the people who were asked first", "manager": "the manager of the person who was asked first", "tag": "the person named in the escalation tag",
+WITH_WHOM = {"same": "the people it was sent to", "manager": "the manager of the person first asked", "tag": "the person named in the escalation tag",
              "contact": "the escalation contact", "owners": "the owners of Meternaut"}
-SAID_HOW = {"same": "asked first", "manager": "the manager", "tag": "named in the escalation tag", "contact": "an escalation contact", "owners": "an owner"}
+SAID_HOW = {"same": "asked", "manager": "the manager", "tag": "named in the escalation tag", "contact": "an escalation contact", "owners": "an owner"}
 ADDED_HOW = "added to the people of the request"
-ESCALATION_OFF = "Escalation is not running, because no mail sender is set up. A request that nobody answers is not passed on."
-CHECK_FIRST = ("Open it in the Azure portal and read what it points at and what uses it.",
-               "Ask the owner that this page names, or the team that runs its subscription, whether it is still needed.",
-               "Read its metrics in Azure Monitor over a month or more, and ask what uses it only now and then.")
+ESCALATION_OFF = "Escalation is off: no mail sender is set up, so a request that nobody answers is not passed on."
+CHECK_FIRST = ("Open it in the Azure portal and check what it points at and what uses it.",
+               "Ask the owner named on this page, or the team that runs its subscription, whether it is still needed.",
+               "Check its metrics in Azure Monitor over a month or more, and ask what uses it only now and then.")
 CHECK_FIRST_SHORT = "Before you act, check what it connects to, who owns it and what its traffic looks like."
 
 GUARD_WORDS = {
@@ -197,37 +197,36 @@ DISK_TYPES = {"standard_lrs": "Standard HDD (LRS)", "standardssd_lrs": "Standard
               "premiumv2_lrs": "Premium SSD v2", "standardssd_zrs": "Standard SSD (ZRS)", "premium_zrs": "Premium SSD (ZRS)"}
 
 # The words of each family (what changes, what is read again, what could go wrong, and whether it can be undone) are the family's own, in cases/families/words.py, which holds no way to
-# reach Azure: the families feed this brief, so that a page, a letter and a card show a new family without a line of its own here. Who acts is the same for every family, and a page says it
-# once, in these words: no button and no line of an approval repeats that the person signs in to Azure (the person does, when Azure asks).
-WHO_ACTS = ("Meternaut makes the change, with your own permissions. When you approve, Azure checks your rights, starts the change right then and may need a few minutes to finish it. "
-            "Meternaut holds no right of its own to change anything.")
-TWO_PEOPLE = "Two people approve this. One confirms the request, and then another approves it."
+# reach Azure: the families feed this brief, so that a page, a letter and a card show a new family without a line of its own here. No page says who makes the change or with whose rights:
+# the one who approves is the one whose rights Azure checks, and the Activity Log shows their name.
+WHO_ACTS = ""
+TWO_PEOPLE = "Needs two approvers: one confirms, then another approves."
 # What a request that needs two people says, by where it stands for the person who reads it (cases/twopeople.py). A letter has no reader that it knows, so it says TWO_PEOPLE only.
 SECOND_WORDS = {
-    "first": "Two people approve this. One of them confirms the request, which changes nothing, and then another approves it. Nobody has confirmed it yet.",
-    "second": "Two people approve this. {name} confirmed the request {when}. You approve it now.",
-    "mine": "Two people approve this. You confirmed the request {when}. A second person approves it.",
-    "stale": "Two people approve this. The request changed after {name} confirmed it {when}, so that confirmation does not count any more. It has to be confirmed again.",
-    "alone": ("Two people approve this, and fewer than two people are listed as approvers of it, so nobody can approve it. You can decline it, say that it is not yours, "
-              "or ask the people who are responsible for Meternaut to add a second approver."),
+    "first": "Needs two approvers: one confirms, then another approves. Nobody has confirmed yet.",
+    "second": "Needs two approvers. {name} confirmed {when}. You approve now.",
+    "mine": "Needs two approvers. You confirmed {when}. A second person approves.",
+    "stale": "Needs two approvers. The request changed after {name} confirmed it {when}, so that confirmation no longer counts. It must be confirmed again.",
+    "alone": ("Needs two approvers, but fewer than two are listed, so nobody can approve it. You can decline it, say that it is not yours, "
+              "or ask the people responsible for Meternaut to add a second approver."),
 }
-ADVICE_CHANGE = "Meternaut changes nothing in Azure. Your answer is recorded with your name."
-ADVICE_WHO = "If you act, you do it yourself in Azure with your own rights."
-ADVICE_UNDO = "Nothing is changed, so there is nothing to undo."  # what the plan of an advice keeps in its record: no page, letter or card shows it, because advice changes nothing
+ADVICE_CHANGE = ""  # an answer to advice records the answer and changes nothing in Azure: the buttons say what they do, so the page says nothing more
+ADVICE_WHO = ""
+ADVICE_UNDO = "No change is made."  # what the plan of an advice keeps in its record: no page, letter or card shows it, because advice changes nothing
 # What an answer does to advice that the investigation made, for the kind of change that it is: the finding proposes a setting and Meternaut cannot make that change (its reason is a sentence of
 # proposals.CANNOT); it is a reduction of a count and the AI named no setting that Meternaut could check (it named none, or code dropped what it named), so there is nothing for Meternaut to change, or it
 # named one that code dropped as no count; it is a removal, a switch, a
 # schedule, a commitment or a deletion, which Meternaut cannot make at all (ADVICE_ONLY_COUNT); or it asks only for a look, and nothing changes. A request of Azure Advisor and of an older check keeps
-# ADVICE_CHANGE. Who acts is ADVICE_WHO for all of them.
-ADVICE_CANNOT = "Meternaut cannot make this change itself.{why} Your answer is recorded with your name."
-ADVICE_NONE = "The AI named no setting that Meternaut could check, so it has nothing to change here. Your answer is recorded with your name."  # only for a reduction of a count, the one kind of change that a setting could have been named for: the AI named none, or code dropped what it named, and the brief cannot tell which
-ADVICE_NOT_COUNT = "Meternaut only lowers a count of units, and {what} is not one, so it has nothing to change here. Your answer is recorded with your name."  # the change that the finding states is a ratio on a property that is no count
-ADVICE_ONLY_COUNT = "Meternaut cannot make this change itself, because it only lowers a count of units. Your answer is recorded with your name."  # a removal, a switch, a schedule, a commitment or a deletion: the AI was never asked for a setting for them
+# ADVICE_CHANGE.
+ADVICE_CANNOT = "Meternaut cannot make this change.{why}"
+ADVICE_NONE = "Meternaut cannot make this change. No setting to lower was named."  # only for a reduction of a count, the one kind of change that a setting could have been named for: the AI named none, or code dropped what it named, and the brief cannot tell which
+ADVICE_NOT_COUNT = "Meternaut cannot make this change. {what} is not a count of units."  # the change that the finding states is a ratio on a property that is no count
+ADVICE_ONLY_COUNT = "Meternaut cannot make this change. It only lowers counts of units."  # a removal, a switch, a schedule, a commitment or a deletion: the AI was never asked for a setting for them
 ONLY_COUNT_VERBS = (VERBS["delete"], CHANGE_VERBS["remove"], CHANGE_VERBS["switch"], CHANGE_VERBS["schedule"], CHANGE_VERBS["commit"])  # the verbs of the changes that Meternaut cannot make at all
 # What a person who is asked about advice is asked, in one sentence that the page, the card and the letters all say as it is (asked_of): whether to do what the title names, with what changes from what
 # to what when the finding states it. It says it as a statement: a page, a letter and a card ask the reader nothing (no question mark, which the tests of each pin).
 ASKED = "You are asked whether to {what}."
-ASKED_CHANGE = "You are asked whether to let Meternaut {what}."  # what a person who may approve a change that Meternaut would make is asked: what Meternaut would do, in the words of the title
+ASKED_CHANGE = "You are asked whether to {what}."  # what a person who may approve a change is asked: what would be done, in the words of the title
 ASKED_CONFIRM = "You are asked whether to confirm that Meternaut may {what}."  # what the first of two people is asked: that person can only confirm, and the lines under it say that a second person approves
 # What the person who reads a change that needs two people is asked, by where the request stands for that person (cases/twopeople.py): the first, and a person whose confirmation went stale, can only
 # confirm; the second approves (ASKED_CHANGE); and a person who confirmed already, or a request that has no second approver, asks nothing, because nobody can act: the lines of the stage say what is true.
@@ -236,33 +235,32 @@ ASKED_WHAT = {VERBS["delete"]: "delete {thing}", CHANGE_VERBS["remove"]: "remove
               CHANGE_VERBS["schedule"]: "turn off {thing} {when}", CHANGE_VERBS["commit"]: "buy a commitment for {thing}", LOOK: "look closer at {thing}"}
 REMOVES_ALL = 0.98  # a removal takes away the whole cost of a finding when the saving is at least this share of it
 TURN_OFF_WHEN = ("when it is not needed", "when they are not needed")  # what a schedule turns a resource off for, for one resource and for many, when the finding says no days
-IN_PLACE = {True: "The AI says Azure changes the {noun} where it is.", False: "The AI says Azure only does this by making the {noun} again."}  # what the AI says that Azure does for another way to save (proposals.Other.in_place), which no code checked, and nothing when it is not known
+IN_PLACE = {True: "Azure changes the {noun} in place.", False: "Azure makes the {noun} again."}  # what Azure does for another way to save (proposals.Other.in_place), which no code checked, and nothing when it is not known
 OTHER_PRICE = " to another price of the same service"  # what a switch is to, when its figure is one alternative and the digest holds no name for the target (one made before the names)
-NO_CHANGE = "No request is open for this finding. Nothing changes in Azure."
+NO_CHANGE = "No request is open for this finding."
 # What a plan says while its change waits in the queue: Azure asked the approver for an extra sign-in check, and the check is not completed yet.
-WAITING_FOR_THE_CHECK = "Azure asked for an extra sign-in check before it would make the change. The change waits until the check is completed. Nothing was changed yet."
+WAITING_FOR_THE_CHECK = "Azure asked for an extra sign-in check. The change has not been made yet."
 # What a plan says while Azure carries out a change that it accepted and has not finished (a machine takes minutes to stop or resize): the runner records its own words in the action.
-RUNNING_IN_AZURE = "Azure accepted the change and is still making it. Meternaut reads the resource again in a few minutes."
+RUNNING_IN_AZURE = "Azure is still making the change. It is checked again in a few minutes."
 # What a request says when it was approved and nothing had to be changed: when Meternaut looked, the resource was in the state that the plan wants (somebody else got there first) or was
 # gone already. No write was made, so the saving is not claimed for this approval.
-NOTHING_CHANGED = "Nothing was changed"
-NOTHING_CHANGED_SAVING = "Nothing was changed, so no saving is claimed for this approval."
+NOTHING_CHANGED = "Nothing to change"
+NOTHING_CHANGED_SAVING = "The resource was already as asked, so no saving is counted."
 NO_COST_AFTER = "The bill since the change shows no cost for this resource."  # what a verified saving of a change that ends the cost rests on; the lines of the check do not say it again
 # What a person is told while a switch holds the answer that approves: all of them hold a change, and only the full stop holds advice (nothing changes in Azure for it).
-PAUSED_CHANGES = "Changes are paused here. Nothing has changed, and your OK cannot be recorded now."
-PAUSED_ADVICE = "Meternaut is paused here. Nothing has changed, and your answer cannot be recorded now."
+PAUSED_CHANGES = "Changes are paused. Your OK cannot be recorded now."
+PAUSED_ADVICE = "Meternaut is paused. Your answer cannot be recorded now."
 # What a request says when a look at the resource (cases/precheck.py) shows that the checks which the runner makes right before the change would refuse it: the title of the box, what happens
-# next, and the answers that are left. The reason is the check's own, in plain words, and then "Nothing was changed.". When the look could not be made, one line says so.
-NOT_NOW_TITLE = "Meternaut will not change this {noun} now"
-NOT_NOW_NEXT = ("Meternaut looks again every time this page opens, and offers the change again when it can be made. "
-                "Until then you can decline this request, decide later, or ask or tell.")
-COULD_NOT_LOOK = "Meternaut could not look at the {noun} just now, so it cannot say whether the change can be made."
-LOOKS_AGAIN = "It looks again right before it acts, and it changes nothing if a check fails."
+# next, and the answers that are left. The reason is the check's own, in plain words. When the look could not be made, one line says so.
+NOT_NOW_TITLE = "Cannot change this {noun} now"
+NOT_NOW_NEXT = ("This page checks again each time it opens, and offers the change when it can be made. "
+                "Until then you can decline this request, decide later, or add a note.")
+COULD_NOT_LOOK = "The {noun} could not be read just now, so it is not known whether the change can be made."
+LOOKS_AGAIN = "It is checked again right before the change."
 # What a request that was refused before and is open again says at the top, when the look made now cannot say whether the reason still holds (the reason itself is the record's).
-NOT_MADE_BEFORE = "Meternaut did not make this change last time"
-# What a person could do about a finding, in one line for a letter that has no room for the section of the page (the options are those of a commitment that Azure Advisor recommends). The section ends
-# with OPTIONS_END; a letter adds it where no other line says that the answer changes nothing in Azure.
-OPTIONS_END = "Nothing changes in Azure when you answer."
+NOT_MADE_BEFORE = "The last attempt did not make this change"
+# What a person could do about a finding, in one line for a letter that has no room for the section of the page (the options are those of a commitment that Azure Advisor recommends).
+OPTIONS_END = ""
 
 
 @dataclass(frozen=True)
@@ -347,7 +345,7 @@ class Waiting:
 
     days: int
     since: str  # the day as words ("2 November"), without the year in the year of the request
-    with_whom: str  # in words: "the people who were asked first", "the manager of the person who was asked first", ...
+    with_whom: str  # in words: "the people it was sent to", "the manager of the person first asked", ...
     told: tuple[str, ...]
     put_off: int
     cost: str
@@ -593,6 +591,18 @@ def waited_text(days: int) -> str:
     return "less than a day" if days < 1 else "1 day" if days == 1 else f"{days} days"
 
 
+def waiting_line(waiting: Waiting) -> str:
+    """How long a request has been open, in one sentence: "Open for 3 days, since 29 November." and, once it was passed on, with whom it is now ("Now with the manager of the person first asked.")."""
+    passed = f" Now with {waiting.with_whom}." if waiting.with_whom != WITH_WHOM["same"] else ""
+    return f"Open for {waited_text(waiting.days)}, since {waiting.since}.{passed}"
+
+
+def waiting_short(waiting: Waiting) -> str:
+    """The same for a list, without the day: "Open for 3 days.", and once it was passed on, "Now with the manager of the person first asked."."""
+    passed = f" Now with {waiting.with_whom}." if waiting.with_whom != WITH_WHOM["same"] else ""
+    return f"Open for {waited_text(waiting.days)}.{passed}"
+
+
 def times_text(count: int) -> str:
     """How often something happened, in words: "once", "twice", "3 times"."""
     return {1: "once", 2: "twice"}.get(count, f"{count} times")
@@ -795,28 +805,28 @@ def may_deploy(writer: object) -> bool:
 
 def policy_words(writer: object, ago: str, again: str) -> str:
     """The warning of a request about a resource that only Azure Policy rewrites (ownership.writer_of), or "" when something else does too or nothing says so. A policy that modifies or appends changes
-    what exists and never makes a resource that was deleted, so it does not undo a delete and a change by hand to anything it does not manage stays; one that deploys what is missing can make a deleted
-    resource again. `ago` is how long ago it last wrote, and `again` says how often (", and keeps doing so, about every 83 minutes") or nothing."""
+    what exists and never makes a resource that was deleted, so a delete is not undone by it; one that deploys what is missing can make a deleted resource again. `ago` is how long ago it last wrote,
+    and `again` says how often (" and repeats about every 83 minutes") or nothing."""
     if not isinstance(writer, dict) or not isinstance(writer.get("policy"), dict) or writer.get("direct") != 0 or not ago:
         return ""
     if modifies_only(writer):
         what = policy_fields(writer["policy"].get("fields")) or "what it lists"
-        return f"{policy_phrase(writer)} changed this {ago}{again}. It only modifies {what}, so a change by hand to anything else stays, and a delete is not undone by it."
+        return f"{policy_phrase(writer)} changed this {ago}{again}. It only modifies {what}. A delete is not undone by it."
     if may_deploy(writer):
-        return f"{policy_phrase(writer)} changed this {ago}{again}. It deploys what is missing, so a change by hand may be made again, and so may a resource that is deleted. Change it in the policy."
+        return f"{policy_phrase(writer)} changed this {ago}{again}. It deploys what is missing, so a deleted resource may be made again. Change it in the policy."
     return ""
 
 
 def automation_words(since: object, now: dt.datetime, every: object = 0, writer: object = None) -> str:
-    """The warning for a request about a resource that something that runs by itself changed at `since` (a stamp): the guard's sentence of HOLD_WORDS with how long ago, that it keeps doing so and how
-    far apart its runs are when it has a rhythm (`every`, in minutes), and where to change it. When the Activity Log shows that only Azure Policy rewrites it (`writer`), the words are the policy's
+    """The warning for a request about a resource that something that runs by itself changed at `since` (a stamp): the guard's sentence of HOLD_WORDS with how long ago, how far apart its runs are when it
+    has a rhythm (`every`, in minutes), that a change by hand is undone, and where to change it. When the Activity Log shows that only Azure Policy rewrites it (`writer`), the words are the policy's
     (policy_words): what it changes, and whether a delete lasts. Code's words, with no name and no id; "" without a time that can be read."""
     _, ago = ago_text(now, since) if isinstance(since, str) else (None, "")
     rhythm = isinstance(every, int) and not isinstance(every, bool) and every > 0
-    keeps = f" It keeps doing so, about every {every_text(every)}." if rhythm else ""
-    if (said := policy_words(writer, ago, f", and keeps doing so, about every {every_text(every)}" if rhythm else "")):
+    repeats = f" It repeats about every {every_text(every)}." if rhythm else ""
+    if (said := policy_words(writer, ago, f" and repeats about every {every_text(every)}" if rhythm else "")):
         return said
-    return f"{HOLD_WORDS['automation'][1].format(when=ago)}{keeps} {AUTOMATION_ACT}" if ago else ""
+    return f"{HOLD_WORDS['automation'][1].format(when=ago)}{repeats} {AUTOMATION_UNDONE} {AUTOMATION_ACT}" if ago else ""
 
 
 def automation_note(case: CaseRecord | None, now: dt.datetime) -> str:
@@ -875,8 +885,8 @@ def made_under_old_rules(case: CaseRecord | None, plan: PlanRecord) -> bool:
 # investigation. The first that holds is the one that is said. The pages read it too (the start page counts the findings that nobody is asked about by reason), so it is here, with the other rules of what is asked.
 UNPRICED, UNMEASURED, UNCONFIRMED, NO_FIGURE = "unpriced", "unmeasured", "unconfirmed", "no-figure"
 NOT_ASKED = {UNPRICED: "no saving was priced from the bill", UNMEASURED: "nothing was measured of {their} use",
-             UNCONFIRMED: "the second AI did not agree that the switch can be made, or the first was not sure",  # {their}: "its" for one case and "their" for more, so that the words agree with the number
-             NO_FIGURE: "Meternaut counts no saving in dollars from Azure Advisor"}  # an alternative of a purchase that saves more has a figure of its own that is not counted, so this is not "Advisor gave none"
+             UNCONFIRMED: "the second review did not agree that the switch can be made, or the first was not sure",  # {their}: "its" for one case and "their" for more, so that the words agree with the number
+             NO_FIGURE: "no saving in dollars is counted from Azure Advisor"}  # an alternative of a purchase that saves more has a figure of its own that is not counted, so this is not "Advisor gave none"
 NO_MEASUREMENT = "no measurement backs this finding; a person has to judge it"  # what a case says when no measurement that code confirmed backs it (cases/decide.py): it is never proposed
 
 
@@ -968,10 +978,11 @@ IMPACT_FRESH_DAYS = 14  # a request to delete a resource that has a check of wha
 
 
 def impact_names_writer(facts: object) -> bool:
-    """Whether the digest of the check of what depends on a resource says who rewrites it (`writer` in its facts, even when that is nobody): a digest from before the Activity Log was read for it is read again."""
+    """Whether the digest of the check of what depends on a resource is of the current version (IMPACT_VERSION) and says who rewrites the resource (`writer` in its facts, even when that is nobody):
+    an older digest is read again."""
     found = _impact_digest(facts)
     inner = found.get("facts") if found is not None else None
-    return isinstance(inner, dict) and isinstance(inner.get("writer"), dict)
+    return isinstance(inner, dict) and isinstance(inner.get("writer"), dict) and found.get("v") == IMPACT_VERSION
 
 
 def impact_known(facts: object, now: dt.datetime) -> str:
@@ -1034,11 +1045,10 @@ def impact_of(case: CaseRecord | None, now: dt.datetime | None = None, digest_on
     reasons, missing = lines("reasons", 240), lines("unchecked", 160)
     first = text_of(reasons[0].partition(". ")[0].rstrip("."), 190) + "." if reasons else ""  # a card and a letter have room for the first sentence of the first reason: the page has them all
     when = parse_time(found.get("readAt"))
-    read = f"Meternaut checked this on {day_text(when.date().isoformat(), now)}." if when else "The day of this check is not known."  # the day of the read, in UTC: nothing here says "today" or "yesterday"
-    failed, unseen = [item for item in missing if item not in NEVER_SEEN], [item for item in missing if item in NEVER_SEEN]
-    unchecked = " ".join(part for part in (f"Meternaut could not check {and_list(failed)}." if failed else "", f"Meternaut cannot see {and_list(unseen, 'or')}." if unseen else "") if part)
+    read = f"Checked {day_text(when.date().isoformat(), now)}." if when else "The day of this check is not known."  # the day of the read, in UTC: nothing here says "today" or "yesterday"
+    unchecked = f"Not checked: {and_list([item for item in missing if item not in NEVER_SEEN])}." if [item for item in missing if item not in NEVER_SEEN] else ""
     return Impact(found["verdict"], reasons, rows, lines("removal", 400), text_of(found.get("undo"), 300), unchecked,
-                  " ".join(part for part in (IMPACT_SAYS[found["verdict"]], first, read, "" if found.get("complete") is True else "Meternaut could not read all of it.") if part), read)
+                  " ".join(part for part in (IMPACT_SAYS[found["verdict"]], first, read, "" if found.get("complete") is True else "Not everything could be read.") if part), read)
 
 
 def measured_zero(facts: object) -> bool:
@@ -1114,20 +1124,20 @@ def acting_risk(case: CaseRecord | None) -> Risk:
 
         if group is None and proposals.settings(case.facts):
             level = family_words.setting_level()  # a finding that carries a setting is the act that the family lowering a number makes: it has that family's level, so the risk does not change with the owner's gate
-        # What could go wrong is said from the facts of the finding: what was measured of the use, and what the second AI doubts. No sentence made from the kind of the resource alone: it would read the same for every request about it.
+        # What could go wrong is said from the facts of the finding: what was measured of the use, and what the second review doubts. No sentence made from the kind of the resource alone: it would read the same for every request about it.
         return Risk(level, " ".join(part for part in (use_words(case), doubt_said(doubt_of(case))) if part), True)
     parts = ([UNPROVEN] if removes and _idle(case) and not proven else []) + ([SHARED_RISK] if others else [])
     return Risk(level, " ".join(parts or [RARE_USE if proven and removes else CHANGE_RISK]), True)
 
 
 def doubt_said(doubt: str) -> str:
-    """What the second AI doubts, as one sentence that marks the words as its own: `The second AI says: "..."`. The same sentence in the risk of advice, on the card and in the letter of a change; empty when it raised none."""
-    return f'The second AI says: "{doubt}"' if doubt else ""
+    """What the second review doubts, as one sentence that marks the words as its own: `Objection: "..."`. The same sentence in the risk of advice, on the card and in the letter of a change; empty when it raised none."""
+    return f'Objection: "{doubt}"' if doubt else ""
 
 
 def doubt_line(brief: "Brief") -> str:
-    """The sentence of what the second AI doubts that a card and a letter of a change add under "What could go wrong": the words of the family that makes the change say what Meternaut does not know, and
-    nothing of what this second AI doubted, which "The second AI agreed, with a caution." says that there is. Empty when it raised no objection, and for advice, whose risk says it already."""
+    """The sentence of what the second review doubts that a card and a letter of a change add under "What could go wrong": the words of the family that makes the change say what is not known, and
+    nothing of what the second review doubted, which "A second review agreed, with a caution." says that there is. Empty when it raised no objection, and for advice, whose risk says it already."""
     return doubt_said(brief.doubt) if brief.doubt and brief.doubt not in brief.risk.text else ""
 
 
@@ -1141,7 +1151,7 @@ def use_words(case: CaseRecord) -> str:
     if not facts:
         if _impact_digest(case.facts) is not None:
             return ""
-        return NOT_MEASURED_USE.replace(" its use", " their use").replace("on it", "on them") if many else NOT_MEASURED_USE
+        return NOT_MEASURED_USE.replace("Its use", "Their use").replace("on it", "on them") if many else NOT_MEASURED_USE
     sentences = []
     for place, fact in enumerate(facts):
         shows = "it either" if place else f"what depends on {'them' if many else 'it'}"
@@ -1359,11 +1369,11 @@ def _held_by_history(case: CaseRecord | None) -> bool:
 def _numbers_checked(metrics: dict, cited: int | None) -> str:
     """The sentence about the numbers that the AI quoted and that Meternaut checked against what the tools showed in the same run: how many were quoted and how many are right."""
     if not metrics and not cited:
-        return "The AI quoted no number that Meternaut could check."
+        return "It cited no number that could be checked against Azure."
     total, right = cited or len(metrics), len(metrics)
-    quoted = "the one number that the AI quoted" if total == 1 else f"the {total} numbers that the AI quoted"
-    result = (("it is right" if right else "it is not right") if total == 1 else "all are right" if right == total else "none is right" if not right else f"{right} {'is' if right == 1 else 'are'} right")
-    return f"Meternaut checked {quoted} against Azure, and {result}."
+    if total == 1:
+        return "The figure it cited matches Azure." if right else "The figure it cited does not match Azure."
+    return f"All {total} figures it cited match Azure." if right == total else f"None of the {total} figures it cited matches Azure." if not right else f"{right} of {total} figures it cited match Azure."
 
 
 def confidence_of(case: CaseRecord | None, plan: PlanRecord | None = None) -> Confidence:
@@ -1392,22 +1402,23 @@ def confidence_of(case: CaseRecord | None, plan: PlanRecord | None = None) -> Co
     low = bool(guards) or agreed is False or (investigated and not metrics) or unsure or held
     all_checked = not investigated or (bool(metrics) and (cited is None or cited == len(metrics)))
     level = "Low" if low else "High" if agreed is True and all_checked and (first is None or first >= CONFIDENT) else "Medium"
-    pieces = ["The AI is not sure (low confidence)." if unsure else f"Confidence is {level.lower()}."]
+    pieces = ["The first review was not sure (low confidence)." if unsure else f"Confidence is {level.lower()}."]
     if agreed is True:
-        pieces.append("The second AI agreed, with a caution." if own and _verdict(case) == "agree" else "Both AIs agree.")
+        pieces.append("A second review agreed, with a caution." if own and _verdict(case) == "agree" else "A second review agreed.")
     elif agreed is None:
-        pieces.append("Meternaut no longer has the verdict of the second AI.")
+        pieces.append("The verdict of the second review is not on record.")
     elif step is not None and step.get("ok") is False:
-        pieces.append("The second AI gave no verdict.")
+        pieces.append("The second review gave no verdict.")
     elif not asked:
-        pieces.append("Only one AI looked at it.")
+        pieces.append("Only one review looked at it.")
     elif own:
-        pieces.append("A second AI doubted it.")
+        pieces.append("A second review doubted it.")
     else:
-        pieces.append("The two AIs did not settle it.")
+        pieces.append("The two reviews did not settle it.")
     if guards:
         pieces.append(" ".join(["A check held it back.", *(GUARD_WORDS.get(g, text_of(g, 40)) for g in guards[:2])]))
-    pieces.append(_numbers_checked(metrics, cited) if investigated else "Meternaut read the facts from Azure itself.")
+    if investigated:
+        pieces.append(_numbers_checked(metrics, cited))
     if held:
         pieces.append("Past requests like this were rarely approved, so a person has to decide.")
     return Confidence(level, " ".join(pieces))
@@ -1418,14 +1429,14 @@ def why_a_person(case: CaseRecord) -> str:
     back, what the second AI said (it agreed with a caution, it did not agree, it was not sure, it was not asked), the first AI was not sure enough, past requests like this were rarely approved.
     The second AI's objections are kept whatever it said (cases/decide.py), so its verdict decides, and a case that kept none says only that it raised an objection. Empty when the record says none."""
     if _by_advisor(case):
-        return "Azure Advisor recommends it, and no AI looked at it."
+        return "Azure Advisor recommends it, and no review looked at it."
     first = _figure(case.confidence)
     doubted = any(isinstance(o, str) and o.strip() and not _code_note(o) for o in case.objections)
     verdict = _verdict(case)
-    second = ("The second AI agreed, with a caution." if verdict == "agree" and doubted else "The second AI did not agree." if verdict == "disagree" else
-              "The second AI was not sure." if verdict == "unsure" else "Only one AI looked at it." if verdict == "none" else "The second AI raised an objection." if doubted and not verdict else "")
+    second = ("A second review agreed, with a caution." if verdict == "agree" and doubted else "A second review did not agree." if verdict == "disagree" else
+              "A second review was not sure." if verdict == "unsure" else "Only one review looked at it." if verdict == "none" else "A second review raised an objection." if doubted and not verdict else "")
     reasons = (("A check held it back.", any(isinstance(g, str) for g in case.guards)), (second, bool(second)),
-               ("The first AI was not sure enough.", first is not None and first < SURE_ENOUGH), ("Past requests like this were rarely approved.", _held_by_history(case)))
+               ("The first review was not sure enough.", first is not None and first < SURE_ENOUGH), ("Past requests like this were rarely approved.", _held_by_history(case)))
     return " ".join(text for text, applies in reasons if applies)
 
 
@@ -1535,23 +1546,22 @@ ADVISOR_ROWS = 12
 ADVISOR_COLUMNS = ["What", "Where", "For how long", "Saves a year", "Looked back", "Applies to"]
 TERM = re.compile(r"^P([0-9]{1,2})([YM])$")
 # What a figure rests on, as the sentence that goes under it on every page, letter and card (Saving.basis). A saving of an Expected level follows from the bill alone; a Scenario says what it assumes.
-BILL_BASIS = "It is based on your bill for the last 30 days."
-NOT_WORKED_OUT = "Nobody has worked out what a change would save."
-ADVISOR_OWN = "It is Azure Advisor's own estimate"  # how every sentence of what an Advisor figure rests on begins: it is also how a figure is known for Advisor's (from_advisor)
-ADVISOR_BASIS = f"{ADVISOR_OWN}, and the bill of this resource does not back it."
-ADVISOR_BASIS_MANY = f"{ADVISOR_OWN} for the smallest of its options. They are alternatives, and only one is bought."
+BILL_BASIS = "Based on your bill for the last 30 days."
+NOT_WORKED_OUT = "No saving has been worked out."
+ADVISOR_OWN = "Azure Advisor's own estimate"  # how every sentence of what an Advisor figure rests on begins: it is also how a figure is known for Advisor's (from_advisor)
+ADVISOR_BASIS = f"{ADVISOR_OWN}. The bill of this resource does not back it."
+ADVISOR_BASIS_MANY = f"{ADVISOR_OWN} for the smallest of its options. They are alternatives; only one is bought."
 ADVISOR_BASIS_OVERLAP = f"{ADVISOR_OWN} for the largest of its recommendations about one resource. They overlap, so only the largest counts."
-ADVISOR_ALT = ("Azure Advisor lists another purchase for this subscription that would save more ({alt}). You buy one or the other, so Meternaut counts only the larger saving, "
-               "and it adds nothing for this request.")
-ADVISOR_SURE = "This is Azure Advisor's own estimate. No AI looked at it, and Meternaut did not check that what it covers will keep running."
-ADVISOR_FIRST = ("Clean up first. Delete what is idle and resize what is too big, and only then commit. A commitment locks in what runs today, "
+ADVISOR_ALT = ("Azure Advisor lists another purchase for this subscription that would save more ({alt}). Only one is bought, so only the larger saving counts, "
+               "and this request adds nothing.")
+ADVISOR_SURE = "This is Azure Advisor's own estimate. No review looked at it."
+ADVISOR_FIRST = ("Clean up first: delete what is idle and resize what is too big, then commit. A commitment locks in what runs today, "
                  "and a discount lowers the rate but does not remove waste.")
-ADVISOR_FIRST_RISK = "Meternaut has not checked that what these cover is the right size or will keep running."
-ADVISOR_BUY = ("Then buy the one that fits, in the Azure portal under Reservations or Savings plans. Meternaut does not buy it, "
-               "and the steps are in its proposal on reservations (docs/proposals/17-reservations-instructions-only.md).")
+ADVISOR_FIRST_RISK = "It is not checked whether what these cover is the right size or will keep running."
+ADVISOR_BUY = "Then buy the one that fits, in the Azure portal under Reservations or Savings plans."
 ADVISOR_BUY_RISK = "A commitment is hard to undo. A refund counts against a yearly cap, and an exchange is limited."
 ADVISOR_RISK = "A commitment of one or three years locks in what runs today, and a refund or an exchange is limited."
-ADVISOR_SHORT = "Remove what is idle and resize what is too big first, and then commit. Meternaut has not checked that what these cover is the right size."
+ADVISOR_SHORT = "Remove what is idle and resize what is too big first, then commit."
 
 
 @dataclass(frozen=True)
@@ -1660,14 +1670,14 @@ def advisor_of(case: CaseRecord | None) -> Advisor | None:
     elif count == 1:
         money = f"Its figure is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
     elif commit:
-        money = (f"You buy only one of them, so they are alternatives. Meternaut counts the smallest, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}. "
+        money = (f"You buy only one of them, so they are alternatives. The smallest is counted, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}. "
                  f"The largest is {usd_text(high)} a year{f' with a term of {top}' if top else ''}.")
     else:
-        money = f"They overlap, so Meternaut counts the largest, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
+        money = f"They overlap, so the largest is counted, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
     skipped = _whole(found.get("skipped"))
     kinds = [text_of(item, 3) for item in found.get("currencies", []) if isinstance(item, str)] if isinstance(found.get("currencies"), list) else []
     note = (f"Advisor gave no figure in dollars for {number_text(skipped)} of the {number_text(count)}{' (' + ', '.join(kinds) + ')' if kinds else ''}. "
-            f"Meternaut does not change other money into dollars, so {'that one is' if skipped == 1 else 'those are'} not added up.") if skipped else ""
+            f"Other money is not changed into dollars, so {'that one is' if skipped == 1 else 'those are'} not added up.") if skipped else ""
     line = (f"{many}, none counted, because another purchase saves more" if alt else many if usd <= 0 else f"{many}, {usd_text(usd)} a year" + (f", counting the {'smallest' if commit else 'largest'}" if count > 1 else ""))
     who = "Azure Advisor lists" if case.detector == "advisor-cost" else "Azure Advisor also says so, with"
     return Advisor(f"{who} {what}. {money}", line, columns, rows, f"and {number_text(left)} more options" if left else "", note)
@@ -1829,7 +1839,7 @@ def _typed_facts(case: CaseRecord) -> list[Fact]:
     if state:
         rows.append(Fact(state[0], state[1], graph))
     if case.detector == "investigation" and facts.get("basis") in BASIS_WORDS:
-        rows.append(Fact("What the investigation found", BASIS_WORDS[facts["basis"]], "The AI, numbers checked by Meternaut"))
+        rows.append(Fact("What the investigation found", BASIS_WORDS[facts["basis"]], "Investigation"))
     age = facts.get("ageDays")
     if isinstance(age, int) and not isinstance(age, bool) and age >= 0:
         rows.append(Fact("Age", "Made today" if age == 0 else days_text(age), graph))
@@ -1905,7 +1915,7 @@ def facts_of(case: CaseRecord | None, now: dt.datetime | None = None) -> tuple[F
     if said is not None and case is not None:
         head.append(Fact("Advisor's list" if case.detector == "advisor-cost" else "Azure Advisor also says so", said.line, "Azure Advisor"))
         if case.detector == "advisor-cost" and _also(case):
-            head.append(Fact("Also found by Meternaut", _also(case), RESOURCE_GRAPH))
+            head.append(Fact("Also found by a built-in check", _also(case), RESOURCE_GRAPH))
     if group is not None:
         covered = _group_facts(group, case)
         head += covered[:2] + rows + covered[2:]  # the cost of the case is what all of them cost: the row of the group says it; the bill lines that it would shrink come before the examples
@@ -1942,32 +1952,29 @@ OWNER_ROLES = {"owner": "owner", "contact": "contact", "team": "team", "manager"
 
 
 def _did(past: str, by: str, day: str, last: bool = False) -> str:
-    """One sentence of who made or changed the resource and when: "An application changed it on 11 November.", "It was last changed by carol@example.com on 1 October.", "It was created on 1 March.",
-    and for a policy that the Activity Log names (policy_phrase) "Azure Policy "x" changed it on 2 December."."""
-    when = f" on {day}" if day else ""
-    if by == "an application":
-        return f"An application {past} it{when}."
-    if by.startswith("Azure Policy ") or by == "An Azure Policy":
-        return f"{by} {past} it{when}."
-    return f"It was {'last ' if last else ''}{past}{f' by {by}' if by else ''}{when}."
+    """One sentence of who made or changed the resource and when: "Created on 1 March.", "Last changed by carol@example.com on 1 October.", "Last changed by an application on 11 November.", and for a
+    policy that the Activity Log names (policy_phrase) 'Last changed by Azure Policy "x" on 2 December.'."""
+    verb = "Created" if past == "created" else "Last changed" if last else "Changed"
+    return f"{verb}{f' by {by}' if by else ''}{f' on {day}' if day else ''}."
 
 
 def _written_by(owner: dict, who: str) -> str:
     """Who last changed a resource, as a person reads it: "an application" becomes the Azure Policy that the Activity Log names when only a policy rewrites the resource (ownership.writer_of)."""
     writer = owner.get("automatedBy")
-    return policy_phrase(writer) if who == "an application" and isinstance(writer, dict) and isinstance(writer.get("policy"), dict) and writer.get("direct") == 0 else who
+    named = who == "an application" and isinstance(writer, dict) and isinstance(writer.get("policy"), dict) and writer.get("direct") == 0
+    return policy_phrase(writer).replace("An Azure Policy", "an Azure Policy") if named else who
 
 
 def owner_of(case: CaseRecord | None, now: dt.datetime | None = None, group: Group | None = None) -> OwnerLine:
-    """Whose the resource probably is, as plain sentences from the tags and the Activity Log. Missing is said, and so is a lookup that was not made. A finding about many resources (`group`) says
+    """Whose the resource probably is, as short facts from the tags and the Activity Log. Missing is said, and so is a lookup that was not made. A finding about many resources (`group`) says
     "these 50 resources" where nothing is known: the tags and the log that it keeps are those of the first."""
     owner = case.owner if case is not None and isinstance(case.owner, dict) else {}
     parts: list[str] = []
     tag, named = text_of(owner.get("tagOwner"), 80), text_of(owner.get("tagName"), 30).lower() or "owner"
     if tag:
-        parts.append(f"The tag names {tag} as the {OWNER_ROLES[named]}." if named in OWNER_ROLES else f"The tag {named} says {tag}.")
+        parts.append(f"The tag names {tag} as the {OWNER_ROLES[named]}." if named in OWNER_ROLES else f"The tag {named} names {tag}.")
     elif owner.get("lookedUp"):
-        parts.append("Nobody is named as the owner in the tags of the first resource." if group is not None else "Nobody is named as the owner in its tags.")  # the tags and the log are read for the first resource of a finding about many
+        parts.append("No owner is named in the tags of the first resource." if group is not None else "No owner is named in its tags.")  # the tags and the log are read for the first resource of a finding about many
     made_by, made_at = who_text(owner.get("createdBy"), 80), _date(owner.get("createdAt"), now)
     if made_by or made_at:
         parts.append(_did("created", made_by, made_at))
@@ -1978,7 +1985,7 @@ def owner_of(case: CaseRecord | None, now: dt.datetime | None = None, group: Gro
         if not owner.get("lookedUp"):
             parts.append(NOT_LOOKED_UP)  # a tag is there, but the Activity Log was not read: the line must not read as if nobody had changed the resource
         return OwnerLine(bool(tag or made_by or made_at or last_by or last_at), " ".join(parts))
-    return OwnerLine(False, f"Meternaut has not looked up who owns {f'these {number_text(group.count)} resources' if group is not None else 'this resource'} yet.")
+    return OwnerLine(False, f"Who owns {f'these {number_text(group.count)} resources' if group is not None else 'this resource'} has not been looked up yet.")
 
 
 def _where(name: str, group: str, subscription: str, resource_id: str, rtype: str, subscription_name: str = "") -> Where:
@@ -2028,16 +2035,16 @@ def _decisive(decisions: Sequence[DecisionRecord], *kinds: str) -> DecisionRecor
 
 
 def not_now_reason(why: str) -> str:
-    """The reason that a look at the resource gave (cases/precheck.py), as a sentence of its own: a capital letter, a full stop, and that nothing was changed."""
+    """The reason that a look at the resource gave (cases/precheck.py), as a sentence of its own: a capital letter and a full stop."""
     text = plain(why, 300).rstrip(". ")
-    return f"{text[:1].upper()}{text[1:]}. Nothing was changed." if text else "Nothing was changed."
+    return f"{text[:1].upper()}{text[1:]}." if text else ""
 
 
 def check_lines(check: Mapping, said: str = "") -> list[str]:
     """What the check after a change found, in plain lines. A line that `said` (the result that is shown next to it) holds already is left out."""
     lines: list[str] = []
     if check.get("back"):
-        lines.append(f"Azure lists the resource again. Meternaut saw that on {day_text(check['back'])}.")
+        lines.append(f"Azure lists the resource again (seen on {day_text(check['back'])}).")
     elif "gone" in check:
         lines.append("Azure no longer lists the resource." if check["gone"] else "Azure still lists the resource.")
     if check.get("now"):
@@ -2056,13 +2063,13 @@ def check_lines(check: Mapping, said: str = "") -> list[str]:
 
 
 def _nothing_changed(result: object) -> str:
-    """The line of an approval that changed nothing: the action's own sentence of code ("The machine was already stopped ... Nothing to change.") without its last short sentence, or that nothing
-    was changed when the action says no more. The title of the outcome says already that nothing was changed."""
+    """The line of an approval that changed nothing: the action's own sentence of code ("The machine was already stopped ... Nothing to change.") without its last short sentence, or that the
+    resource was already as asked when the action says no more. The title of the outcome says already that there was nothing to change."""
     why = text_of(result, 300)
     for ending in ("Nothing to change.", "Nothing to delete."):
         if why.endswith(ending):
             why = why[: -len(ending)].rstrip()
-    return why or "Nothing was changed."
+    return why or "The resource was already as asked."
 
 
 def waiting_cost(monthly: float | None, level: str, days: int, before: float = 0.0, own: int | None = None) -> str:
@@ -2146,20 +2153,20 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
         if why:  # Meternaut took it back itself, and says why: nobody was too late
             title = {"released": "No longer held back", "left-alone": "Left alone", "gone": "Taken back: the resource is gone", "verified": "Closed because the cost went down"}.get(why, "Taken back")
             verified = why == "verified"  # somebody changed something in Azure then: Meternaut did not, and the page says that and not that nothing was changed
-            return Outcome("expired", title, (taken_back_words(plan, why), "Nothing was changed by Meternaut." if verified else "Nothing was changed in Azure.", *(_seen_line(plan) if verified else ())),
-                           title if why in ("released", "left-alone", "gone", "verified") else "Taken back by Meternaut", "", plan.expires_at)
-        return Outcome("expired", "Taken back", (TIMER_CLOSED, "Nothing changed."),
+            return Outcome("expired", title, (taken_back_words(plan, why), *(_seen_line(plan) if verified else ())),
+                           title if why in ("released", "left-alone", "gone", "verified") else "Taken back", "", plan.expires_at)
+        return Outcome("expired", "Taken back", (TIMER_CLOSED,),
                        "Closed by a timer", "", plan.expires_at)
     if state == "declined":
         found = _decisive(decisions, "decline")
         who = text_of(found.approver_name, 80) if found else "A person"
         because = because_text(found.reason if found else "")
         said = f"{who} said it is not worth acting on{because}." if advice else f"Declined by {who if found else 'a person'}{because}."
-        return Outcome("declined", "Not worth it" if advice else "Declined", (said, "Nothing changed."), "Not worth it" if advice else "Declined", who, found.at if found else "")
+        return Outcome("declined", "Not worth it" if advice else "Declined", (said,), "Not worth it" if advice else "Declined", who, found.at if found else "")
     if state == "withdrawn":
         found = _decisive(decisions, "not_mine")
         who = text_of(found.approver_name, 80) if found else "A person"
-        return Outcome("withdrawn", "Not theirs", (f"{who} said that this is not theirs.", "Nothing changed."), "Not theirs", who, found.at if found else "")
+        return Outcome("withdrawn", "Not theirs", (f"{who} said that this is not theirs.",), "Not theirs", who, found.at if found else "")
     found = _decisive(decisions, "approve")
     who = text_of(found.approver_name, 80) if found else "A person"
     by = who if found else "a person"  # "Approved by a person", and "A person said ..." at the start of a sentence
@@ -2177,13 +2184,13 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
         # The person approved, and when Meternaut looked the resource was as the plan wants (or gone): nothing was written, so no line says that it was made with anyone's rights.
         return Outcome("unchanged", NOTHING_CHANGED, (f"Approved by {by}.", *first, _nothing_changed(action.result)), NOTHING_CHANGED, who, action.finished_at or at)
     if action.state == "verified":
-        return Outcome("verified", "Done and checked", (f"Approved by {by}, and made with their own Azure rights.", *first, *(check_lines(check, saying) or [text_of(action.result, 300)])),
+        return Outcome("verified", "Done and checked", (f"Approved by {by}.", *first, *(check_lines(check, saying) or [text_of(action.result, 300)])),
                        "Done and checked", who, action.finished_at or at)
     if action.state == "running":
-        return Outcome("running", "Running in Azure", (f"Approved by {by}, and sent to Azure with their own Azure rights.", *first, text_of(action.result, 300) or RUNNING_IN_AZURE),
+        return Outcome("running", "Running in Azure", (f"Approved by {by}.", *first, text_of(action.result, 300) or RUNNING_IN_AZURE),
                        "Running in Azure", who, at)
     if action.state in ("done", "unknown") and state == "consumed":
-        lines = [f"Approved by {by}, and made with their own Azure rights.", *first, text_of(action.result, 300), *check_lines(check, action.result or "")]
+        lines = [f"Approved by {by}.", *first, text_of(action.result, 300), *check_lines(check, action.result or "")]
         differs = bool(check.get("differences"))  # Azure also changed something else than the numbers that were asked for: never a clean success
         back = bool(check.get("back"))  # Azure lists the resource again when the bill was to be checked: the delete did not last, and no saving is counted
         return Outcome("done", "Done, but the resource is back" if back else "Done, with a difference" if differs else "Done", tuple(line for line in lines if line),
@@ -2192,7 +2199,7 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
     return Outcome("failed", "Not made", (detail, LOOK_IN_AZURE), "Not made", who, action.finished_at or at)
 
 
-REOFFER_WORDS = "Meternaut can make this change itself now. A new request asks you to approve it."  # the line of an answered "worth acting on" whose request of the change was made after the answer (Approvals.reoffer)
+REOFFER_WORDS = "A new request asks you to approve this change."  # the line of an answered "worth acting on" whose request of the change was made after the answer (Approvals.reoffer)
 
 
 def _answered_advice(who: str, at: str, plan: PlanRecord) -> Outcome:
@@ -2204,16 +2211,14 @@ def _answered_advice(who: str, at: str, plan: PlanRecord) -> Outcome:
     seen = followed(plan)
     again = (REOFFER_WORDS,) if isinstance(plan.preconditions, dict) and plan.preconditions.get(REOFFERED) else ()  # the request of the change was made after the answer
     if seen is None:
-        return Outcome("answered", "Worth acting on", (said, "Nothing was changed in Azure.", *again), "Worth acting on", who, at)
+        return Outcome("answered", "Worth acting on", (said, *again), "Worth acting on", who, at)
     since, checked = day_text(seen["since"]), day_text(seen.get("checked", seen["since"]))
     if seen["state"] == FOLLOWED_GONE:
-        return Outcome("answered", "Worth acting on: gone from Azure", (said, "Meternaut changed nothing.", f"Azure no longer lists the resource. Meternaut saw that on {since}.",
-                                                                       "What it saves shows on the bill after a few days."), "Gone from Azure", who, at)
+        return Outcome("answered", "Worth acting on: gone from Azure", (said, f"Azure no longer lists the resource (seen {since}).", "The saving shows on the bill after a few days."), "Gone from Azure", who, at)
     if seen["state"] == FOLLOWED_BACK:
-        return Outcome("answered", "Worth acting on: it is back", (said, "Meternaut changed nothing.", f"The resource was gone on {day_text(seen['goneOn'])}, and Azure lists it again since {since}: something made it again.",
+        return Outcome("answered", "Worth acting on: it is back", (said, f"The resource was gone on {day_text(seen['goneOn'])} and is listed again since {since}: something made it again.",
                                                                   "If an automation manages it, change it where it is defined."), "Back in Azure", who, at)
-    return Outcome("answered", "Worth acting on", (said, "Nothing was changed in Azure.", f"On {checked}, Meternaut found the resource still in Azure. It looks again at every run, and says here when it is gone.", *again),
-                   "Worth acting on", who, at)
+    return Outcome("answered", "Worth acting on", (said, f"Still in Azure on {checked}. Checked again at every run.", *again), "Worth acting on", who, at)
 
 
 def _decided(outcome: Outcome, decisions: Sequence[DecisionRecord]) -> Outcome:
@@ -2248,7 +2253,8 @@ def advice_words(case: CaseRecord | None, plan: PlanRecord | None) -> tuple[str,
     price = _price(case)
     on = price.get("on") if price.get("form") == "ratio" else None  # the property that the change states a ratio on: a setting that code dropped as no count leaves this behind
     if isinstance(on, str) and pricing.NAME.fullmatch(on) and not proposals.countlike(on):
-        return ADVICE_NOT_COUNT.format(what=proposals.label(on)), ADVICE_WHO
+        named = proposals.label(on)
+        return ADVICE_NOT_COUNT.format(what=f"{named[:1].upper()}{named[1:]}"), ADVICE_WHO
     return ADVICE_NONE, ADVICE_WHO
 
 
@@ -2275,9 +2281,9 @@ def worked_of(case: CaseRecord | None, saving: Saving, whole: str, cost: float |
 
 
 COUNT_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")  # how many ways are said: the Investigator names at most three, and a count of things is a word in a sentence about them
-AI_WORD_REMAINS = "What would remain after each of them is the AI's word, and Meternaut did not check it."  # what the block of the other ways says once, above its table: the new quantity or share of a way is the AI's number even when the saving is worked out from the bill
-AI_WORD_REMAINS_ONE = "What would remain after it is the AI's word, and Meternaut did not check it."  # the same for a block of one way
-AI_WORD_REMAINS_SOME = "For {count} of them, what would remain is the AI's word, and Meternaut did not check it."  # the same when only some of the ways have a number that the AI chose
+AI_WORD_REMAINS = "What would remain after each of them is an estimate."  # what the block of the other ways says once, above its table: the new quantity or share of a way is an estimate even when the saving is worked out from the bill
+AI_WORD_REMAINS_ONE = "What would remain after it is an estimate."  # the same for a block of one way
+AI_WORD_REMAINS_SOME = "For {count} of them, what would remain is an estimate."  # the same when only some of the ways have a number that the AI chose
 
 
 def ai_chose_what_remains(other: proposals.Other) -> bool:
@@ -2305,19 +2311,19 @@ def ways_said(others: Sequence[proposals.Other]) -> str:
     many = len(others)
     bill, guess, none = _ways_by_figure(others)
     if many == 1:
-        return "its saving is worked out from the bill" if bill else "its saving is the AI's estimate" if guess else "it is not priced"
+        return "its saving is worked out from the bill" if bill else "its saving is an estimate" if guess else "it is not priced"
     if many in (bill, guess, none):
         every = "both" if many == 2 else f"all {_count_word(many)}"
-        return f"{every} are worked out from the bill" if bill else f"{every} are the AI's estimates" if guess else "neither is priced" if many == 2 else "none of them is priced"
-    return and_list([f"{_count_word(count)} {'is' if count == 1 else 'are'} {what}{'s' if count > 1 and what.endswith('estimate') else ''}"
-                     for count, what in ((bill, "worked out from the bill"), (guess, "the AI's estimate"), (none, "not priced")) if count])
+        return f"{every} are worked out from the bill" if bill else f"{every} are estimates" if guess else "neither is priced" if many == 2 else "none of them is priced"
+    return and_list([f"{_count_word(count)} {'is' if count == 1 else 'are'} {one if count == 1 else several}"
+                     for count, one, several in ((bill, "worked out from the bill", "worked out from the bill"), (guess, "an estimate", "estimates"), (none, "not priced", "not priced")) if count])
 
 
 def ways_sentences(others: Sequence[proposals.Other], on: str, page: bool = True) -> str:
-    """The sentences about the other ways that the AI named: how many, and how each figure was made. The page says it above the table, and says too, for the ways whose remaining quantity or share the AI
-    chose (ai_chose_what_remains), that what would remain is the AI's word and that Meternaut did not check it; a card and a letter, which have no table, say that the page shows them."""
+    """The sentences about the other ways that were named: how many, and how each figure was made. The page says it above the table, and says too, for the ways whose remaining quantity or share
+    was chosen (ai_chose_what_remains), that what would remain is an estimate; a card and a letter, which have no table, say that the page shows them."""
     many = len(others)
-    first = f"The AI named {many} other way{'' if many == 1 else 's'} to save on {on}."
+    first = f"There {'is' if many == 1 else 'are'} {many} other way{'' if many == 1 else 's'} to save on {on}."
     clause = ways_said(others)
     if not page:
         return f"{first} The page shows {'it' if many == 1 else 'them'}: {clause}."
@@ -2398,7 +2404,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
     elif kind == "advice":
         (change, who), rechecked, undo, risk = advice_words(case, plan), "", Undo(True, ""), acting_risk(case)
     else:
-        change, who, rechecked, undo, risk = NO_CHANGE, "", "", Undo(True, ""), (acting_risk(case) if case is not None and case.detector == "investigation" else Risk("low", "Nothing changes in Azure."))
+        change, who, rechecked, undo, risk = NO_CHANGE, "", "", Undo(True, ""), (acting_risk(case) if case is not None and case.detector == "investigation" else Risk("low", "No change is proposed."))
     found_at = (case.first_seen_at if case is not None and case.first_seen_at else (plan.created_at if plan is not None else ""))
     age, _ = ago_text(now, found_at)
     saving = _saving(case, plan, action, state)

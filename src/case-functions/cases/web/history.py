@@ -25,7 +25,7 @@ COUNTED = ("proposed", "needs_human", "awaiting_ok", "approved", "running", "don
 # What kind of line it is, as the chip says it: the word, the colour class and the shape (the guide: a chip is a word and a shape, never a colour alone).
 KINDS = {"approved": ("Approved", "info", "square"), "confirmed": ("Confirmed", "info", "square"), "worth": ("Worth acting on", "info", "square"),
          "declined": ("Declined", "", "square"), "not-worth": ("Not worth it", "", "square"),
-         "not-mine": ("Not theirs", "", "square"), "made": ("Change made", "low", "circle"), "unchanged": ("Nothing changed", "", "square"), "failed": ("Change not made", "high", "diamond"),
+         "not-mine": ("Not theirs", "", "square"), "made": ("Change made", "low", "circle"), "unchanged": ("Nothing to change", "", "square"), "failed": ("Change not made", "high", "diamond"),
          "checked": ("Checked", "low", "circle"), "expired": ("Taken back", "", "square"), "closed": ("Cost went down", "low", "circle"), "search": ("Search", "info", "square")}
 DECISIONS = ("approved", "confirmed", "worth", "declined", "not-worth", "not-mine")
 
@@ -139,7 +139,7 @@ def _events(ctx: Ctx, since: str) -> Feed:
             events.append(Event(plan.expires_at, "closed" if why == "verified" else "expired", _headline(ctx, plan), taken_back_words(plan, why) if why else TIMER_CLOSED))
     for found in quiet.values():
                     events.append(Event(max(found), "expired", f"{len(found)} request{'' if len(found) == 1 else 's'} to look at a finding",
-                            "Meternaut took it back, and it says why." if len(found) == 1 else "Meternaut took them back, and each says why."))
+                            "Taken back. The reason is on its page." if len(found) == 1 else "Taken back. The reason of each is on its page."))
     cases, ok = read(lambda: ctx.store.cases_recent(CASES_ASKED), [])
     if not ok:
         failed.add("cases")
@@ -163,7 +163,7 @@ def _line(event: Event) -> Safe:
 def _tile(feed: Feed, label: str, count: int, note: str, rests_on: set[str]) -> Safe:
     """One tile: the count, or a dash when a source that it rests on could not be read, or the count with a plus when a source that it rests on holds more than the page reads."""
     if feed.failed & rests_on:
-        return kpi(label, "—", "", "Meternaut cannot read this now.")
+        return kpi(label, "—", "", "This cannot be read now.")
     if feed.cut & rests_on:
         return kpi(label, f"{count}+", "", "There are at least this many, because the page reads only the latest records.")
     return kpi(label, str(count), "", note)
@@ -174,19 +174,19 @@ def _tiles(feed: Feed) -> Safe:
     decided = sum(1 for e in events if e.kind in DECISIONS)
     made = sum(1 for e in events if e.kind == "made")
     found = sum(e.count for e in events)
-    return kpis(_tile(feed, "Decisions", decided, f"It counts the answers to the requests that you may answer, in the last {DAYS} days.", {"plans", "decisions"}),
-                _tile(feed, "Changes made", made, "It counts the changes that Meternaut made in Azure on those requests, with the approver's own rights.", {"plans", "actions"}),
-                _tile(feed, "New findings", found, f"It counts the findings that the search found for the first time in the last {DAYS} days.", {"cases"}), label=f"The last {DAYS} days")
+    return kpis(_tile(feed, "Decisions", decided, f"The answers to the requests that you may answer, in the last {DAYS} days.", {"plans", "decisions"}),
+                _tile(feed, "Changes made", made, "The changes made in Azure on those requests.", {"plans", "actions"}),
+                _tile(feed, "New findings", found, f"The findings that the search found for the first time in the last {DAYS} days.", {"cases"}), label=f"The last {DAYS} days")
 
 
 def history(ctx: Ctx) -> Response:
     since = stamp(ctx.now - dt.timedelta(days=DAYS))
     feed = _events(ctx, since)
-    parts: list[object] = [head("What happened", f"Here is what people decided, what Meternaut changed and checked, and how many new findings there were each day in the last {DAYS} days.")]
+    parts: list[object] = [head("What happened", f"What people decided, what was changed and checked, and how many new findings there were each day in the last {DAYS} days.")]
     if "plans" in feed.failed:
-        parts.append(notice("error", "The history cannot be read", "Meternaut cannot read the requests now. Nothing has changed."))
+        parts.append(notice("error", "The history cannot be read", "The requests cannot be read now."))
     elif feed.failed:
-        parts.append(notice("error", "Part of the history cannot be read", "Meternaut cannot read all of it now, so some lines and counts are missing. Nothing has changed."))
+        parts.append(notice("error", "Part of the history cannot be read", "Not all of it can be read now, so some lines and counts are missing."))
     if not feed.events and not feed.failed:
         parts.append(paragraph(f"Nothing has happened in the last {DAYS} days."))
     else:

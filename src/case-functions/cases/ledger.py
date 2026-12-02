@@ -1,4 +1,4 @@
-"""What the AI checked and learned: the story of one finding, in plain rows, for the page of its request (the rescue plan of 2026-11-30, section 4: "What the AI checked and learned").
+"""The record of one finding: the story of one finding, in plain rows, for the page of its request (the rescue plan of 2026-11-30, section 4: "What the AI checked and learned").
 
 A person who opens a request sees what to decide, and the evidence under it. This is the same record in the order that things happened: what found the resource, what was read, what the AI concluded and
 what spoke against it, what the person said, and what followed (the request of the change that was made after the answer, what Meternaut saw of the resource afterwards, and what the change did). How
@@ -22,7 +22,7 @@ ANSWER_CHANGE = {"approve": "yes, make the change", "decline": "no, do not make 
                  "confirm": "that they confirm the change"}
 DECLINE = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "other": "another reason"}
 CHANGED = ("approved", "running", "done", "unchanged", "verified", "failed", "expired")  # what a brief says of a change that was answered or of a request that Meternaut took back
-RECORDED = ("Your answer is recorded with your name. It has not been shown to change what Meternaut decides next time: that needs an independent comparison of a later decision, and none was made.")
+RECORDED = ("Answers are recorded with the name of the person. No independent comparison of a later decision has been made, so no change in what Meternaut decides is shown.")
 ADVISOR_VIEW = {"named": "On {day}, Azure Advisor's list also named this resource, and no later reading says otherwise. That does not mean that it suggests the same change: nobody has compared the two.",
                 "none": "On {day}, Azure Advisor's list named nothing about this resource, and no later reading says otherwise."}
 
@@ -38,13 +38,13 @@ def _advisor(case: CaseRecord) -> LedgerRow | None:
 
 def _found(brief: Brief, case: CaseRecord) -> LedgerRow:
     if brief.by_code:
-        text = "Azure Advisor listed it. Meternaut's code made it a request, and no AI looked at it."
+        text = "Azure Advisor listed it. No AI looked at it."
     elif case.detector == INVESTIGATION:
-        text = "The AI found it while it looked over the estate."
+        text = "The investigation found it while it looked over the estate."
     elif case.models:
-        text = "A check in Meternaut's own code found it, and two AIs judged it."
+        text = "A built-in check found it, and two reviews judged it."
     else:
-        text = "A check in Meternaut's own code found it."
+        text = "A built-in check found it."
     if case.runs_seen > 1:
         text += f" It has been found in {case.runs_seen} searches."
     return LedgerRow("Found", text, case.first_seen_at)
@@ -72,13 +72,13 @@ def _followed(brief: Brief, plan: PlanRecord | None) -> list[LedgerRow]:
         if seen is not None:
             since, checked = day_text(seen["since"]), day_text(seen.get("checked", seen["since"]))
             if seen["state"] == FOLLOWED_GONE:
-                rows.append(LedgerRow("What followed", f"Azure no longer lists the resource. Meternaut saw that on {since}. It changed nothing."))
+                rows.append(LedgerRow("What followed", f"Azure no longer lists the resource (seen on {since})."))
             elif seen["state"] == FOLLOWED_BACK:
                 rows.append(LedgerRow("What followed", f"The resource was gone on {day_text(seen['goneOn'])}, and Azure lists it again since {since}: something made it again."))
             else:
                 rows.append(LedgerRow("What followed", f"On {checked}, the resource was still in Azure."))
         if isinstance(plan.preconditions, dict) and plan.preconditions.get(REOFFERED):
-            rows.append(LedgerRow("What followed", "Meternaut could make the change itself, so it made a request to approve it."))
+            rows.append(LedgerRow("What followed", "A request to approve the change was made."))
     elif brief.outcome.state in CHANGED:
         rows.append(LedgerRow("What followed", " ".join(line for line in brief.outcome.lines if line), brief.outcome.at))
     return rows
@@ -91,13 +91,13 @@ def rows(brief: Brief, case: CaseRecord | None, plan: PlanRecord | None, decisio
     found: list[LedgerRow] = [_found(brief, case)]
     sources = tuple(dict.fromkeys(fact.source for fact in brief.facts if fact.source))
     if sources:
-        found.append(LedgerRow("Read", f"It read {', '.join(sources)}."))
+        found.append(LedgerRow("Read", f"{', '.join(sources)}."))
     if not brief.by_code and case.recommendation in RECOMMENDED:
-        found.append(LedgerRow("Concluded", f"The AI recommended {RECOMMENDED[case.recommendation]}. {brief.confidence.because}".strip()))
+        found.append(LedgerRow("Concluded", f"The first review recommended {RECOMMENDED[case.recommendation]}. {brief.confidence.because}".strip()))
     if (compared := _advisor(case)) is not None:
         found.append(compared)
     if brief.doubt:
-        found.append(LedgerRow("What the second AI doubted", brief.doubt, ai=True))
+        found.append(LedgerRow("Objection of the second review", brief.doubt, ai=True))
     if plan is not None:
         found.append(LedgerRow("Asked", brief.headline, plan.created_at))
     answers = _answers(plan, decisions)

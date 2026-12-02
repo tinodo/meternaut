@@ -165,25 +165,28 @@ class FromTheAnswerToTheChange(unittest.TestCase):
             with self.subTest(surface):
                 text = read(one)
                 self.assertIn("Scale down the bastion host bastion-one: scale units from 4 to 2", text if surface == "letter" else " ".join(b.text for b in one.blocks))
-                self.assertIn("You are asked whether to scale down the bastion host by lowering scale units from 4 to 2.", text)
-                self.assertIn("Meternaut cannot make this change itself. The owner has not yet allowed Meternaut to change real resources. Your answer is recorded with your name.", text)
-                self.assertIn("The AI named 2 other ways to save on this bastion host.", text)
+                if surface == "page":  # the page has the title, and its buttons say what each answer does
+                    self.assertNotIn("You are asked", text)
+                else:
+                    self.assertIn("You are asked whether to scale down the bastion host by lowering scale units from 4 to 2.", text)
+                self.assertIn("Meternaut cannot make this change. The owner has not yet allowed Meternaut to change real resources.", text)
+                self.assertIn("There are 2 other ways to save on this bastion host.", text)
                 for stock in OLD_STOCK:
                     self.assertNotIn(stock, text)
                 self.assertEqual([], problems(replace(one, name=f"the line off, {surface}")))
         page = read(shown["page"])
-        self.assertIn("Of them, one is the AI's estimate and one is not priced.", page)
-        self.assertIn("For one of them, what would remain is the AI's word, and Meternaut did not check it.", page, "the removal leaves nothing: only the way with an assumed share rests on a number of the AI's")
+        self.assertIn("Of them, one is an estimate and one is not priced.", page)
+        self.assertIn("For one of them, what would remain is an estimate.", page, "the removal leaves nothing: only the way with an assumed share rests on a number that is assumed")
         self.assertNotIn("after each of them", page)
-        self.assertIn("The page shows them: one is the AI's estimate and one is not priced.", read(shown["card"]))
-        self.assertIn("The page shows them: one is the AI's estimate and one is not priced.", read(shown["letter"]))
+        self.assertIn("The page shows them: one is an estimate and one is not priced.", read(shown["card"]))
+        self.assertIn("The page shows them: one is an estimate and one is not priced.", read(shown["letter"]))
         listed = [block.text for block in shown["page"].blocks if block.details and block.kind == "cell"]
         self.assertIn("proposal", listed, "the word of the finding's own proposal (change) is a typed fact, listed in the Details where it was")
         self.assertNotIn(proposals.KEY, listed, "and the ways, which the page says in its own words, are not")
         saves = cells(shown["page"])
         # The removal names a bill line that no tool showed (m9), so it has no figure and keeps the reason that code gave, and the cell says it: it used to say "Not priced" and no more.
         self.assertEqual(saves[saves.index("Saves a month") + 3::3][:2], ["about $161 to $192, the AI's estimate", f"Not priced {proposals.not_priced('lines')}"], "an estimate says so in its cell")
-        self.assertIn("A saving that is the AI's estimate rests on a share of the cost that the AI assumed, and Meternaut did not check that share.", page)
+        self.assertIn("A saving marked as an estimate rests on an assumed share of the cost.", page)
         self.assertNotIn("capacity units", page, "the words of the kind are those of its own property")
         table = cells(shown["page"])
         start = table.index("Saved, a month") + 1
@@ -203,24 +206,27 @@ class FromTheAnswerToTheChange(unittest.TestCase):
                 with self.subTest(surface):
                     text = read(one)
                     self.assertIn("Scale down the bastion host bastion-one: scale units from 4 to 2", " ".join(b.text for b in one.blocks))
-                    self.assertIn(f"You are asked whether to let Meternaut scale down the bastion host bastion-one in resource group {REAL_GROUP} by lowering scale units from 4 to 2.", text)
+                    if surface == "page":  # the page has the title, and its first button says what the answer does
+                        self.assertNotIn("You are asked", text)
+                    else:
+                        self.assertIn(f"You are asked whether to scale down the bastion host bastion-one in resource group {REAL_GROUP} by lowering scale units from 4 to 2.", text)
                     self.assertIn("At the rate of the last 7 days this bastion host costs about $202 a month for what the change would shrink.", text, "the figure says what it rests on, as the request that asked did")
-                    self.assertIn("The page shows them: one is the AI's estimate and one is not priced." if surface != "page" else "Of them, one is the AI's estimate and one is not priced.", text)
+                    self.assertIn("The page shows them: one is an estimate and one is not priced." if surface != "page" else "Of them, one is an estimate and one is not priced.", text)
                     self.assertIn(brief_mod.plain_sentences(said.undo if surface == "page" else said.short_undo, 200 if surface != "page" else 1000), text)
                     if surface != "page":
-                        self.assertIn("It cannot promise that nothing else changes.", text, "the card and the letter keep the caveat: a cut by whole sentences never drops it")
+                        self.assertIn(said.short_change, text, "the card and the letter keep the sentence of what is sent: a cut by whole sentences never drops it")
                     else:
-                        self.assertIn("Meternaut cannot promise that nothing else changes.", text)
-                        self.assertIn("Azure checks your rights, starts the change right then and may need a few minutes to finish it.", text)
+                        self.assertIn("A property that Azure does not show when it is read is not sent.", text)
+                        self.assertIn("Azure carries out the update in the background and may need minutes.", text)
                         self.assertNotIn("makes the change right then", text)
-                    for stock in OLD_STOCK + ("Meternaut cannot make this change itself",):
+                    for stock in OLD_STOCK + ("Meternaut cannot make this change",):
                         self.assertNotIn(stock, text)
-                    self.assertNotRegex(text, r"(?i)\byou do it\b", "Meternaut makes the change with the approver's permissions: no surface also says that the approver does it")
+                    self.assertNotRegex(text, r"(?i)\byou do it\b", "no surface says who makes the change, and none says that the approver does it")
                     self.assertEqual([], problems(replace(one, name=f"the line on, {surface}")))
             terms = [(block.text, block.kind) for block in asked["page"].blocks if block.kind in ("term", "value") and not block.details]
-            self.assertEqual([text for text, kind in terms if kind == "term"], ["What changes", "Who does it", "Checked again", "What could go wrong", "Undo"])
+            self.assertEqual([text for text, kind in terms if kind == "term"], ["What changes", "Checked again", "What could go wrong", "Undo"])
             self.assertEqual([text for text, kind in terms if kind == "value"][0], said.change)
-            self.assertTrue([text for text, kind in terms if kind == "value"][1].startswith("Meternaut makes the change, with your own permissions."), "who does it: one story")
+            self.assertEqual([text for text, kind in terms if kind == "value"][1], said.rechecked, "no row says who does it: the second row is what is read again")
             self.assertIn(said.rechecked, [text for text, kind in terms])
             self.assertIn(said.risk, [text for text, kind in terms])
             self.assertIn(said.undo, [text for text, kind in terms])
@@ -263,9 +269,9 @@ class FromTheAnswerToTheChange(unittest.TestCase):
         for surface, one in surfaces(world, plan).items():
             with self.subTest(surface):
                 text = read(one)
-                self.assertIn("The AI named no setting that Meternaut could check, so it has nothing to change here. Your answer is recorded with your name.", text)
+                self.assertIn("Meternaut cannot make this change. No setting to lower was named.", text)
                 self.assertNotIn("did not name a setting", text, "the AI did name one: code dropped it")
-                self.assertNotIn("is not one, so it has nothing to change here", text, "code did not find that the setting was no count")
+                self.assertNotIn("is not a count of units", text, "code did not find that the setting was no count")
                 self.assertEqual([], problems(replace(one, name=f"a setting that no tool showed, {surface}")))
 
     def test_the_confirm_step_is_said_on_the_page_and_on_the_card_with_the_nouns_and_the_numbers_of_the_request(self):
@@ -278,14 +284,15 @@ class FromTheAnswerToTheChange(unittest.TestCase):
             self.assertEqual(reply.status, 200, "approving asks once more before anything is signed in")
             self.assertEqual(reply.headings(1), ["Confirm this change"])
             self.assertEqual([node.text() for node in reply.main.find_all("strong")], ["Scale down the bastion host bastion-one: scale units from 4 to 2."], "the title has its own line, and the line ends with a full stop")
-            self.assertIn("This changes a real resource. Nothing is changed until you confirm here.", reply.main.text())
+            self.assertIn("This changes a real resource.", reply.main.text())
+            self.assertNotIn("Nothing is changed", reply.main.text())
             self.assertEqual(reply.main.text().count("This changes a real resource"), 1, "said once: the lead says it and the notice under it does not")
             self.assertIn("You see this because you asked to approve a change to a real resource, and every change to a real resource asks once more.", reply.content, "the foot is true of this change, which can be undone")
-            self.assertIn("Meternaut does not know what a lower number takes away from what uses the bastion host.", reply.main.find("div", class_="notice warning").text())
+            self.assertIn("It is not known what the lower number takes away from what uses the bastion host.", reply.main.find("div", class_="notice warning").text())
             self.assertEqual((console.delegate.begins, world.store.decisions_of_plan(plan.plan_id)), ([], []), "nothing is recorded and no sign-in starts at the first press")
             card = tfs.card_of(tfs.shown(world, plan))
             texts = {item["id"]: item["text"] for item in tfs.by_id(card).values() if isinstance(item, dict) and "text" in item}
-            self.assertEqual(texts["sure-text"], f"This changes a real resource: the bastion host bastion-one in resource group {REAL_GROUP}. Nothing is changed until you press Yes.")
+            self.assertEqual(texts["sure-text"], f"This changes a real resource: the bastion host bastion-one in resource group {REAL_GROUP}.")
 
     def test_a_change_that_azure_also_changed_something_else_for_is_done_with_a_difference_on_the_page_the_card_and_the_letter(self):
         with mock.patch.object(gates, "REAL_CHANGES_ALLOWED", True):
@@ -337,7 +344,7 @@ class FromTheAnswerToTheChange(unittest.TestCase):
                 self.assertEqual([row.removeprefix("Review and decide (").removeprefix("Review (").removesuffix(")") for row in rows], [title], "the Decisions page")
                 lane = console_of(world, plan, mine).get("/").main.text()
                 self.assertNotIn("proposes no change", lane, "the lane of a request that asks does not say that nothing is proposed, over a row that says what the AI proposes")
-                self.assertIn("Each of these is a change that Meternaut would make in Azure after you approve it." if on else "Meternaut makes no change for these. Your answer to each is recorded with your name.", lane)
+                self.assertIn("Changes to Azure that wait for your approval." if on else "A saving here is an estimate.", lane)
 
     def test_the_same_act_carries_the_same_risk_whether_the_line_of_the_owner_is_off_or_on(self):
         # With the line off the request is advice about the act and said "High risk if you act" for a kind that others share, where the change that Meternaut makes of the same finding said "Medium risk":
@@ -383,7 +390,7 @@ class FromTheAnswerToTheChange(unittest.TestCase):
         page = console.get(f"/ok/{old.plan_id}")
         text = page.main.text()
         self.assertIn(brief_mod.TAKEN_BACK["upgraded"], text)
-        self.assertIn("Nothing was changed in Azure.", text)
+        self.assertNotIn("Nothing was changed", text)
         (pointer,) = [a for a in page.main.find_all("a") if a.attrs.get("href") == f"/ok/{new.plan_id}"]
         self.assertEqual(pointer.text(), "Scale down the bastion host bastion-one: scale units from 4 to 2", "the same title as the request that it replaces")
         feed = console.get("/history").main.text()
@@ -409,7 +416,7 @@ class FromTheAnswerToTheChange(unittest.TestCase):
         self.assertIn(brief_mod.TAKEN_BACK["changed"], feed)
         self.assertNotIn("request to look at a finding", feed, "a change that was taken back is a line of its own")
         asks = read(Rendered("page", "page", blocks_of_html(console.get(f"/ok/{new.plan_id}").text)))
-        self.assertIn(f"Meternaut cannot make this change itself. {proposals.CANNOT['mismatch']} Your answer is recorded with your name.", asks)
+        self.assertIn(f"Meternaut cannot make this change. {proposals.CANNOT['mismatch']}", asks)
 
     def test_a_request_closed_for_a_do_not_touch_mark_is_a_row_of_the_history_in_the_words_of_a_request_and_its_page_says_left_alone(self):
         with mock.patch.object(gates, "REAL_CHANGES_ALLOWED", True):
@@ -420,7 +427,7 @@ class FromTheAnswerToTheChange(unittest.TestCase):
         self.assertEqual((taken.plan_id, new, taken.preconditions["takenBack"]), (old.plan_id, None, "left-alone"), "nobody is asked about it any more, and no request takes its place")
         console = console_of(world, old, world.store.case_get(old.case_id))
         request_words, note_words = brief_mod.TAKEN_BACK["left-alone-request"], brief_mod.TAKEN_BACK["left-alone"]
-        self.assertEqual(request_words, "Meternaut closed this request, because a person marked the resource do-not-touch.")
+        self.assertEqual(request_words, "Closed: a person marked the resource do-not-touch.")
         feed = console.get("/history").main.text()
         self.assertIn("Scale down the bastion host bastion-one: scale units from 4 to 2", feed)
         self.assertIn(request_words, feed, "people were asked about this request: its closing is a row, in the words of a request")
@@ -443,7 +450,7 @@ class FromTheAnswerToTheChange(unittest.TestCase):
             with self.subTest(surface):
                 text = read(one)
                 self.assertIn("Scale down the bastion host bastion-one: retention days from 30 to 7", " ".join(block.text for block in one.blocks))
-                self.assertIn("Meternaut only lowers a count of units, and retention days is not one, so it has nothing to change here. Your answer is recorded with your name.", text)
+                self.assertRegex(text, r"(?i)Meternaut cannot make this change\. retention days is not a count of units\.")
                 self.assertNotIn("did not name a setting", text, "the AI did name one: code dropped it")
                 self.assertEqual([], problems(replace(one, name=f"a setting that is no count, {surface}")))
 
@@ -459,8 +466,12 @@ class FromTheAnswerToTheChange(unittest.TestCase):
             self.assertEqual(plan.title, f"Scale down the worker pool pool-one in resource group {REAL_GROUP}: sku capacity from 3 to 2")
             for surface, one in surfaces(world, plan).items():
                 with self.subTest(surface):
-                    self.assertIn("You are asked whether to let Meternaut scale down the worker pool pool-one in resource group", read(one))
-                    self.assertIn("by lowering sku capacity from 3 to 2.", read(one))
+                    if surface == "page":
+                        self.assertIn("Scale down the worker pool pool-one: sku capacity from 3 to 2", " ".join(b.text for b in one.blocks))
+                        self.assertIn("Lowers sku capacity from 3 to 2 on the worker pool pool-one in resource group", read(one))
+                    else:
+                        self.assertIn("You are asked whether to scale down the worker pool pool-one in resource group", read(one))
+                        self.assertIn("by lowering sku capacity from 3 to 2.", read(one))
             read_before = json.loads(json.dumps(world.arm.get(shown["id"])))
             world.approve(plan)
             done = execute(world.services(plan, TOKEN), world.store.action_get(plan.plan_id), approved_digest=plan.digest)

@@ -37,7 +37,7 @@ class MovingADiskOneTierDown(unittest.TestCase):
                 plan = world.plan(resource, "disk", "change", cost=20.0)
                 self.assertEqual((plan.family, plan.target), ("change-disk-tier", {"skuName": target, "fromSkuName": sku}))
                 self.assertEqual(plan.title, f"Move a managed disk to {tier_words(target)} in resource group meternaut-fam-rg")
-                self.assertIn(f"from {tier_words(sku)} to {tier_words(target)}, with your own permissions. It changes nothing else: not the data and not the size.", plan.what_changes)
+                self.assertIn(f"from {tier_words(sku)} to {tier_words(target)}. The data and the size stay.", plan.what_changes)
                 self.assertIn("The disk is not attached to anything, so nothing stops while it changes.", plan.what_changes)
                 self.assertIn("lower limits on operations and throughput", plan.could_go_wrong)
                 self.assertIn("twice a day", plan.could_go_wrong)
@@ -88,7 +88,7 @@ class MovingADiskOneTierDown(unittest.TestCase):
         self.assertEqual((plan.saving_usd_month, plan.waiting_costs_usd_day), (None, None))
         shown = brief.build_brief(case, plan, None, (), now=fs.NOW, may_answer=True)
         self.assertEqual((shown.saving.monthly, shown.saving.level), (None, ""))
-        self.assertIn("Meternaut does not read the price list, so it claims no figure for this change", shown.saving.why_none)
+        self.assertIn("the price list is not read, so no figure is given for this change", shown.saving.why_none)
 
     def test_a_disk_that_is_attached_to_a_machine_of_the_planting_that_is_stopped_and_released_can_be_moved(self):
         world = World()
@@ -252,8 +252,10 @@ class DeletingWhatNothingUses(unittest.TestCase):
                 self.assertEqual((plan.family, plan.title), ("delete-idle-resource", f"{title} in resource group meternaut-fam-rg"))
                 self.assertEqual(plan.target, {})
                 self.assertEqual(plan.preconditions["resourceType"], fs.KINDS[kind][2])
-                self.assertIn("When you approve, Meternaut deletes the", plan.what_changes)
-                self.assertIn("with your own permissions", plan.what_changes)
+                noun = DELETE_WORDING[fs.KINDS[kind][2]].noun
+                self.assertTrue(plan.what_changes.startswith(f"Deletes the {noun} named "), plan.what_changes)
+                self.assertIn("The resource is read again before the delete, and the delete goes on only if", plan.what_changes)
+                self.assertNotIn("own permissions", plan.what_changes)
                 for state in IN_USE[kind]:
                     with self.subTest(kind=kind, in_use=state):
                         busy = World()
@@ -284,7 +286,8 @@ class DeletingWhatNothingUses(unittest.TestCase):
                     done = world.run(plan)
                     self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
                     self.assertEqual(world.arm.writes(), [])
-                    self.assertIn("Nothing was changed", done.action.result)
+                    noun = DELETE_WORDING[fs.KINDS[kind][2]].noun
+                    self.assertTrue(done.action.result.startswith(f"The {noun} was not changed: "), done.action.result)
                     self.assertEqual(world.state(plan), ("open", "withdrawn", "awaiting_ok"))
 
     def test_a_kind_that_is_not_on_the_closed_list_has_no_family_and_so_no_plan(self):

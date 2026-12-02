@@ -18,36 +18,34 @@ CASES = {
     "delete-disk": dict(
         kind="disk", detector="orphan-managed-disk", resource=lambda: fs.disk(sku="StandardSSD_LRS"),
         title="Delete an unattached managed disk in resource group meternaut-fam-rg",
-        what_changes=("When you approve, Meternaut deletes the disk named planted-disk-1 in resource group meternaut-fam-rg (subscription bbbbbbbb) with your own "
-                      "permissions. It changes nothing else. Right before it deletes, it reads the resource again and stops unless the resource is still unattached or unassigned, "
-                      "still carries the tag that marks it as planted by Meternaut, is still in this resource group and has no management lock."),
+        what_changes=("Deletes the disk named planted-disk-1 in resource group meternaut-fam-rg (subscription bbbbbbbb). The resource is read again before the delete, and the delete goes on "
+                      "only if the resource is still unattached or unassigned, still carries the tag that marks it as planted by Meternaut, is still in this resource group and has no "
+                      "management lock."),
         undo="A deleted disk cannot be restored and its data is lost. A new disk with the same name can be made, empty.",
         observed="Azure Resource Graph lists the resource as unattached or unassigned and as planted by Meternaut.",
         headline="Delete the unattached disk planted-disk-1 in group meternaut-fam-rg",
-        change="Azure deletes the disk planted-disk-1 in resource group meternaut-fam-rg. Nothing else changes.",
-        rechecked=("Right before it acts, Meternaut reads the disk again. It stops unless the disk is still unattached, still tagged as planted by Meternaut, still in this resource "
-                   "group and not locked."),
+        change="Deletes the disk planted-disk-1 in resource group meternaut-fam-rg.",
+        rechecked="Right before the delete: it is still unattached, in this resource group and not locked.",
         risk="If something still uses the disk, that use stops, and the data on it is lost for good.",
         brief_undo="A deleted disk cannot be restored. A new, empty disk can be made.",
         resource_type="microsoft.compute/disks"),
     "delete-public-ip": dict(
         kind="ip", detector="orphan-public-ip", resource=lambda: fs.simple("ip"),
         title="Delete an unassigned public IP address in resource group meternaut-fam-rg",
-        what_changes=("When you approve, Meternaut deletes the public IP address named planted-ip-1 in resource group meternaut-fam-rg (subscription bbbbbbbb) with "
-                      "your own permissions. It changes nothing else. Right before it deletes, it reads the resource again and stops unless the resource is still unattached or "
-                      "unassigned, still carries the tag that marks it as planted by Meternaut, is still in this resource group and has no management lock."),
+        what_changes=("Deletes the public IP address named planted-ip-1 in resource group meternaut-fam-rg (subscription bbbbbbbb). The resource is read again before the delete, and "
+                      "the delete goes on only if the resource is still unattached or unassigned, still carries the tag that marks it as planted by Meternaut, is still in this resource "
+                      "group and has no management lock."),
         undo="A deleted public IP address cannot be restored. The address is released and may not be given again. A new one can be made.",
         observed="Azure Resource Graph lists the resource as unattached or unassigned and as planted by Meternaut.",
         headline="Delete the unassigned public IP address planted-ip-1 in group meternaut-fam-rg",
-        change="Azure deletes the public IP address planted-ip-1 in resource group meternaut-fam-rg. Nothing else changes.",
-        rechecked=("Right before it acts, Meternaut reads the public IP address again. It stops unless the public IP address is still unassigned, still tagged as planted by Meternaut, "
-                   "still in this resource group and not locked."),
+        change="Deletes the public IP address planted-ip-1 in resource group meternaut-fam-rg.",
+        rechecked="Right before the delete: it is still unassigned, in this resource group and not locked.",
         risk="If something still points at the address, that traffic stops, and the same address may not be given again.",
         brief_undo="A deleted public IP address cannot be restored. The address is released, and a new one can be made.",
         resource_type="microsoft.network/publicipaddresses"),
 }
-COULD_GO_WRONG = ("If something still uses the resource, that use stops. The re-check stops the change when anything is attached or assigned. If your account may not delete the resource, "
-                  "Azure refuses and nothing changes. The Skeptic role raised 2 objections: they are in the notebook.")
+COULD_GO_WRONG = ("If something still uses the resource, that use stops. Azure refuses if your account may not delete the resource. "
+                  "The second review raised 2 objections. They are in the notebook.")
 
 
 class TheFirstTwoFamiliesSayWhatTheySaid(unittest.TestCase):

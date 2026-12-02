@@ -68,7 +68,7 @@ HELD_CASES = 300  # the latest cases of each of those statuses that settle reads
 HELD_ANSWERS = 200  # the latest plans that settle looks at for the answers that people gave lately (the number that advise reads)
 HELD_NEW = 50  # the most held requests that one Watch makes: a Watch that finds more makes the rest at the next one
 PROMOTE_NEW = 5  # the most held requests of findings that an automation manages that one Watch turns into ordinary requests (Approvals.settle): the rest wait, and no person gets a burst of them
-HELD_NO_APPROVAL = "This finding is held back, so there is no request to approve. Nothing is approved."
+HELD_NO_APPROVAL = "This finding is held back, so there is no request to approve."
 # And no more than ADVICE_OPEN_MAX (cases/models.py) requests wait at the same time for a finding that the AIs did not settle, unless a finding is worth more than the smallest of them, which is then asked
 # about all the same, up to ADVICE_OPEN_HARD: nothing is asked about beyond that, whatever it is worth (a finding that both AIs agree on and that code re-checked is not held by either: places_full). What
 # is not asked about waits, shown as held (`waiting`), and a request is made for it when a place is free, the dearest first.
@@ -191,10 +191,10 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
     by_advisor = case.detector == ADVISOR  # Azure Advisor's own recommendation, made by code: no AI looked at it
     automated = "" if held or own_group(case, settings) else brief.automation_since(case, now)
     every = brief.automation_every(case) if automated else 0
-    judged = ("Judged: no AI looked at it. It is Azure Advisor's own recommendation, and Meternaut has not checked it." if by_advisor else
-              "Judged: a check by code holds it back from a request, so nobody was asked to approve anything." if held else
-              "Judged: two AI reviewers agree that this looks wasted, and code checked again the numbers that the first one cited." if case.status == "proposed" else
-              "Judged: the AI reviewers did not settle it, or a check by code held it back, so a person has to decide.")
+    judged = ("Azure Advisor's own recommendation. No AI looked at it." if by_advisor else
+              "A check held it back from a request." if held else
+              "Two reviews agree that this looks wasted, and the numbers that the first one cited match Azure." if case.status == "proposed" else
+              "The reviews did not settle it, or a check held it back, so a person has to decide.")
     return plan_digest.sealed(PlanRecord(
         plan_id=new_id(), case_id=case.case_id, family=ADVISE, resource_id=case.resource_id, resource_name=clean_text(case.resource_name, 120),
         resource_group=clean_text(case.resource_group, 90), subscription_id=case.subscription_id, code="",
@@ -236,13 +236,13 @@ class Approvals:
             return None, DecideResult(False, "error", "That answer is not one of the answers on the page.")
         plan = self.store.plan_get(plan_id)
         if plan is None:
-            return None, DecideResult(False, "refused_state", "This request does not exist. Nothing is approved.")
+            return None, DecideResult(False, "refused_state", "This request does not exist.")
         advice = plan.family == ADVISE
         # A change is approved by a named approver. An advise plan only records an opinion, so the owner may answer it too, and so may a person that a step of its ladder was delivered to (models.may_answer).
         if not may_answer(principal, plan, lambda: escalated_to(self.store.escalations_of(plan.plan_id), principal.oid)):
             return None, DecideResult(False, "refused_role", "Meternaut cannot take your OK on this request.")
         if plan.state == "expired":  # the stored word for a request that Meternaut took back: no clock ends a request (AGENTS.md rule 38)
-            return None, DecideResult(False, "expired", "Meternaut took this request back, so it cannot be answered. Nothing has changed.", plan)
+            return None, DecideResult(False, "expired", "This request was taken back, so it cannot be answered.", plan)
         if plan.state not in ("open", HELD):
             return None, DecideResult(False, "refused_state", f"This request is {_words(plan.state)}. Nothing more can be recorded.", plan)
         if plan.state == HELD and decision in ("approve", "confirm"):
@@ -250,7 +250,7 @@ class Approvals:
         if decision in ("approve", "confirm") and switches.pulled(self.store, *(("all",) if advice else ("all", "changes"))):  # no change is made for advice, so only the full stop holds it
             return None, DecideResult(False, "refused_paused", PAUSED_ADVICE if advice else PAUSED_MESSAGE, plan)
         if (code or "").strip().upper() != plan.code:
-            return None, DecideResult(False, "refused_code", "This request changed. Nothing is approved. A new message will bring the new request and its code.")
+            return None, DecideResult(False, "refused_code", "This request changed. A new message brings the new request and its code.")
         return plan, None
 
     def decide(self, principal: Principal, plan_id: str, decision: str, code: str, nonce: str, note: str = "", reason: str = "") -> DecideResult:
@@ -260,48 +260,48 @@ class Approvals:
         try:
             return self._decide(principal, plan_id, decision, code, nonce, clean_text(note, 300), now, reason)
         except StoreError:
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing is approved. Try again in a few minutes.")
+            return DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes.")
 
     def _decide(self, principal: Principal, plan_id: str, decision: str, code: str, nonce: str, note: str, now: dt.datetime, reason: str = "") -> DecideResult:
         if decision == "approve":
             known = self.store.plan_get(plan_id)
             if known is None or known.family != ADVISE:
-                return DecideResult(False, "error", "A change is approved on the page of its request, not here. Nothing is approved.")
+                return DecideResult(False, "error", "A change is approved on the page of its request, not here.")
         plan, refusal = self._gate(principal, plan_id, decision, code, now)
         if refusal is not None or plan is None:
             return refusal or DecideResult(False, "error", "")
         if decision == "confirm":
             return self._confirm(principal, plan, nonce, note, now)
         if not self.store.nonce_use(nonce, principal.oid, plan.plan_id):
-            return DecideResult(False, "error", "This form is no longer valid. Open the link in the message again. Nothing is approved.", plan)
+            return DecideResult(False, "error", "This form is no longer valid. Open the link in the message again.", plan)
         record = DecisionRecord(plan_id=plan.plan_id, approver_oid=principal.oid, approver_name=clean_text(principal.name, 80), decision=decision,
                                 at=stamp(now), plan_code=plan.code, note=note, reason=reason if decision == "decline" and reason in DECLINE_REASONS else "")
         if not self.store.decision_put(record):
             return DecideResult(False, "duplicate", "You answered this request already. Your answer stands.", plan)
         if decision == "ask":
-            return DecideResult(True, "asked", "Recorded with your name. It approves nothing. The request stays open.", plan)
+            return DecideResult(True, "asked", "Recorded. The request stays open.", plan)
         if decision == "later":
             if plan.state == HELD:  # a held finding has no request that can be put off, and nobody to pass it on to
-                return DecideResult(True, "later", "Noted. Nothing is approved. The finding stays held back, in your list.", plan)
+                return DecideResult(True, "later", "Noted. The finding stays held back, in your list.", plan)
             self._ladder(plan, "snooze", principal, now)
-            return DecideResult(True, "later", "Noted. Nothing is approved. The request stays open, in your list. If nobody answers it, it goes on to the next person.", plan)
+            return DecideResult(True, "later", "Noted. The request stays open, in your list. If nobody answers it, it goes on to the next person.", plan)
         if decision == "decline":
             plan = _plan_with(plan, state="declined", **_answered(plan, now))
             self.store.plan_put(plan)
             self._set_case(plan.case_id, "declined")
-            return DecideResult(True, "declined", "Declined. Nothing has changed.", plan)
+            return DecideResult(True, "declined", "Declined.", plan)
         if decision == "approve":  # only the answer of an advise plan gets here: worth acting on, and nothing is changed in Azure
             plan = _plan_with(plan, state="consumed")
             self.store.plan_put(plan)
             self._set_case(plan.case_id, "acknowledged")
-            return DecideResult(True, "acknowledged", "Recorded: worth acting on. Nothing was changed in Azure.", plan)
+            return DecideResult(True, "acknowledged", "Recorded: worth acting on.", plan)
         if plan.family == ADVISE and plan.state != HELD:  # nobody's answer ends a request that is passed on: it goes to the next person at once, and stays open (cases/escalation.py)
             self._ladder(plan, "pass", principal, now)
-            return DecideResult(True, "not_mine", "Recorded: this is not yours. Meternaut passes the request on to the next person. Nothing is approved.", plan)
+            return DecideResult(True, "not_mine", "Recorded: this is not yours. The request goes on to the next person.", plan)
         plan = _plan_with(plan, state="withdrawn", **_answered(plan, now))
         self.store.plan_put(plan)
         self._set_case(plan.case_id, "needs_human")
-        return DecideResult(True, "not_mine", "Recorded: this resource is not yours. Nothing is approved.", plan)
+        return DecideResult(True, "not_mine", "Recorded: this resource is not yours.", plan)
 
     def _ladder(self, plan: PlanRecord, kind: str, principal: Principal, now: dt.datetime) -> None:
         """Keeps a put-off ("later") or a pass-on ("not mine") of a person for the ladder of the request (cases/escalation.py): the ladder reads it, and the page shows it."""
@@ -313,7 +313,7 @@ class Approvals:
         in Azure and needs no sign-in to it: the change is made by a second person, who approves the plan with their own sign-in. Refused for a plan that needs one person only, for a plan
         whose digest is not the one that its fields give, for a request that fewer than two people can approve, and for a plan that somebody confirmed already."""
         if not twopeople.needs(plan):
-            return DecideResult(False, "refused_state", "This request does not need a second person, so there is nothing to confirm. Nothing was recorded.", plan)
+            return DecideResult(False, "refused_state", "This request does not need a second person, so there is nothing to confirm.", plan)
         problem = plan_digest.problem(plan, plan.digest)
         if problem:
             return DecideResult(False, "refused_code", plan_digest.refusal(problem), plan)
@@ -323,14 +323,14 @@ class Approvals:
         if found.stage == "mine":
             return DecideResult(False, "duplicate", "You confirmed this request already. Your confirmation stands.", plan)
         if found.stage == "second":
-            return DecideResult(False, "refused_state", f"{found.by} confirmed this request already. A second person approves it now, so nothing more is needed here. Nothing was recorded.", plan)
+            return DecideResult(False, "refused_state", f"{found.by} confirmed this request already. A second person approves it now, so nothing more is needed here.", plan)
         if not self.store.nonce_use(nonce, principal.oid, plan.plan_id):
-            return DecideResult(False, "error", "This form is no longer valid. Open the link in the message again. Nothing is approved.", plan)
+            return DecideResult(False, "error", "This form is no longer valid. Open the link in the message again.", plan)
         record = DecisionRecord(plan_id=plan.plan_id, approver_oid=principal.oid, approver_name=clean_text(principal.name, 80), decision="confirm", at=stamp(now), plan_code=plan.code,
                                 note=note, plan_digest=plan.digest)
         if not self.store.decision_put(record):
             return DecideResult(False, "duplicate", "You answered this request already. Your answer stands.", plan)
-        return DecideResult(True, "confirmed", "Recorded: you confirmed this request. It changes nothing. A second person has to approve it.", plan)
+        return DecideResult(True, "confirmed", "Recorded: you confirmed this request. A second person has to approve it.", plan)
 
     def check_approve(self, principal: Principal, plan_id: str, code: str) -> tuple[PlanRecord | None, DecideResult | None]:
         """The checks before an approval is recorded, without a one-time token: the person, the plan's state and expiry, the switches and the plan code, and for a change that needs two
@@ -338,7 +338,7 @@ class Approvals:
         try:
             return self._second(*self._no_advice(*self._gate(principal, plan_id, "approve", code, self.clock())), principal)
         except StoreError:
-            return None, DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing is approved. Try again in a few minutes.")
+            return None, DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes.")
 
     def check_form(self, principal: Principal, plan_id: str, code: str, nonce: str) -> tuple[PlanRecord | None, DecideResult | None]:
         """The checks of the approve form, in the order of every other answer: the person, the plan, the switches, the plan code, for a change that needs two people the confirmation
@@ -348,10 +348,10 @@ class Approvals:
             if refusal is not None or plan is None:
                 return None, refusal or DecideResult(False, "error", "")
             if not self.store.nonce_use(nonce, principal.oid, plan.plan_id):
-                return None, DecideResult(False, "error", "This form is no longer valid. Open the link in the message again. Nothing is approved.", plan)
+                return None, DecideResult(False, "error", "This form is no longer valid. Open the link in the message again.", plan)
             return plan, None
         except StoreError:
-            return None, DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing is approved. Try again in a few minutes.")
+            return None, DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes.")
 
     def _second(self, plan: PlanRecord | None, refusal: DecideResult | None, principal: Principal) -> tuple[PlanRecord | None, DecideResult | None]:
         """A change that needs two people is approved only by a person who did not confirm it, after a confirmation of this exact plan (cases/twopeople.py)."""
@@ -366,7 +366,7 @@ class Approvals:
         """An advise plan makes no change in Azure, so there is no sign-in to Azure for it: it is answered on its page. A plan of a change has to be sealed: its digest is there and is the
         one that its fields give (cases/families/digest.py)."""
         if plan is not None and plan.family == ADVISE:
-            return None, DecideResult(False, "refused_state", "This request makes no change in Azure, so there is no change to approve. Answer it on its page. Nothing is approved.", plan)
+            return None, DecideResult(False, "refused_state", "This request makes no change in Azure, so there is no change to approve. Answer it on its page.", plan)
         if plan is not None and refusal is None:
             problem = plan_digest.problem(plan, plan.digest)
             if problem:
@@ -381,26 +381,26 @@ class Approvals:
         try:
             return self._stepup(principal, plan_id, code, resource_id)
         except StoreError:
-            return None, None, DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing was changed.")
+            return None, None, DecideResult(False, "error", "The records cannot be reached right now.")
 
     def _stepup(self, principal: Principal, plan_id: str, code: str, resource_id: str) -> tuple[PlanRecord | None, ActionRecord | None, DecideResult | None]:
         plan = self.store.plan_get(plan_id)
         if plan is None:
-            return _refused_stepup("refused_state", "This request does not exist. Nothing was changed.")
+            return _refused_stepup("refused_state", "This request does not exist.")
         if not principal.has("approver") or principal.oid.lower() not in {a.lower() for a in plan.approvers}:
-            return _refused_stepup("refused_role", "Meternaut cannot take your OK on this request.")
+            return _refused_stepup("refused_role", "You cannot answer this request.")
         if plan.state != "approved":
             return _refused_stepup("refused_state", f"This request is {_words(plan.state)}. Nothing more can be recorded.", plan)
         if switches.pulled(self.store, "all", "changes"):
             return _refused_stepup("refused_paused", PAUSED_MESSAGE, plan)
         if (code or "").strip().upper() != plan.code or plan.resource_id != resource_id:
-            return _refused_stepup("refused_code", "This request changed. Nothing was changed. A new message will bring the new request and its code.", plan)
+            return _refused_stepup("refused_code", "This request changed. A new message brings the new request and its code.", plan)
         mine = principal.oid.lower()
         if not any(d.decision == "approve" and d.plan_code == plan.code and d.plan_digest == plan.digest and d.approver_oid.lower() == mine for d in self.store.decisions_of_plan(plan_id)):
-            return _refused_stepup("refused_state", "Your OK on this request is not recorded. Nothing was changed.", plan)
+            return _refused_stepup("refused_state", "Your OK on this request is not recorded.", plan)
         action = self.store.action_get(plan_id)
         if action is None or action.plan_id != plan.plan_id or action.state != "queued" or not action.step_up:
-            return _refused_stepup("refused_state", "The change of this request does not wait for an extra sign-in check. Nothing was changed.", plan)
+            return _refused_stepup("refused_state", "The change of this request does not wait for an extra sign-in check.", plan)
         return plan, action, None
 
     def close_waiting(self, plan: PlanRecord, action: ActionRecord, text: str) -> ActionRecord:
@@ -447,8 +447,7 @@ class Approvals:
             action = ActionRecord(plan_id=plan.plan_id, case_id=plan.case_id, family=plan.family, resource_id=plan.resource_id, state="queued",
                                   queued_at=stamp(now), correlation_id=uuid.uuid4().hex, plan_digest=plan.digest)
             if not self.store.action_claim(action):
-                return DecideResult(False, "refused_state", "This request is being approved at this moment, by you in another window or by somebody else. "
-                                                            "Nothing was changed by this answer.", plan), None
+                return DecideResult(False, "refused_state", "This request is being approved at this moment, by you in another window or by somebody else.", plan), None
             claimed = True
             if twopeople.needs(plan):
                 # The last look, after the claim: the confirmation of somebody else must be there for this exact plan right now (a person may have withdrawn theirs while this one signed in).
@@ -460,7 +459,7 @@ class Approvals:
                                     at=stamp(now), plan_code=plan.code, note=clean_text(note, 300), plan_digest=plan.digest)
             if not self.store.decision_put(record):
                 self.store.action_release(plan.plan_id)  # this person's earlier answer stands; the claim must not block another approver
-                return DecideResult(False, "duplicate", "You answered this request already. Your answer stands. Nothing has changed.", plan), None
+                return DecideResult(False, "duplicate", "You answered this request already. Your answer stands.", plan), None
             plan = _plan_with(plan, state="approved")
             self.store.plan_put(plan)
             self._set_case(plan.case_id, "approved")
@@ -471,7 +470,7 @@ class Approvals:
                     self.store.action_release(plan.plan_id)  # a claim that no change follows must not block the next try
                 except StoreError:
                     pass
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing was changed. Try again in a few minutes.", plan), None
+            return DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes.", plan), None
 
     def supersede(self) -> list[PlanRecord]:
         """Takes back, with the reason `group` (stored as expired, ending now), the open advice requests of the resources that an open group request stands for, other than the group's own, and the
