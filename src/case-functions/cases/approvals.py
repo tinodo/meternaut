@@ -79,6 +79,7 @@ SETTING = ChangeSetting.name  # the family that lowers a number of a resource in
 UNUSED = DeleteUnusedResource.name  # the family that deletes what nothing uses in a group that the owner listed (cases/families/real_delete.py)
 REOFFER_LOOK = 400  # the latest plans that `reoffer` looks through for advice that a person answered "worth acting on"
 REOFFER_MAX = 10  # the most requests of a change that one Watch makes for advice that was answered (Approvals.reoffer): the rest wait for the next one
+PAUSED_MESSAGE = brief.PAUSED_CHANGES
 PAUSED_ADVICE = brief.PAUSED_ADVICE
 
 
