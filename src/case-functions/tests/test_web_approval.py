@@ -57,6 +57,14 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self.reply.main.find("p", class_="figsub").text(), "It is based on your bill for the last 30 days. Waiting costs about $0.24 a day.")
         self.assertNotIn("Money is in US dollars", self.reply.content)
 
+    def test_the_ledger_of_what_the_ai_checked_and_learned_is_a_table_in_the_one_closed_disclosure_and_not_a_section_of_the_page(self):
+        (disclosure,) = self.reply.main.find_all("details")
+        self.assertIn("What the AI checked and learned", [heading.text() for heading in disclosure.find_all("h3")])
+        steps = [row["Step"] for row in self.reply.table("ledger").rows]
+        self.assertEqual(steps[:2], ["Found", "Read"])
+        self.assertIn("Asked", steps)
+        self.assertNotIn("What the AI checked and learned", self.reply.headings(2), "the eight questions keep their order")
+
     def test_the_page_answers_the_eight_questions_in_this_order(self):
         self.assertEqual(self.reply.headings(2)[:8], ["What it is worth", "If you approve", "Waiting", "What was measured", "What the AI saw", "How sure it is", "Whose is it", "Your answer"])
         self.assertIn("Confidence is high.", self.reply.content)

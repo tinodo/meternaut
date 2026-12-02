@@ -414,6 +414,17 @@ class Hold:
 
 
 @dataclass(frozen=True)
+class LedgerRow:
+    """One line of the ledger of a finding (cases/ledger.py): what it is about, what it says, when it happened (a time as the records hold it, or ""), and whether the text is a model's, which the page
+    shows as a quote that says so."""
+
+    label: str
+    text: str
+    when: str = ""
+    ai: bool = False
+
+
+@dataclass(frozen=True)
 class Brief:
     case_id: str
     plan_id: str
@@ -502,6 +513,8 @@ class Brief:
     act_short: str = ""
     # What a card and a letter say of the change, in whole short sentences that keep the one that says that nothing else is promised (words.Words.short_change): empty when `change` may be cut as it is.
     change_short: str = ""
+    # What the AI checked and learned, in the order that it happened (cases/ledger.py): for the page, which shows it in its Details. A card and a letter do not carry it.
+    ledger: tuple[LedgerRow, ...] = ()
 
 
 # -- small helpers ------------------------------------------------------------------------------------------------------------------------------
@@ -2260,7 +2273,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
     the names are checked by the caller); `changes_paused` that a switch holds the changes; `viewer` is the object id of the person who looks, for a request that needs two people
     (what that person may do depends on whether they confirmed it); `ready` is what a look at the resource said about a change that waits for an OK (cases/precheck.py), when the caller took
     one: it takes the answers that approve out of a change that the checks of the runner would refuse. At least one of `case` and `plan` is given."""
-    from . import proposals
+    from . import ledger, proposals
 
     now = _utc(now)
     name, group, subscription, resource_id, rtype = _subject(case, plan)
@@ -2295,7 +2308,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
     cost = together.cost if together is not None and together.cost is not None else (_figure(case.cost_usd_30d) if case is not None else None)
     whole = f"All {number_text(together.count)} {group_things(together)}" if together is not None else f"The whole {kind_words(rtype, resource_id)[1]}"
     act, destroys = act_of(plan, family) if kind == "change" else ("", False)
-    return Brief(
+    made = Brief(
         case_id=plain(case.case_id if case is not None else (plan.case_id if plan is not None else ""), 64), plan_id=plain(plan.plan_id if plan is not None else "", 64),
         plan_code=plain(plan.code if plan is not None else "", 16), kind=kind, family=plain(family, 40), state=plain(state, 20), headline=headline,
         saving=saving, confidence=confidence_of(case, plan), facts=facts_of(case, now), reasoning=reasoning_of(case), doubt=doubt_of(case),
@@ -2318,6 +2331,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         others=proposals.others(case.facts) if case is not None and kind != "info" and state in ("open", HELD) else (),
         confirm=said is not None and said.confirm, change_short=said.short_change if said is not None else "", act=act, destroys=destroys,
         act_short=short_of(family) if kind == "change" else "")
+    return replace(made, ledger=ledger.rows(made, case, plan, decisions))
 
 
 def order_key(brief: Brief) -> tuple:

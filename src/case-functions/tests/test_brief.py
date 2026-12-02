@@ -991,7 +991,7 @@ class WhatTheModuleIs(unittest.TestCase):
 
     def test_it_imports_only_the_standard_library_the_records_and_the_words_of_the_families(self):
         allowed = {"__future__", "datetime", "math", "re", "unicodedata", "dataclasses", "typing"}
-        pure = {"costs", "estimate", "pricing", "proposals"}  # the words and the address of the cost, the table of list prices, the arithmetic of the saving and the shape of what a finding proposes: the next tests hold that they too hold no way to reach Azure
+        pure = {"costs", "estimate", "pricing", "proposals", "ledger"}  # the words and the address of the cost, the table of list prices, the arithmetic of the saving, the shape of what a finding proposes and the ledger of what the AI checked and learned (it reads the brief and the records): the next tests hold that they too hold no way to reach Azure
         for node in ast.walk(ast.parse(self.source)):
             if isinstance(node, ast.Import):
                 self.assertLessEqual({a.name.split(".")[0] for a in node.names}, allowed)
