@@ -263,6 +263,13 @@ class TheRequestToDeleteSaysThatTheResourceCanBeMadeAgain(unittest.TestCase):
         self.assertIn("Cannot be undone", chips)
         self.assertNotIn("Can be made again", chips)
 
+    def test_the_list_of_decisions_points_to_the_page_for_the_file_and_says_nothing_of_one_below(self):
+        case, plan = with_file()
+        _, console = shown(case, plan)
+        focus = console.get("/").root.find("article", class_="focus").text()
+        self.assertIn("The private endpoint can be made again from the Bicep file on the request page.", focus)
+        self.assertNotIn("below", focus)
+
     def test_a_request_of_advice_about_the_resource_shows_the_file_under_how_to_undo_it(self):
         found = {"verdict": "safe", "complete": True, "reasons": ["Nothing uses it."], "rows": [], "removal": [], "undo": "Create the endpoint again.", "unchecked": [], "readAt": "2026-11-04T09:00:00Z",
                  "v": brief.IMPACT_VERSION, "facts": {"writer": {}}}

@@ -227,7 +227,7 @@ def _focus(ctx: Ctx, unit: Unit) -> Safe:
     markup, name = _title(unit)
     lead, rest = says(brief, figure) if len(unit.members) == 1 else says_many(figure)
     big = fmt('<p class="say{save}">{lead}</p>', save=" save" if figure.state == "save" else "", lead=lead)
-    facts = ([("What changes", brief.change)] if brief.kind != "advice" else []) + [("Reasoning", plain(brief.reasoning, 240)), ("Checked again", brief.rechecked)] + ([("Undo", brief.undo.how)] if brief.kind == "change" else [])
+    facts = ([("What changes", brief.change)] if brief.kind != "advice" else []) + [("Reasoning", plain(brief.reasoning, 240)), ("Checked again", brief.rechecked)] + ([("Undo", brief.undo.short if brief.restore is not None else brief.undo.how)] if brief.kind == "change" else [])  # the list has no file under the row: the short sentence points to the page
     return fmt('<article class="focus" aria-labelledby="focus-title"><div><p class="eyebrow"><span class="rank first" aria-hidden="true">1</span>Start here</p>'
                '<h3 id="focus-title">{title}</h3><p class="m meta">{meta}</p>{big}{rest}{under}<p class="chips">{chips}</p><dl class="facts">{facts}</dl>'
                '<p class="acts"><a class="btn primary" href="{href}">Review and decide<span class="visually-hidden"> ({name})</span></a></p></div><div>{chart}</div></article>',
