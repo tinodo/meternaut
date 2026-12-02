@@ -258,6 +258,8 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
         good.append("Nothing that Azure Resource Graph lists mentions its addresses.")
     if f["changedBy"] == "automation":
         check.append(f"An automation changed it on {_day(f['changedAt'])}. That automation may manage the endpoint and change it again.")
+        if f["service"] == "seen":
+            check.append("The service still exists, so an endpoint that the automation makes again may come back connected to it.")
     if not f["complete"]:
         check.append("Not everything could be read, so this cannot be called safe.")
     if keep:

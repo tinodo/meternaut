@@ -681,6 +681,18 @@ def _existence_of(s: Services, estate: "detectors.Estate", plans: Sequence[PlanR
     return escalation.existence(s.arm, plans, _read_in_full(estate), ids_of)
 
 
+def _renewed(owner: object, found: dict) -> dict:
+    """The owner record of a case with the day of the last change that the check of what depends on the resource has just read, when that is newer and the writer is an automation (an application, never a
+    person: the name in the record is then still the one that wrote). The check reads the Activity Log as the owner lookup does, so the page gives one day for the last change and not two ("Whose is it"
+    said the day of the first lookup, and the block "Impact" the day of the last). Nothing is read here, and nothing else in the record changes."""
+    kept = owner if isinstance(owner, dict) else {}
+    facts = found.get("facts") if isinstance(found, dict) else None
+    at = str(facts.get("changedAt") or "") if isinstance(facts, dict) else ""
+    if not kept.get("lookedUp") or not at or facts.get("changedBy") != "automation" or "@" in str(kept.get("changedBy") or "") or at <= str(kept.get("changedAt") or ""):
+        return kept
+    return {**kept, "changedAt": at, "automatedAt": max(at, str(kept.get("automatedAt") or ""))}
+
+
 IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
 IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete is made only on one that is not older than brief.IMPACT_FRESH_DAYS
 IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
@@ -708,7 +720,10 @@ def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str],
         done = 0
         for case in wanted:
             found = impact.analyse(reader, case.resource_id, case.resource_type)
-            if found is not None and ex.store.case_update(case.case_id, lambda kept, found=found: replace(kept, facts={**kept.facts, impact.KEY: found})):
+            if found is None:
+                continue
+            owner = _renewed(case.owner, found)
+            if ex.store.case_update(case.case_id, lambda kept, found=found, owner=owner: replace(kept, facts={**kept.facts, impact.KEY: found}, owner=owner)):
                 done += 1
         for text in reader.notes:
             say(clean_text(s.redact(text), 300))

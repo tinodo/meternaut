@@ -934,20 +934,23 @@ class Approvals:
         later judgment that has no price, or that a guard or a full place holds back: nothing says that the change does not hold, and a request is taken back only for a reason that is true. A gate that is closed
         (the count gate, the owner's line or list of real groups, a do-not-touch note) is checked first, with no read, and takes the request back whatever else stops a new plan (another request open for the
         resource, no reader). A request that asks only keeps the reason why Meternaut cannot make the
-        change, brought up to date. A request that a person answered is never touched. Returns (the plan that was taken back, the plan that took its place or None, its case) for each."""
+        change, brought up to date. A request that a person answered is never touched. A request that only asks, about a private endpoint that the check of what depends on it found to point at a service that
+        is gone (brief.service_gone: no connection is approved or pending), becomes the request of the delete in the same way, whether the AIs settled the finding or not: code settled what the second AI
+        doubted, and the page shows both. Returns (the plan that was taken back, the plan that took its place or None, its case) for each."""
         done: list[tuple[PlanRecord, PlanRecord | None, CaseRecord]] = []
         try:
             for plan in [p for p in self.store.plans_open() if p.state == "open" and p.family in (ADVISE, SETTING, UNUSED)]:
                 case = self.store.case_get(plan.case_id)
-                if case is None or case.status not in ("proposed", "awaiting_ok") or not approvers:
-                    continue
+                gone = case is not None and plan.family == ADVISE and brief.service_gone(case.facts, self.clock())  # the check found that the service that a private endpoint pointed at is gone, and nothing is connected
+                if case is None or case.status not in ("proposed", "awaiting_ok", *(("needs_human",) if gone else ())) or not approvers:
+                    continue  # a finding that the AIs did not settle is for a person to decide first, unless code settled what the second AI doubted: the endpoint cannot be reached, and a service that is gone does not come back by waiting for it
                 numbers = case.recommendation == "change" and plan.family != UNUSED and bool(proposals.settings(case.facts))  # a finding that proposes a number to lower
-                removal = ((case.recommendation == "delete" or plan.family == UNUSED) and plan.family != SETTING and not proposals.settings(case.facts)
+                removal = ((case.recommendation == "delete" or plan.family == UNUSED or gone) and plan.family != SETTING and not proposals.settings(case.facts)
                            and any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, "delete")))  # or asks to delete a kind of resource that a family deletes in a real group (a delete that a person asked for after "worth acting on" is one: Approvals.reoffer)
                 if not (numbers or removal):
                     continue
                 real = plan.family in (SETTING, UNUSED)  # the plan of a change of a real resource: asked once, and kept or taken back by what Azure shows
-                view = _with(case, status="proposed", **({"recommendation": "delete"} if plan.family == UNUSED else {}))  # the case of an open request of a change waits for an OK, and the rules of making a plan ask for a proposal
+                view = _with(case, status="proposed", **({"recommendation": "delete"} if plan.family == UNUSED or gone else {}))  # the case of an open request of a change waits for an OK, and the rules of making a plan ask for a proposal
                 lead = _lead_of(case)
                 closed = self._closed(view, lead, plan) if real else ""  # a closed gate needs no read, and takes the request back whatever `_make` finds
                 made, cannot = (None, closed) if closed else self._make(view, lead, approvers, replacing=plan.plan_id, asked=real)

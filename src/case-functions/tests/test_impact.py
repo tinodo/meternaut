@@ -855,6 +855,32 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
         self.assertEqual((found["facts"]["service"], azure.existence_reads), ("unseen", []), "the read of the service failed: nothing says that it is gone, and nothing more is asked")
         self.assertIn("the service that it points at (the read failed)", found["unchecked"])
 
+    def test_an_automation_that_manages_an_endpoint_is_a_warning_and_for_a_service_that_still_exists_one_more_that_a_new_endpoint_may_come_back_connected(self):
+        events = [written(0, AUTOMATION)]
+        seen = Azure()
+        seen.events = events
+        found, _ = check(seen)
+        self.assertEqual(found["facts"]["service"], "seen")
+        self.assertIn("The service still exists, so an endpoint that the automation makes again may come back connected to it.", found["reasons"])
+        gone = Azure()
+        del gone.rows[SERVICE]
+        gone.events = events
+        found = impact.analyse(impact.Reader(gone, (SUB,), NOW, own=[OWN]), gone.pe, ENDPOINTS)
+        self.assertEqual(found["facts"]["service"], "gone")
+        self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
+        self.assertFalse(any("may come back connected" in reason for reason in found["reasons"]), "a service that is gone cannot be connected to")
+
+    def test_what_the_request_reads_of_the_digest_is_a_service_that_is_gone_with_nothing_connected_read_lately(self):
+        found, _ = self.checked()
+        facts = {"impact": found}
+        self.assertTrue(brief.service_gone(facts, NOW))
+        self.assertFalse(brief.service_gone(facts, NOW + dt.timedelta(days=brief.IMPACT_FRESH_DAYS + 1)), "a digest that nobody renewed is not one")
+        self.assertFalse(brief.service_gone({"impact": self.checked(full=False)[0]}, NOW), "a service that is not seen is not gone")
+        self.assertFalse(brief.service_gone({"impact": digest_of("safe")}, NOW), "the service is seen")
+        self.assertFalse(brief.service_gone({"impact": {**found, "facts": {**found["facts"], "state": "approved"}}}, NOW), "an approved connection is a use")
+        self.assertFalse(brief.service_gone({"impact": {**found, "facts": {**found["facts"], "state": "pending"}}}, NOW), "a connection that waits for the owner of the service is not what nothing can reach")
+        self.assertFalse(brief.service_gone({}, NOW))
+
 
 def open_case(name="pe-apim-demo", resource_id=PE, **more):
     return endpoint_case(case_id=f"case-{name}", plan_id=f"plan-{name}", resource_id=resource_id, resource_name=name, **more)
@@ -929,6 +955,31 @@ class TheWatchReadsWhatDependsOnTheResourcesOfTheOpenRequests(unittest.TestCase)
         self.assertEqual((found["verdict"], found["complete"]), ("check", False))
         self.assertIn("the endpoint itself (the read failed)", found["unchecked"])
         self.assertTrue(any("the endpoint itself could not be read" in text for text in self.said))
+
+    OLD = {"lookedUp": True, "changedAt": "2026-11-01T08:00:00Z", "changedBy": AUTOMATION, "automatedAt": "2026-11-01T08:00:00Z", "tagOwner": "platform"}
+
+    def owner_after(self, before, events):
+        case = open_case(owner=before)
+        self.extras.store.case_put(case)
+        self.azure.events = events
+        self.step()
+        return self.extras.store.case_get(case.case_id).owner
+
+    def test_the_day_of_the_last_change_is_renewed_from_what_the_check_read_when_an_automation_wrote_it_and_nothing_else_of_the_record_changes(self):
+        owner = self.owner_after(self.OLD, [written(0, AUTOMATION)])
+        self.assertEqual((owner["changedAt"], owner["automatedAt"]), (stamp(NOW), stamp(NOW)), "the page gives one day for the last change: the block Impact and Whose is it say the same")
+        self.assertEqual({key: value for key, value in owner.items() if key not in ("changedAt", "automatedAt")}, {key: value for key, value in self.OLD.items() if key not in ("changedAt", "automatedAt")})
+
+    def test_a_record_is_not_renewed_when_a_person_is_named_when_nobody_looked_it_up_when_its_day_is_newer_when_a_person_wrote_last_or_when_the_log_could_not_be_read(self):
+        for why, before, events, fails in (("a person's name is in the record", {**self.OLD, "changedBy": "maya@example.com"}, [written(0, AUTOMATION)], False),
+                                           ("nobody looked it up", {**self.OLD, "lookedUp": False}, [written(0, AUTOMATION)], False),
+                                           ("its day is newer than the check's", {**self.OLD, "changedAt": "2999-01-01T00:00:00Z"}, [written(0, AUTOMATION)], False),
+                                           ("only a person wrote", self.OLD, [written(0, "maya@example.com")], False),
+                                           ("the log could not be read", self.OLD, [], True)):
+            with self.subTest(why):
+                self.setUp()
+                self.azure.log_fails = fails
+                self.assertEqual(self.owner_after(before, events), before, "the record is as it was")
 
     def test_the_service_is_called_gone_only_in_a_subscription_that_the_watch_read_in_full(self):
         del self.azure.rows[SERVICE]
