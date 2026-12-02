@@ -331,8 +331,7 @@ class Family:
 def refusal(error: HttpError, what: str) -> str:
     """The plain words for an answer of Azure that says that the person may not do this, with the error's name."""
     named = re.search(r": \d{3} ([A-Za-z]{4,60})", str(error))
-    return (f"Azure refused to {what} ({error.status}{', ' + named.group(1) if named else ''}): your account has no right to do this here. "
-            "Nothing was changed.")
+    return f"Azure refused to {what} ({error.status}{', ' + named.group(1) if named else ''}): your account has no right to do this here."
 
 
 def unreadable(error: Exception) -> str:

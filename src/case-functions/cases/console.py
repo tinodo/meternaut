@@ -73,7 +73,7 @@ def build_services(env: Mapping[str, str], *, transport=default_transport, sleep
 
     if signin is None:
         def redeem(code: str, verifier: str) -> delegated.Tokens:
-            raise delegated.SigninError("Signing in to Azure is not set up here. Nothing is approved.")
+            raise delegated.SigninError("Signing in to Azure is not set up here.")
     else:
         redeem = delegated.TokenClient(signin, Identity({**env, "AZURE_CLIENT_ID": signin.assertion_client_id}, **options).token,
                                        Client(delegated.token_calls(signin), redact, transport=transport, sleep=sleep, monotonic=monotonic)).redeem
@@ -132,4 +132,4 @@ def handle(req, response_cls: Callable, env: Mapping[str, str] | None = None, **
         return response_cls(body=answer.body, status_code=answer.status, headers=dict(answer.headers))
     except Exception as error:  # noqa: BLE001 (a page that fails says nothing about why)
         LOG.error(Redactor()(f"the function app failed: {type(error).__name__}: {error}"))
-        return _plain(response_cls, 500, "Something went wrong. Nothing was changed.")
+        return _plain(response_cls, 500, "Something went wrong.")

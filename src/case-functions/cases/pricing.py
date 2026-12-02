@@ -72,19 +72,19 @@ UNIT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/,-]{0,23}")  # the unit of a meter 
 PLAIN = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+){0,5}")  # a word of an alternative that the Skeptic is shown, beside the check of the tools: letters, digits and single spaces, at most 6 words and 40 characters
 WORDS_FOR_A_PERSON = ("read", "charge")  # what a quantity says to a person (the days that the meter was read and the name of the charge) and the second AI is not shown
 WHY = {
-    "none": "No saving was worked out, because the AI did not say which charges on the bill the change would shrink.",
-    "lines": f"No saving was worked out. The charges that the AI named were not found for this resource, or they have less than {FEWEST} days of cost to work from.",
-    "remains": "No saving was worked out, because the AI did not say what would remain of those charges in a form that Meternaut can check.",
-    "range": "No saving was worked out, because the number that the AI proposes is outside the range that Microsoft's reference page gives for the setting.",
-    "currency": "No saving was worked out, because the cost is not in US dollars.",
-    "credit": "No saving was worked out, because what the resource gets back on its bill is as much as the charges that the AI named cost.",
-    "alternative": "No saving was worked out. Meternaut did not find the alternative that the AI named as a price for this charge in this run, or its price changes with the quantity, or Meternaut cannot name it in plain words.",
-    "units": "No saving was worked out, because the units differ, so the alternative cannot be priced against this charge.",
-    "listed": "No saving was worked out, because Meternaut does not know the list price of the current meter, so it cannot compare the alternative with it like for like.",
-    "unsure": "No saving was worked out, because the bill and the price list do not show whether the new prices save: at best they save, and at worst they cost as much as the charges do now, or more.",
-    "dearer": "No saving was worked out, because after the switch the charges that the AI named would cost as much as they do now, or more, even at best.",
-    "quantity": "No saving was worked out, because this charge has no cost per unit to price the alternative by.",
-    "nothing": f"No saving was worked out, because the charges that the AI named cost nothing in the last {WEEK} days.",
+    "none": "No saving is worked out: the charges that the change would shrink are not named.",
+    "lines": f"No saving is worked out: the named charges were not found for this resource, or have less than {FEWEST} days of cost.",
+    "remains": "No saving is worked out: what would remain of the named charges is not stated in a form that can be checked.",
+    "range": "No saving is worked out: the proposed number is outside the range that Microsoft's reference page gives for the setting.",
+    "currency": "No saving is worked out: the cost is not in US dollars.",
+    "credit": "No saving is worked out: what the resource gets back on its bill is as much as the named charges cost.",
+    "alternative": "No saving is worked out: the named alternative has no price in this run, its price changes with the quantity, or it has no plain name.",
+    "units": "No saving is worked out: the units differ, so the alternative cannot be priced against this charge.",
+    "listed": "No saving is worked out: the list price of the current meter is unknown, so the alternative cannot be compared with it like for like.",
+    "unsure": "No saving is worked out: the bill and the price list do not show whether the new prices save. At best they save, at worst they cost as much as now or more.",
+    "dearer": "No saving is worked out: after the switch the named charges would cost as much as now or more, even at best.",
+    "quantity": "No saving is worked out: this charge has no cost per unit to price the alternative by.",
+    "nothing": f"No saving is worked out: the named charges cost nothing in the last {WEEK} days.",
 }
 REASONS = {word: place for place, word in enumerate(WHY)}  # the order of WHY is the order of the reasons: a resource whose effects fail for several says the first, whatever the order of the effects. `nothing` is last, for it is also what an effect says whose bill line an earlier one counted
 
@@ -643,11 +643,15 @@ def _gone(share: float) -> str:
     return "all of it" if share >= 1 else f"{round(100 * share)} percent of it"
 
 
+def _upper(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def _basis(found: Mapping, form: str, low: float, high: float, base: float, noun: str = "resource") -> str:
-    """What a figure rests on, as whole sentences: what the resource costs a month and at which rate (`base`), what the bill shows and what the AI says that the change would do to it, which number
-    Meternaut checked against the bill and which it did not, the range when there is one, and what the figure leaves out. A figure of many resources says it of all of them: a quantity as the sum, and a
+    """What a figure rests on, as whole sentences: what the resource costs a month and at which rate (`base`), what the bill shows and what the change would do to it, what is assumed (said as "Assumed:"),
+    the range when there is one, and what is left to confirm. A figure of many resources says it of all of them: a quantity as the sum, and a
     number or a share of days of each. A switch names both ends when the digest holds their names, and says how old its list prices are when the digest holds the age of the copy of the price book that
-    they came from (`listAge`)."""
+    they came from (`listAge`). No sentence says what Meternaut did or did not check (AGENTS.md rule 43): a number is from the bill, from Azure or assumed."""
     from .proposals import label  # the shape of what a finding proposes reads this module too, so it is imported where it is used and not at the top
 
     many, members = _whole(found.get("resources")) or 1, _whole(found.get("members"))
@@ -664,25 +668,25 @@ def _basis(found: Mapping, form: str, low: float, high: float, base: float, noun
         "what the change would remove" if form == "none" else now or "what would be switched" if form == "alternative" else "what would be switched" if dear else "what the change would shrink") + "."
     if form == "quantity":
         where = window(found, many > 1)
-        text = paid + (f" The bill shows {billed(start * many, unit)} of it{' in ' + where if where else ''}{f', {billed(start, unit)} for each of them,' if many > 1 else ','} and Meternaut checked that number against the bill. "
-                       f"The AI says the change would lower that to {billed(target * many, unit)}, which takes away {_gone(1 - target / start)}, and Meternaut did not check that."
-                       if numbers else " The AI proposes a lower quantity, and Meternaut did not check it.")
+        text = paid + (f" The bill shows {billed(start * many, unit)} of it{' in ' + where if where else ''}{f' ({billed(start, unit)} for each of them)' if many > 1 else ''}. "
+                       f"The change lowers that to {billed(target * many, unit)}, which takes away {_gone(1 - target / start)}."
+                       if numbers else " The change lowers the quantity.")
     elif form == "ratio":
         name = label(on) if isinstance(on, str) and len(on) <= 24 and NAME.fullmatch(on) else ""
-        text = paid + (f" The tools read {name or ('one of its numbers' if many == 1 else 'one of their numbers')} as {start:g}{each}, and Meternaut checked that. The AI says the change would lower it to {target:g}{each}, "
-                       f"which takes away {_gone(1 - target / start)}. Meternaut did not check that. Nor did it check that the charge falls in step with {name or ('it' if many == 1 else 'them')}."
-                       if numbers else " The AI proposes a change, and Meternaut did not check it.")
+        text = paid + (f" Azure shows {name or ('one of its numbers' if many == 1 else 'one of their numbers')} as {start:g}{each}. The change lowers it to {target:g}{each}, "
+                       f"which takes away {_gone(1 - target / start)}. The charge is assumed to fall in step with {name or ('it' if many == 1 else 'them')}."
+                       if numbers else " The change lowers a number.")
         lowest, highest = _whole(found.get("lowest")), _whole(found.get("highest"))
         if numbers and many == 1 and (lowest is not None or highest is not None):
             gives = " and ".join(f"{bound:,} as the {side}" for bound, side in ((lowest, "lowest"), (highest, "highest")) if bound is not None)
-            text += f" Microsoft's reference page gives {gives} number for {name or 'it'}, and Meternaut checked that {target:g} is inside that range."
+            text += f" Microsoft's reference page gives {gives} number for {name or 'it'}; {target:g} is inside that range."
     elif form == "share_of_days":
-        text = paid + (f" The AI says {one} is needed {days} days of every {span}, so the change would turn {one} off on {span - days} of every {span} days, which takes away {_gone(1 - days / span)}. "
-                       "Those days are the AI's own, and Meternaut did not check them." if _whole(days) and _whole(span) else f" The AI says {one} is needed only on some days, and Meternaut did not check that.")
+        text = paid + (f" Assumed: {one} is needed {days} days of every {span}, so the change turns {one} off on {span - days} of every {span} days, which takes away {_gone(1 - days / span)}."
+                       if _whole(days) and _whole(span) else f" Assumed: {one} is needed only on some days.")
     elif form == "assumed":
         pair = [round(share * 100) for share in away] if isinstance(away, list) and len(away) == 2 and all(_number(share) is not None for share in away) else []
         said = f"{pair[0]}" + (f" to {pair[1]}" if pair[1] != pair[0] else "") + " percent" if pair else "a share"
-        text = paid + f" The AI assumes that {said} of that would go away. That is the AI's own assumption, and Meternaut did not check it."
+        text = paid + f" Assumed: {said} of that goes away."
     elif form == "alternative":
         after, goal = _number(found.get("afterUsd")), to or "another price of the same service"
         pct = round(ratio * 100) if ratio is not None and 0 < ratio < 1e9 else 0
@@ -699,34 +703,34 @@ def _basis(found: Mapping, form: str, low: float, high: float, base: float, noun
         text = paid + f" {at_list if listed else 'A'} switch to {goal} {cost}would save about {money(low)} a month."
         if not listed:
             text += " " + (f"Your bill pays about {pct} percent of the list price" + (f" of {now}" if now else "") + (f" as it was {was}" if was else "")
-                           + f". Meternaut prices {to or 'it'} both at its list price and at {pct} percent of it."
-                           if pct else f"Meternaut prices {to or 'it'} both at list prices and at the same share of the list prices that your bill pays" + (f", as they were {was}" if was else "") + ".")
-        text += " Meternaut did not check whether " + (f"this {noun} can be switched to it, or whether it has what this {noun} needs." if many == 1
-                                                      else "these resources can be switched to it, or whether it has what they need.")
+                           + f". {_upper(to or 'it')} is priced both at its list price and at {pct} percent of it."
+                           if pct else f"{_upper(to or 'it')} is priced both at list prices and at the same share of the list prices that your bill pays" + (f", as they were {was}" if was else "") + ".")
+        text += " Still to confirm: " + (f"whether this {noun} can be switched to it and has what it needs." if many == 1
+                                         else "whether these resources can be switched to it and have what they need.")
     elif form == "mixed" and many == 1 and 0 < (hit := _whole(found.get("switched")) or 0) <= (lines := _whole(found.get("lines")) or 0):  # one resource: what each part of it rests on
         rest, gone, named = lines - hit, _whole(found.get("gone")) or 0, "those prices" if hit > 1 else "that price"
         which = f"{hit if hit > 1 else 'One'} of its {lines} charges" if rest else f"Each of its {lines} charges"
-        text = paid + f" {which} would be switched to another price. Meternaut took {named} from the price list and compared {'each' if hit > 1 else 'it'} with the bill like for like."
+        text = paid + f" {which} would be switched to another price. {_upper(named)} {'come' if hit > 1 else 'comes'} from the price list and {'are' if hit > 1 else 'is'} compared with the bill like for like."
         if rest:
-            others, they = ("charge", "it") if rest == 1 else (f"{rest} charges", "they")
-            text += f" For the other {others}, the AI " + (f"says that {they} would go away in full" if gone == rest else "assumes how much would go away") + ", and Meternaut did not check that."
-        text += f" Meternaut did not check whether this {noun} can be switched to what {named} {'are' if hit > 1 else 'is'} for, or whether {'those have' if hit > 1 else 'that has'} what this {noun} needs."
+            others, they = ("charge", "it is") if rest == 1 else (f"{rest} charges", "they are")
+            text += f" For the other {others}, " + (f"{they} assumed to go away in full" if gone == rest else "how much goes away is assumed") + "."
+        text += f" Still to confirm: whether this {noun} can be switched to what {named} {'are' if hit > 1 else 'is'} for and has what it needs."
     elif form == "mixed":
-        text = paid + " Each part of it has its own rule for what would remain. Part of it rests on the AI's own proposals, and Meternaut did not check them."
-        text += " Meternaut did not check whether the resources can be switched to the alternatives, or whether those have what the resources need." if (_whole(found.get("switched")) or 0) > 0 else ""
+        text = paid + " Each part of it has its own rule for what would remain. Part of it is assumed."
+        text += " Still to confirm: whether the resources can be switched to the alternatives and have what they need." if (_whole(found.get("switched")) or 0) > 0 else ""
     else:
         text = paid + " That comes from your bill." + ("" if _firm(found) or uneven else f" The cost of {who} has changed over the days that the figure counts, so the figure is less certain.")
     if dear and more:
         what = f"The {costly} charge" if dear == 1 and many == 1 and costly else "One charge" if dear == 1 else f"{dear} charges"
         text += (f" {what}{f' of these {many} resources' if many > 1 else ''} would cost {'up to' if high > low else 'about'} {money(more)} a month more{'' if dear == 1 else ' in all'}"
-                 f" on {'its new price' if dear == 1 else 'their new prices'}, and Meternaut takes that off the saving.")
+                 f" on {'its new price' if dear == 1 else 'their new prices'}, and that is taken off the saving.")
     if high > low:
-        text += f" The saving could be anywhere from {money(low)} to {money(high)} a month, and Meternaut counts the low end."
+        text += f" The saving is between {money(low)} and {money(high)} a month; {money(low)} is counted."
     if uneven:
         text += f" {_count(uneven, 'charge')} {'is' if uneven == 1 else 'are'} uneven from day to day{', so the figure is less certain' if form == 'none' else ''}."
     skipped = _whole(found.get("skipped"))
     if skipped:
-        text += f" Meternaut could not count {_count(skipped, 'more thing')} that the AI named."
+        text += f" Not counted: {_count(skipped, 'more thing')}."
     advisor = _number(found.get("advisorUsd"))
     if advisor is not None and advisor > 0:
         text += f" Azure Advisor's {money(advisor)} is not added."

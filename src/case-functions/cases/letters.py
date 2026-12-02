@@ -257,30 +257,31 @@ def _fact_rows(brief: Brief) -> tuple[tuple[str, str], ...]:
 
 
 def _decision_rows(brief: Brief) -> tuple[tuple[str, str], ...]:
-    """Whose resource it is, what happens if the person answers and what could go wrong: one line each. For a change that is what changes (who does it, with whose rights), whether it can be undone
-    and what could go wrong; a change that needs two people says so in the same line, in words that stay true whatever has happened since the letter was written. For advice it is that nothing
-    changes in Azure and, when acting has a risk, what it is."""
+    """Whose resource it is, what happens if the person answers and what could go wrong: one line each. For a change that is what changes, whether it can be undone
+    and what could go wrong; a change that needs two people says so in the same line, in words that stay true whatever has happened since the letter was written. For advice it is what the person could do and,
+    when acting has a risk, what it is."""
     owner = ("Whose is it", _data(brief.owner.text, 200))
     if brief.kind == "advice":
         risk = brief.risk.text
-        return (owner, ("If you answer", _data(f"{brief.change} {brief.who_acts}", 300)), *((("What could go wrong", _data(risk, brief_mod.RISK_CHARS)),) if brief.risk.acting and risk else ()))
+        said = " ".join(text for text in (brief.change, brief.who_acts) if text)
+        return (owner, *((("If you answer", _data(said, 300)),) if said else ()), *((("What could go wrong", _data(risk, brief_mod.RISK_CHARS)),) if brief.risk.acting and risk else ()))
     two = f" {brief_mod.TWO_PEOPLE}" if brief.kind == "change" and brief.two_people else ""
     undo = (("Undo", _data(brief.undo.short or brief.undo.how, brief_mod.UNDO_CHARS)),) if brief.undo.reversible else ()  # a change that cannot be undone says so in its chips; a command is never cut in half, and no undo of a family is cut at all
-    said = brief.change_short or brief.change  # the short words of a family keep the sentence that says that nothing else is promised
-    doubt = brief_mod.doubt_line(brief)  # what the second AI doubts, said as advice says it, under what could go wrong
+    said = brief.change_short or brief.change
+    doubt = brief_mod.doubt_line(brief)  # what the second review doubts, said as advice says it, under what could go wrong
     risk = _data(brief.risk.short, brief_mod.RISK_CHARS) if brief.risk.short else _data(plain_sentences(brief.risk.text, 200), 200)  # a family that has short words keeps in them what was measured: a cut by length never drops it
-    return (owner, ("If you approve", _data(plain_sentences(said, 200), 200) + ("" if "own permissions" in said else " It runs with your own permissions.") + two), *undo,
+    return (owner, ("If you approve", _data(plain_sentences(said, 200), 200) + two), *undo,
             ("What could go wrong", risk + (f" {_data(doubt, brief_mod.RISK_CHARS)}" if doubt else "")))
 
 
 def first_contact_letter(person: Person, base_url: str, now: dt.datetime, contacts: Sequence[str] = (), plan_id: str | None = None) -> Letter:
-    """The first letter to a person, in four sentences: who writes and what for, what I do and do not do, and where to pause or stop the letters. Its one link is the page
+    """The first letter to a person, in four sentences: who writes and what for, where the decisions are made, and where to pause or stop the letters. Its one link is the page
     of the first request that waits for the person (the start page when it is not sent for one). It is said once, at the first request, which may be advice or a change that Meternaut makes after the
-    person approves it, so what it says of changes is true of both: nothing is changed on Meternaut's own, and a change runs with the person's own Azure rights."""
+    person approves it, so what it says is true of both."""
     base = _base(base_url)
     doc = _Doc("An AI assistant for Azure costs will write to you")
     doc.paragraph(f"Hello {_data(person.name, 80)}. I am Meternaut, an AI that looks for Azure resources that cost money and are not used. I write to you when a decision waits for you.")
-    doc.paragraph("I never change anything on my own. You decide on a web page, and a change runs with your own Azure rights.")
+    doc.paragraph("You decide on a web page.")
     doc.paragraph("You can pause or stop my letters under Settings on that page.")
     doc.button("See the first decision" if plan_id else "Open the web page", _plan_url(base, plan_id) if plan_id else f"{base}/")
     doc.footer(f"You are on my list of people{_as(person)}.", contacts, person)
@@ -311,7 +312,7 @@ def approval_letter(plan: PlanRecord, case: CaseRecord | None, person: Person, b
     doc.heading(_data(title_text(brief), 200))
     if brief.state != "open":
         closed = (brief.outcome.title or brief.state).lower()
-        doc.paragraph(f"This request is closed ({closed}). Nothing can be answered now.")
+        doc.paragraph(f"This request is closed ({closed}).")
     _place(doc, brief)
     doc.paragraph(", ".join(chips_of(brief)), strong=True, label=True)
     if brief.asked:
@@ -327,13 +328,13 @@ def approval_letter(plan: PlanRecord, case: CaseRecord | None, person: Person, b
         if line:
             doc.paragraph(_data(line, 240))
     if brief.by_code:
-        doc.paragraph("Meternaut did not check Advisor's estimate.")  # Azure Advisor's own recommendation: the page and the card say the whole of it (confidence.because), a letter has room for the one thing that was not done
+        doc.paragraph("Azure Advisor's own recommendation. No AI looked at it.")  # the page and the card say the whole of it (confidence.because)
     if about_group:
         doc.facts(*_fact_rows(brief)[:1])  # why it is a lead: the first fact that says so
         if brief.group.capped:  # the title says how many it covers and the figure what they cost or save, so the one thing that a letter adds is what the limit of a run left out
             doc.facts(("Left out", _data(f"{brief_mod.number_text(brief.group.capped)} more {brief_mod.group_things(brief.group)}, because of the limit of one run", 120)))
         said = _decision_rows(brief)
-        doc.facts(*(said if brief.owner.known else said[1:]))  # that the answer changes nothing in Azure and the risk of acting on it; whose it is only when it is known (of the first resource, and a letter for many has no room for "nobody is named")
+        doc.facts(*(said if brief.owner.known else said[1:]))  # what the person could do and the risk of acting on it; whose it is only when it is known (of the first resource, and a letter for many has no room for "nobody is named")
     else:
         doc.facts(*_fact_rows(brief))
         doc.facts(*_decision_rows(brief))
@@ -362,10 +363,10 @@ def done_letter(plan: PlanRecord, action: ActionRecord, case: CaseRecord | None,
     doc.heading(_data(title_text(brief), 200))
     _place(doc, brief)
     if unchanged:
-        # Approved, and nothing had to be changed: no line says that it ran, was made with anyone's rights or can be undone, and no saving is claimed.
-        doc.paragraph(f"{_data(brief.outcome.lines[0], 200)} Nothing had to be changed in Azure.")
+        # Approved, and nothing had to be changed: no line says that it ran or can be undone, and no saving is counted.
+        doc.paragraph(_data(brief.outcome.lines[0], 200))
         doc.paragraph(_data(brief.outcome.lines[-1], 300))
-        doc.paragraph("No saving is claimed for this approval.")
+        doc.paragraph("No saving is counted for this approval.")
     elif ran:
         for line in brief.outcome.lines[:4]:
             doc.paragraph(_data(line, 300))
@@ -413,7 +414,7 @@ def digest_letter(person: Person, base_url: str, now: dt.datetime, waiting: Sequ
         doc.paragraph(_more(count - MAX_LISTED))
     if kept:
         found = sorted((brief_mod.build_brief(case, plan, None, (), now=now) for plan, case in kept), key=lambda b: (-(stake_of(b).monthly or 0.0), title_text(b), b.plan_id))  # what is at stake first
-        doc.paragraph("These findings are held back from a request, so nothing is asked of you. Nothing changes in Azure.", strong=True)
+        doc.paragraph("These findings are held back from a request.", strong=True)
         doc.items(*(f"{_data(title_text(b), 200)}. {stake_of(b).short} {_data(b.hold.why, 240)} {_data(b.hold.needs, 240)}" for b in found[:MAX_HELD] if b.hold is not None))
         if len(found) > MAX_HELD:
             rest = len(found) - MAX_HELD
@@ -431,7 +432,7 @@ def digest_letter(person: Person, base_url: str, now: dt.datetime, waiting: Sequ
 
 ESCALATION_WHY = {
     "same": "This is a reminder. You are named as an approver of this request, and nobody has answered it.",
-    "manager": "You are told because you are the manager of {who}, who was asked first and has not answered.",
+    "manager": "You are told because you are the manager of {who}, who was asked and has not answered.",
     "tag": "You are told because your address is in the escalation tag of this resource, of its resource group or of its subscription.",
     "contact": "You are told because you are an escalation contact. When nobody answers a request, it comes to you.",
     "owners": "You are told because no manager and no escalation contact could be found, so a request that nobody answers comes to the owners of Meternaut.",
@@ -445,10 +446,10 @@ ESCALATION_WHY_SHORT = {
     "owners": "You are told because no manager or escalation contact could be found.",
 }
 ESCALATION_INTRO = ("Meternaut is an AI that looks for Azure resources that cost money and are not used. It writes to a person when a decision about one has waited and nobody has answered it. "
-                    "It changes nothing itself. A person decides on a web page.")
+                    "A person decides on a web page.")
 ESCALATION_ADDED = "You were added to the people who answer this request after it was made."
 ESCALATION_ADDED_SOME = "You were added to the people who answer some of these requests after they were made."
-ESCALATION_CAN = ("On the page you can say that it is worth acting on, that it is not worth it or that it is not yours, and Meternaut passes it on. "
+ESCALATION_CAN = ("On the page you can say that it is worth acting on, that it is not worth it or that it is not yours. "
                   "You can also ask a question, or decide later, at most three times.")
 ESCALATION_CAN_NOT = "The page opens only for the people on Meternaut's list, and you are not on it yet. Tell one of the people below what you decide, or ask them to add you."
 
@@ -489,7 +490,7 @@ def escalation_letter(plan: PlanRecord, case: CaseRecord | None, person: Person,
     doc.heading(_data(title_text(brief), 200))
     if first:
         doc.paragraph(ESCALATION_INTRO)
-    doc.paragraph(ESCALATION_WHY.get(source, ESCALATION_WHY["owners"]).format(who=_data(asked, 120) or "the person who was asked first"))
+    doc.paragraph(ESCALATION_WHY.get(source, ESCALATION_WHY["owners"]).format(who=_data(asked, 120) or "the person who was asked"))
     if added:
         doc.paragraph(ESCALATION_ADDED)
     for note in notes:
@@ -503,12 +504,12 @@ def escalation_letter(plan: PlanRecord, case: CaseRecord | None, person: Person,
         doc.paragraph(_heads_up(brief))
     waited = waited_line(stake, days, plan.waited_usd, waited_days(plan, now, True))
     since = brief_mod.day_text(started(plan), now) or _data(started(plan)[:10], 12)
-    doc.paragraph(f"It has waited {_days(days)}, since {since}. " + (waited or "Meternaut cannot say what waiting costs, because nobody has worked out a saving."))
+    doc.paragraph(f"It has waited {_days(days)}, since {since}. " + (waited or "The cost of waiting is not known, because no saving is worked out."))
     doc.paragraph(" ".join(_data(t, 200) for t in told[:4]) or "Nobody else has been told yet.")
     if pending:
         doc.paragraph(" ".join(_data(t, 240) for t in pending[:4]))
     if put_off:
-        doc.paragraph(f"The people who were asked put it off {brief_mod.times_text(put_off)}.")
+        doc.paragraph(f"Put off {brief_mod.times_text(put_off)}.")
     listed = bool(person.roles)  # a person from the directory who is not on the list cannot open the page
     doc.paragraph(ESCALATION_CAN if listed else ESCALATION_CAN_NOT)
     if listed:

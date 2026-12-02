@@ -13,7 +13,7 @@ from .figures import Figure, a_year, a_year_text, chip, cost_of, dollars, figure
 from .layout import code, kpi, nowrap, notice, paragraph, summary
 
 T = TypeVar("T")
-MORE = " Meternaut could not read all of it, so there may be more."  # ends a tile's note when its figure was read in part
+MORE = " Not all of it could be read, so there may be more."  # ends a tile's note when its figure was read in part
 
 
 def read(fn: Callable[[], T], default: T) -> tuple[T, bool]:
@@ -160,10 +160,10 @@ def verification_text(ctx: Ctx, data: object) -> Safe:
     if not isinstance(data, dict) or not data:
         return esc("Not checked yet.")
     if data.get("noChange") is True:
-        return esc("Nothing was changed, so there is nothing to check afterwards.")
+        return esc("The resource was not changed, so nothing is checked afterwards.")
     lines: list[object] = []
     if data.get("back"):
-        lines.append(f"Azure lists the resource again. Meternaut saw that on {data['back']}.")
+        lines.append(f"Azure lists the resource again (seen on {data['back']}).")
     elif "gone" in data:
         lines.append("Azure no longer lists the resource." if data["gone"] else "Azure still lists the resource.")
     if data.get("checkedAt"):
@@ -181,7 +181,7 @@ def verification_text(ctx: Ctx, data: object) -> Safe:
     if data.get("differences"):
         lines.append(also_changed(str(data["differences"])))
     elif data.get("compared") is False:
-        lines.append("Meternaut could not compare the other numbers and flags with what it sent.")
+        lines.append("The other numbers and flags could not be compared with what was sent.")
     known = {"gone", "back", "checkedAt", "costAfterUsd", "currency", "costLinesFrom", "costLinesTo", "costBeforeUsd30d", "costAskedOn", "costGaveUp", "note", "differences", "compared"}
     lines += [f"{name}: {value}" for name, value in sorted(data.items()) if name not in known and isinstance(value, (str, int, float, bool))][:5]
     return join((paragraph(line) for line in lines)) if lines else esc("Not checked yet.")

@@ -392,7 +392,7 @@ class ChangeSetting(Family):
         except Stop:
             return ""
         if provisioning_of(resource) in ("", "succeeded") and values_of(resource, aims) == [to for _, _, to in aims]:
-            return f"The {words.plan_kind(plan)} already showed {words.changes_text(plan.target, 'new')} when Meternaut looked. Nothing to change."
+            return f"The {words.plan_kind(plan)} already showed {words.changes_text(plan.target, 'new')}. Nothing to change."
         return ""
 
     # -- the change and the check after it ---------------------------------------------------------------------------------------------------------------------

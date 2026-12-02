@@ -186,12 +186,12 @@ class ScaleVpnGateway(Family):
                    if now_limit and then_limit else "")
         return Planned(
             title=f"Scale a point-to-site gateway down to {to} scale units in resource group {group}",
-            what_changes=(f"When you approve, Meternaut changes the scale units of the point-to-site gateway named {name} in resource group {group} "
-                          f"(subscription {subscription_words(lead)}) from {units} to {to}, with your own permissions. It sends the gateway back to Azure as it was read, with that one "
-                          f"number changed. Right before it acts, it reads the gateway and its connection count again and stops unless the gateway still has {units} scale units, its last operation "
+            what_changes=(f"Changes the scale units of the point-to-site gateway named {name} in resource group {group} "
+                          f"(subscription {subscription_words(lead)}) from {units} to {to}. The gateway goes back to Azure as it was read, with that one "
+                          f"number changed. The gateway and its connection count are read again before the change, and the change goes on only if the gateway still has {units} scale units, its last operation "
                           f"worked, nobody was connected in the last {CONNECTION_DAYS} days, and it is still tagged as planted by Meternaut, still in this resource group and not locked."),
             could_go_wrong=("Azure says to plan for downtime when the scale units of a gateway change, so users who are connected may be disconnected while it changes, and that a hub update "
-                            f"can take up to 30 minutes.{carries} If your account may not change the gateway, Azure refuses and nothing changes. {skeptic_sentence(case)}"),
+                            f"can take up to 30 minutes.{carries} Azure refuses if your account may not change the gateway. {skeptic_sentence(case)}"),
             undo=(f"Set the scale units back to {units} on the Point to site page of the virtual hub in the Azure portal, or with az network p2s-vpn-gateway update --scale-unit {units}. "
                   "That change takes minutes too, and may disconnect users again."),
             evidence=evidence_text(lead, f"the gateway has {units} scale units and its last operation worked, and the most users connected at one time in the {facts.get('days')} of the "
@@ -227,7 +227,7 @@ class ScaleVpnGateway(Family):
         except Stop:
             return ""
         if units_of(resource) == to and provisioning_of(resource) == "succeeded":
-            return f"The gateway already had {to} scale units when Meternaut looked. Nothing to change."
+            return f"The gateway already had {to} scale units. Nothing to change."
         return ""
 
     def call(self) -> calls.Call:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..brief import BILL_BASIS, HOLD_WORDS, NOT_WORKED_OUT, from_advisor, taken_back, waited_text
+from ..brief import BILL_BASIS, HOLD_WORDS, NOT_WORKED_OUT, WITH_WHOM, from_advisor, taken_back, waited_text
 from ..models import ADVISOR, HELD, PlanRecord, started
 from . import words
 from .common import MORE, brief_of, counted, figure_cell, measured_tile, off_notice, read, saving_cell, verified_brief
@@ -17,31 +17,31 @@ from .figures import ADDED_ADVISOR, ADDED_FINDINGS, NO_LINES, WEAKEST_FIRST, Fig
 from .layout import head, kpi, kpis, link, notice, page, paragraph, table
 
 PER = 1000  # the most that one read of the store gives
-LEAD = ("This page counts every saving that Meternaut found, each finding once, by what became of it. A saving is an estimate until Cost Management confirms it.")
+LEAD = ("Every saving found, each finding once, by what became of it. A saving is an estimate until Cost Management confirms it.")
 COST_ONLY = NOT_WORKED_OUT  # why a finding that has a cost and no saving is in the column of the findings with no saving figure
 NOTE = (f'It reads up to {PER:,} findings of each status, and a status that holds that many says "at least". '
         "No saving is added up for a finding that was declined, taken back, dropped or not finished. "
         '"Saving measured" counts every change that Cost Management confirmed, so it can be larger than the row "Confirmed by Cost Management".')
 # Row, statuses, what became of them, and whether their savings are added up
 GROUPS = (
-    ("Waiting for a person", ("needs_human", "proposed", "awaiting_ok"), "A person has to answer or look at it before anything changes. Nothing closes it by time. If nobody answers, it goes on to the next person. "
+    ("Waiting for a person", ("needs_human", "proposed", "awaiting_ok"), "A person has to answer or look at it. If nobody answers, it goes on to the next person. "
      "Findings that are held back, with no request yet, are here too.", True),
     ("Being made", ("approved", "running"), "A person approved. The change is being made now.", True),
     ("Made, not yet confirmed", ("done",), f"The change was made. {NO_LINES}", True),
     ("Confirmed by Cost Management", ("verified",), words.CASE_STATUS["verified"][1], True),
     ("Worth acting on", ("acknowledged",), words.CASE_STATUS["acknowledged"][1], True),
-    ("Declined", ("declined",), "A person said no. Nothing changed.", False),
-    ("Taken back", ("expired",), "Meternaut took the request back, and the request says why. A finding that is still true is asked about again. Nothing changed.", False),
-    ("Dropped", ("dropped",), "No change is suggested. The AIs advised keeping the resource.", False),
+    ("Declined", ("declined",), "A person said no.", False),
+    ("Taken back", ("expired",), "The request was taken back, and it says why. A finding that is still true is asked about again.", False),
+    ("Dropped", ("dropped",), "No change is suggested. The reviews advised keeping the resource.", False),
     ("Could not be finished", ("error", "failed"), "A check or a model call failed, or the change failed or was stopped.", False),
 )
 HELD_NAME = "Found, and held back from a request"
-HELD_MEANING = "Meternaut found these and made no request for a change, for the reason under each heading. Nothing changes in Azure."
-HELD_LEAD = ("Meternaut found these and asked nobody to approve a change, for the reason under each heading. Nothing changes in Azure. Each finding has a page with its evidence, "
-             "and a person who is named for it can ask, say that it is not theirs, decide later or say that it is not worth it.")
+HELD_MEANING = "Found, with no request made, for the reason under each heading."
+HELD_LEAD = ("Found, with nobody asked to approve a change, for the reason under each heading. Each finding has a page with its evidence, "
+             "where a person who is named for it can ask, say that it is not theirs, decide later or say that it is not worth it.")
 HELD_HEADERS = ["Finding", "Saving or cost", "How sure", "Why no request was made", "Who may know"]
 SEEN_NAME = "Cost went down (seen on the bill)"
-SEEN_MEANING = ("The cost of these went down after the request was made, as it suggested, and Meternaut closed the request. Meternaut changed nothing, and a cost can also go down for another reason.")
+SEEN_MEANING = ("The cost of these went down after the request was made, as it suggested, and the request was closed. A cost can also go down for another reason.")
 SEEN_CLAIM = "The figures are on the page of each finding. None is added up here."
 VIEW_LEAD = ("Azure Advisor is Microsoft's own list of savings. This sets the findings that Meternaut made itself against that list, resource by resource, by what the Watches read of it. "
              "Advisor's own recommendations are not counted here.")
@@ -50,7 +50,7 @@ VIEW_ROWS = (
     ("named", "Advisor's list also names the resource", "That is not always the same change: nobody has compared the two."),
     ("", "Not compared", "Advisor's list was not read for it, or it is about no one resource."),
 )
-VIEW_NOTE = "This says what Advisor's list does not show. It does not say that Meternaut is better than Advisor: that needs the two compared change by change."
+VIEW_NOTE = "A finding that Advisor's list does not show is not a better finding: that needs the two compared change by change."
 
 
 @dataclass
@@ -66,7 +66,7 @@ class Group:
     dead: bool = False  # no status could be read
     levels: dict = field(default_factory=dict)
     none: dict = field(default_factory=dict)  # why a finding has no saving figure -> how many
-    claim: str = "No saving is claimed."  # what the column of the saving says for a row that is not added up
+    claim: str = "No saving is added up."  # what the column of the saving says for a row that is not added up
 
     @property
     def lower(self) -> bool:
@@ -191,7 +191,8 @@ def _longest_wait(ctx: Ctx) -> Safe:
     waited = brief_of(ctx, plan, case).waiting
     if waited is None:
         return Safe("")
-    return join([paragraph(f"The request that has waited longest has waited {waited_text(waited.days)}, and it is with {waited.with_whom}. {waited.cost}".rstrip()), off_notice(ctx)])
+    passed = f" Now with {waited.with_whom}." if waited.with_whom != WITH_WHOM["same"] else ""
+    return join([paragraph(f"The request that has waited longest has been open for {waited_text(waited.days)}.{passed} {waited.cost}".rstrip()), off_notice(ctx)])
 
 
 def _seen_out(groups: list[Group], seen: set) -> Group | None:
@@ -273,7 +274,7 @@ def savings_page(ctx: Ctx) -> Response:
     parts = [head("Savings found", LEAD), _tiles(groups, [brief.saving.monthly for _, brief in changes], failed, cut, counted_held)]
     if failed or any(group.failed for group in groups):
         title = "The findings cannot be read" if all(group.dead for group in groups) else "Part of the findings cannot be read"
-        parts.append(notice("error", title, "Meternaut cannot read all of the findings now. Some counts and figures are missing, and some may be higher than shown. Nothing has changed."))
+        parts.append(notice("error", title, "Not all of the findings can be read now. Some counts and figures are missing, and some may be higher than shown."))
     headers = ["What became of it", "Findings", "Saving a year", "Findings with no saving figure"]
     parts += [table("savings", "Savings found, by what became of each finding", headers, [_row(group) for group in groups], row_header=True), _compared(tally), _longest_wait(ctx), paragraph(NOTE)]
     if held_group is not None:

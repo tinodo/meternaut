@@ -66,12 +66,12 @@ class Wording:
     undo: str  # in the plan
     recheck: str = RE_CHECK
     level: str = "medium"
-    gone_wrong: str = "If something still uses the resource, that use stops. The re-check stops the change when anything is attached or assigned."
+    gone_wrong: str = "If something still uses the resource, that use stops."
     brief_undo: str = ""  # in the brief, when it says it shorter than the plan does
 
 
 def _idle(noun: str, title: str, verb: str, state: str, observed: str, recheck: str, risk: str, undo: str) -> Wording:
-    return Wording(noun=noun, title=title, verb=verb, state=state, observed=observed, risk=risk, undo=undo, recheck=recheck, gone_wrong=f"{risk} The re-check stops the change when the resource is in use.")
+    return Wording(noun=noun, title=title, verb=verb, state=state, observed=observed, risk=risk, undo=undo, recheck=recheck, gone_wrong=risk)
 
 
 # The words of every kind that a family deletes, by the type of the resource as Resource Graph names it (lower case).
@@ -119,7 +119,7 @@ DELETE_WORDING = {
         "Azure shows every connection of the private endpoint as Disconnected, and the endpoint as planted by Meternaut.",
         "every connection of the private endpoint is still Disconnected, it still carries the tag that marks it as planted by Meternaut, is still in this resource group and has no "
         "management lock",
-        "If the service that it pointed at is connected again, the endpoint has to be made again. Its network interface goes with it.",
+        "If the service is connected again, the endpoint must be made again. Its network interface is deleted too.",
         "A deleted private endpoint cannot be restored. A new one can be made and its connection approved again."),
 }
 # What a plan that names a kind that is not listed above says: a plan of a delete is made only for a listed kind, so this is for a record that an older or a damaged store holds.
@@ -165,9 +165,8 @@ def deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, str], W
         label = name or "this resource"
         return Words(
             headline=f"{w.verb} {label}{_place(group)}",
-            change=f"Azure deletes the {w.noun} {label} in resource group {group or 'this group'}. Nothing else changes.",
-            rechecked=(f"Right before it acts, Meternaut reads the {w.noun} again. It stops unless the {w.noun} is still {w.state}, still tagged as planted by "
-                       "Meternaut, still in this resource group and not locked."),
+            change=f"Deletes the {w.noun} {label} in resource group {group or 'this group'}.",
+            rechecked=f"Checked again before the delete: it is still {w.state}, in this resource group and not locked.",
             risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
     return words
 
@@ -196,10 +195,10 @@ REAL_DELETE_WORDING = {
         "should be deleted for cleanup.", "every connection of the private endpoint is still Disconnected"),
     "microsoft.compute/disks": _real_wording(
         "microsoft.compute/disks", "Azure shows the disk as unattached: no machine uses it.", "the disk is still unattached",
-        "Meternaut makes no copy first. A deleted disk cannot be restored and its data is lost for good. A new, empty disk can be made."),
+        "No copy is made first. A deleted disk cannot be restored and its data is lost for good. A new, empty disk can be made."),
     "microsoft.compute/snapshots": _real_wording(
         "microsoft.compute/snapshots", "Azure shows the snapshot as finished and not in use.", "the snapshot is still finished and not in use",
-        "Meternaut makes no copy first. A deleted snapshot cannot be restored and its data is lost for good. A new snapshot can be taken of the disk, if the disk still exists."),
+        "No copy is made first. A deleted snapshot cannot be restored and its data is lost for good. A new snapshot can be taken of the disk, if the disk still exists."),
 }
 
 
@@ -212,8 +211,8 @@ def real_deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, st
         label = name or "this resource"
         return Words(
             headline=f"{w.verb} {label}{_place(group)}",
-            change=f"Azure deletes the {w.noun} {label} in resource group {group or 'this group'}. Nothing else changes.",
-            rechecked=f"Right before it acts, Meternaut reads the {w.noun} again. It stops unless the {w.noun} is still {w.state}, still in this resource group, not locked and not marked do-not-touch.",
+            change=f"Deletes the {w.noun} {label} in resource group {group or 'this group'}.",
+            rechecked=f"Checked again before the delete: it is still {w.state}, in this resource group, not locked and not marked do-not-touch.",
             risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
     return words
 
@@ -222,10 +221,8 @@ def stop_vm(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Words
     label = name or "this resource"
     return Words(
         headline=f"Stop (deallocate) the virtual machine {label}{_place(group)}",
-        change=(f"Azure stops the virtual machine {label} in resource group {group or 'this group'} and releases its compute. Its disks and any public IP address stay and keep billing. "
-                "Nothing else changes."),
-        rechecked=("Right before it acts, Meternaut reads the machine again. It stops unless the machine is still running or stopped, still tagged as planted by Meternaut, still in this "
-                   "resource group and not locked."),
+        change=f"Stops the virtual machine {label} in resource group {group or 'this group'} and releases its compute. Its disks and any public IP address stay and keep billing.",
+        rechecked="Checked again before the stop: the machine is still running or stopped, and is not locked.",
         risk="Whatever runs on the machine stops. Only its compute is saved. Its disks and any public IP address keep billing.", level="medium",
         undo="Start the machine again, in the Azure portal or with the Azure CLI. A dynamic address may be another one, and a start can fail when the region has no room for the size.",
         reversible=True)
@@ -238,9 +235,8 @@ def resize_vm(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Wor
     label = name or "this resource"
     return Words(
         headline=f"Resize the virtual machine {label} to {want}{_place(group)}",
-        change=f"Azure changes the size of the virtual machine {label} in resource group {group or 'this group'} from {was} to {want}. A running machine restarts. Nothing else changes.",
-        rechecked=("Right before it acts, Meternaut reads the machine again. It stops unless the machine still has the same size and is running, stopped or released. It also stops unless the new "
-                   "size is still one that it can take, and the machine is still tagged as planted by Meternaut, still in this resource group and not locked."),
+        change=f"Changes the size of the virtual machine {label} in resource group {group or 'this group'} from {was} to {want}. A running machine restarts.",
+        rechecked=f"Checked again before the resize: the machine is still {was}, and {want} is still one of the sizes it can take.",
         risk="A running machine restarts, and a smaller size has fewer processors and less memory, so a workload that needs them slows down or fails.", level="medium",
         undo=f"Resize the machine back to {was} in the Azure portal or with the Azure CLI. That restarts a running machine again.", reversible=True)
 
@@ -251,9 +247,8 @@ def change_disk_tier(plan: PlanRecord | None, rtype: str, name: str, group: str)
     label = name or "this resource"
     return Words(
         headline=f"Move the disk {label} to {to}{_place(group)}",
-        change=f"Azure changes the type of the disk {label} in resource group {group or 'this group'} from {frm} to {to}. Nothing else changes.",
-        rechecked=("Right before it acts, Meternaut reads the disk again. It stops unless the disk is still the same tier, still unattached (or attached to a machine that is stopped and "
-                   "released), still tagged as planted by Meternaut, still in this resource group and not locked."),
+        change=f"Changes the type of the disk {label} in resource group {group or 'this group'} from {frm} to {to}.",
+        rechecked=f"Checked again before the change: the disk is still {frm}.",
         risk="A lower tier has lower limits on operations and throughput, so a workload that needs them slows down.", level="medium",
         undo=f"Change the disk back to {frm} in the Azure portal or with the Azure CLI. It keeps its data. The type can be changed twice a day.", reversible=True)
 
@@ -269,10 +264,9 @@ def scale_vpn_gateway(plan: PlanRecord | None, rtype: str, name: str, group: str
     old, new = (f"{was} scale units" if was else "its scale units"), (f"{want} scale units" if want else "fewer scale units")
     return Words(
         headline=f"Scale the point-to-site gateway {label} down to {new}{_place(group)}",
-        change=(f"Azure changes the scale units of the point-to-site gateway {label} in resource group {group or 'this group'} from {old} to {new}. Users who are connected may be disconnected "
-                "while it changes. Nothing else changes."),
-        rechecked=(f"Right before it acts, Meternaut reads the gateway and its connection count again. It stops unless the gateway still has {old}, its last operation worked, nobody was "
-                   f"connected in the last {CONNECTION_DAYS} days, and it is still tagged as planted by Meternaut, still in this resource group and not locked."),
+        change=(f"Changes the scale units of the point-to-site gateway {label} in resource group {group or 'this group'} from {old} to {new}. Users who are connected may be disconnected "
+                "while it changes."),
+        rechecked=f"Checked again before the change: the gateway still has {old}, its last operation worked and nobody was connected recently.",
         risk=("Azure says to plan for downtime when the scale units of a point-to-site gateway change. Users who are connected may be disconnected while it changes, and with fewer scale units "
               "the gateway carries fewer connections and less traffic."), level="medium",
         undo=(f"Set the scale units back to {was or 'what they were'} on the Point to site page of the virtual hub in the Azure portal, or with az network p2s-vpn-gateway update --scale-unit. "
@@ -551,7 +545,7 @@ def setting_words(kind: str, thing: str, group: str, target: dict, pre: dict) ->
     plan read this one text, so that what a person is shown is what is kept."""
     said, cited = changes_text(target), measured_text(pre)
     api = target.get("apiVersion")
-    again = f" It also reads {_list([name for name, _, _ in measured(pre)])} again over the same number of days, and stops if the reading is above what this request was made with." if cited else ""
+    again = f" {_list([name for name, _, _ in measured(pre)])} is read again over the same number of days and must not be above the value in this request." if cited else ""
     command = " ".join(f"{path if at_root(path) else 'properties.' + path}={raw(old)}" for path, old, _ in _sets(target))
     command = f"az resource update --ids <resource id> --set {command}{f' --api-version {api}' if isinstance(api, str) and API_VERSION.fullmatch(api) else ''}" if command else "az resource update"
     back = changes_text(target, "back")
@@ -560,26 +554,23 @@ def setting_words(kind: str, thing: str, group: str, target: dict, pre: dict) ->
     if len(short) + len(caveat) + len(pointer) + 2 > 150:  # a card and a letter have room for three short sentences (a line of a letter holds 160 characters), and a sentence is never cut
         short = "Set the numbers back to what they were in the Azure portal."
     short = f"{short} {caveat} {pointer}"
-    sent = f"Meternaut sends the {kind} back to Azure as it was read, with this change, {said}."
-    if len(sent) > 120:  # a letter has room for 200 characters: the sentence that says that nothing else is promised is always kept, and this one is made shorter
-        sent = f"Meternaut sends the {kind} back to Azure as it was read, with the numbers lowered."
-    unknown = f"Meternaut does not know what a lower number takes away from what uses the {kind}."
-    looked = f"{cited}, and Meternaut checked that no lock is on the {kind}." if cited else f"No measurement of its use is cited. It checked that no lock is on the {kind}."  # what a card and a letter keep of the risk: the two sentences that carry the facts of this request
+    sent = f"The {kind} is sent to Azure as it was read, with this change, {said}."
+    if len(sent) > 120:  # a letter has room for 200 characters: this sentence is made shorter
+        sent = f"The {kind} is sent to Azure as it was read, with the numbers lowered."
+    unknown = f"It is not known what the lower number takes away from what uses the {kind}."
+    looked = f"{cited}. No lock is on the {kind}." if cited else f"No measurement of its use is cited. No lock is on the {kind}."  # what a card and a letter keep of the risk: the two sentences that carry the facts of this request
     return Words(
         headline=f"Scale down the {kind} {thing} in resource group {group}: {said}",
-        change=(f"When you approve, Meternaut sends the {kind} {thing} in resource group {group} back to Azure as it was read, with this change, {said}. It uses your own permissions. "
-                f"A property that Azure does not show when it is read is not sent, so Meternaut cannot promise that nothing else changes. Afterwards it reads the {kind} again and checks "
-                "the number, and that every other number and flag that it sent is still what it sent. It does not compare texts, such as a tier or a name."),
-        rechecked=(f"Right before it acts, Meternaut reads the {kind} again. It stops unless the {kind} still shows the old numbers, its last operation worked, it has no lock and no do-not-touch "
-                   f"note, and it is in a resource group on the owner's list for real changes.{again}"),
-        risk=(f"{unknown} {looked} Azure carries out the update in the background and may need minutes: Meternaut follows it for half a minute, and a later check reads the {kind} again. "
-              f"If your account may not change the {kind}, Azure refuses and nothing changes."),
+        change=(f"Lowers {said} on the {kind} {thing} in resource group {group}. The {kind} is sent to Azure as it was read, with this change. A property that Azure does not show when it is read "
+                "is not sent. Afterwards the number is checked, and every other number and flag that was sent. Texts, such as a tier or a name, are not compared."),
+        rechecked=f"Checked again before the change.{again}",
+        risk=(f"{unknown} {looked} Azure carries out the update in the background and may need minutes."),
         short_risk=f"{unknown} {looked}",
         level=setting_level(),
-        undo=(f"Set {back} again: on the page of the {kind} in the Azure portal, or with {command}. That update takes minutes too and needs the same right. "
+        undo=(f"Set {back} again: on the page of the {kind} in the Azure portal, or with {command}. That update takes minutes too. "
               "Setting it back does not bring back what the lower number cut off meanwhile."),
         reversible=True, short_undo=short, confirm=True, ask=f"scale down the {kind} {thing} in resource group {group} by lowering {said}",
-        short_change=f"{sent} It cannot promise that nothing else changes. It uses your own permissions.")
+        short_change=sent)
 
 
 def change_setting(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Words:
@@ -614,21 +605,21 @@ SHOWN: dict[str, Shown] = {
                                   act="Delete the {noun}", short="Delete it", destroys=True),
     "stop-vm": Shown(
         stop_vm, "stop", "microsoft.compute/virtualmachines", cost_ends=True, summary="stop a virtual machine and release its compute (deallocate it)", act="Stop the {noun}", short="Stop it",
-        saving_basis="It is based on what the machine cost in the last 30 days. Its disks and public IP addresses keep billing, and Meternaut does not count them."),
+        saving_basis="It is based on what the machine cost in the last 30 days. Its disks and public IP addresses keep billing and are not counted."),
     "resize-vm": Shown(
         resize_vm, "resize", "microsoft.compute/virtualmachines", saving_level="Scenario", summary="resize a virtual machine to a smaller size of the same series", act="Resize the {noun}", short="Resize it",
-        saving_basis=("It assumes that the cost falls with the share of processors that is left in the same size series. Meternaut did not read the price list, so this is an estimate.")),
+        saving_basis=("Assumed: the cost falls with the share of processors that is left in the same size series. The price list is not read, so this is an estimate.")),
     "change-disk-tier": Shown(
         change_disk_tier, "change of tier", "microsoft.compute/disks", summary="move a managed disk one tier down (Premium SSD to Standard SSD, Standard SSD to Standard HDD)",
         act="Move the {noun} one tier down", short="Move it down a tier",
-        no_figure="The price of a disk depends on its size and its type, and Meternaut does not read the price list, so it claims no figure for this change."),
+        no_figure="The price of a disk depends on its size and its type, and the price list is not read, so no figure is given for this change."),
     "delete-idle-resource": Shown(deletes(""), "delete", cost_ends=True,
                                   summary="delete a snapshot, a network interface, a NAT gateway, a load balancer or a private endpoint that nothing uses",
                                                                     act="Delete the {noun}", short="Delete it", destroys=True),
     "scale-vpn-gateway": Shown(
         scale_vpn_gateway, "scale-down", "microsoft.network/p2svpngateways", saving_level="Scenario",
         summary="lower the scale units of a point-to-site gateway by one step (never below 1) when nobody has been connected for days", act="Scale the {noun} down", short="Scale it down",
-        saving_basis="It assumes that the cost falls with the share of scale units that is taken away. Meternaut did not read the price list, so this is an estimate."),
+        saving_basis="Assumed: the cost falls with the share of scale units that is taken away. The price list is not read, so this is an estimate."),
     "change-setting": Shown(
         change_setting, "change", summary="lower a number of a resource, in a group that the owner listed, to a smaller one that a finding proposes", real=True,
         act="Lower the setting of the {noun}", short="Lower the setting"),

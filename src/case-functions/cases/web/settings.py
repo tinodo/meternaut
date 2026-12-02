@@ -163,7 +163,7 @@ def settings_page(ctx: Ctx, *, values: dict[str, str] | None = None, errors: dic
 
 
 def _refused(ctx: Ctx, back: str) -> Response:
-    return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token. Nothing was changed.",
+    return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token.",
                         "Open the page again and use the form there.", back=(back, "Back to the page"))
 
 

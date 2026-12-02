@@ -70,7 +70,7 @@ AGAIN = frozenset({"50076", "50079", "50074", "50158"})
 POLICY = frozenset({"53000", "53001", "53002", "53003", "53004", "530032"})
 USED = frozenset({"70008", "54005", "70000", "9002313"})
 SETUP = frozenset({"65005", "70021", "700016", "700025", "700027", "700213", "7000215", "7000222", "50011", "500113"})
-STEP_UP_SENT = "Azure asks for an extra sign-in check. You go to Microsoft Entra once more to complete it. Nothing was changed yet."
+STEP_UP_SENT = "Azure asks for an extra sign-in check. You go to Microsoft Entra once more to complete it."
 
 
 @dataclass(frozen=True)
@@ -154,25 +154,25 @@ def _claims(token: str) -> dict:
 
 
 def explain(error: str, aadsts: str) -> str:
-    """The plain words for an error of Microsoft Entra, from its error name and its AADSTS number. Nothing was approved."""
+    """The plain words for an error of Microsoft Entra, from its error name and its AADSTS number."""
     error = re.sub(r"[^a-z_]", "", (error or "").lower())[:40]
     aadsts = re.sub(r"\D", "", aadsts or "")[:7]
     if aadsts in CONSENT or error == "consent_required":
         return ("Your tenant has not given consent yet for Meternaut to use Azure on your behalf. A tenant administrator gives it once, for the one permission "
-                "Azure Service Management, user_impersonation. Nothing is approved.")
+                "Azure Service Management, user_impersonation.")
     if aadsts in AGAIN or error in ("interaction_required", "login_required"):
-        return "Microsoft Entra needs you to sign in again, with the multifactor check of your tenant. Open the request and press the button of the change again. Nothing is approved."
+        return "Microsoft Entra needs you to sign in again, with the multifactor check of your tenant. Open the request and press the button of the change again."
     if aadsts in POLICY:
-        return "A Conditional Access policy of your tenant did not let this sign-in to Azure through. Nothing is approved."
+        return "A Conditional Access policy of your tenant did not let this sign-in to Azure through."
     if error == "access_denied":
-        return "The sign-in to Azure was cancelled or refused. Nothing is approved."
+        return "The sign-in to Azure was cancelled or refused."
     if aadsts in USED:
-        return "The sign-in took too long, or its code was used already. Open the request and press the button of the change again. Nothing is approved."
+        return "The sign-in took too long, or its code was used already. Open the request and press the button of the change again."
     if aadsts in SETUP:
         return (f"Microsoft Entra did not accept this function app's own set-up (AADSTS{aadsts}): the redirect address or the federated identity credential of the app "
-                "registration is not right. This is a fault of the set-up and not of yours. Nothing is approved.")
+                "registration is not right. This is a fault of the set-up and not of yours.")
     named = " (" + ", ".join(part for part in (error, f"AADSTS{aadsts}" if aadsts else "") if part) + ")" if error or aadsts else ""
-    return f"Microsoft Entra did not give a token{named}. Nothing is approved."
+    return f"Microsoft Entra did not give a token{named}."
 
 
 def explain_stepup(error: str, aadsts: str) -> str:
@@ -205,7 +205,7 @@ class TokenClient:
         try:
             proof = self.assertion(ASSERTION_RESOURCE)
         except Exception as error:  # noqa: BLE001 (the platform gave no token: the text says that and no more)
-            raise SigninError("Meternaut could not get its own proof of identity from the platform. This is a fault in Meternaut. Nothing is approved.") from error
+            raise SigninError("Meternaut could not get its own proof of identity from the platform. This is a fault in Meternaut.") from error
         form = {"client_id": self.settings.client_id, "scope": SCOPES, "code": code, "redirect_uri": self.settings.redirect_uri, "grant_type": "authorization_code",
                 "code_verifier": verifier, "client_assertion_type": ASSERTION_TYPE, "client_assertion": proof}
         if claims:
@@ -214,22 +214,22 @@ class TokenClient:
             answer = self.client.request("POST", self.settings.token_url, form=form, timeout=30, retries=0, retry_network=False).json()
         except HttpError as error:
             if error.status == 0:
-                raise SigninError("Microsoft Entra did not answer. Nothing is approved. Try again in a few minutes.") from error
+                raise SigninError("Microsoft Entra did not answer. Try again in a few minutes.") from error
             raise SigninError(explain(*oauth_error(error))) from error
         except Refused as error:
-            raise SigninError("This app may not call that address. This is a fault in Meternaut. Nothing is approved.") from error
+            raise SigninError("This app may not call that address. This is a fault in Meternaut.") from error
         access, ident = (answer.get("access_token"), answer.get("id_token")) if isinstance(answer, dict) else (None, None)
         if not (isinstance(access, str) and 20 <= len(access) <= MAX_TOKEN and isinstance(ident, str)):
-            raise SigninError("Microsoft Entra gave an answer without the tokens that were asked for. Nothing is approved.")
+            raise SigninError("Microsoft Entra gave an answer without the tokens that were asked for.")
         if str(answer.get("token_type", "")).lower() != "bearer":
-            raise SigninError("Microsoft Entra gave a token of a kind that Meternaut does not use. Nothing is approved.")
+            raise SigninError("Microsoft Entra gave a token of a kind that Meternaut does not use.")
         granted = str(answer.get("scope", "")).lower()
         if granted and "user_impersonation" not in granted:
-            raise SigninError("The sign-in did not give the permission to use Azure on your behalf. Nothing is approved.")
+            raise SigninError("The sign-in did not give the permission to use Azure on your behalf.")
         try:
             claims = _claims(ident)
         except (ValueError, TypeError) as error:
-            raise SigninError("The ID token of the sign-in cannot be read. Nothing is approved.") from error
+            raise SigninError("The ID token of the sign-in cannot be read.") from error
         return Tokens(access, claims)
 
 
@@ -246,10 +246,10 @@ class Delegation:
 
     def begin(self, principal: Principal, plan_id: str, code: str, nonce: str, note: str = "", hint: str = "") -> Begun:
         if self.signin is None:
-            return Begun(refusal=DecideResult(False, "error", "Signing in to Azure is not set up here, so a change cannot be approved. Nothing is approved."))
+            return Begun(refusal=DecideResult(False, "error", "Signing in to Azure is not set up here, so a change cannot be approved."))
         plan, refusal = self.approvals.check_form(principal, plan_id, code, nonce)
         if plan is None:
-            return Begun(refusal=refusal or DecideResult(False, "error", "This request cannot be approved now. Nothing is approved."))
+            return Begun(refusal=refusal or DecideResult(False, "error", "This request cannot be approved now."))
         verifier, challenge = self.pkce()
         oidc_nonce = self.token(16)
         # The digest of the plan that this approval is for is kept with the state of the round trip, on the server (cases/families/digest.py): at the return it is compared with the plan as
@@ -259,21 +259,21 @@ class Delegation:
         try:
             state = self.store.nonce_new(principal.oid, PURPOSE, SIGNIN_SECONDS, data)
         except StoreError:
-            return Begun(refusal=DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing is approved. Try again in a few minutes."))
+            return Begun(refusal=DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes."))
         self.emit("signin.started", planId=plan.plan_id)
         return Begun(location=authorize_url(self.signin, state, challenge, oidc_nonce, hint))
 
     def finish(self, principal: Principal, query: dict[str, str]) -> DecideResult:
         if self.signin is None:
-            return DecideResult(False, "error", "Signing in to Azure is not set up here. Nothing was changed.")
+            return DecideResult(False, "error", "Signing in to Azure is not set up here.")
         state = (query.get("state") or "").strip()
         try:
             raw = self.store.nonce_take(state, principal.oid, PURPOSE) if STATE.fullmatch(state) else None
         except StoreError:
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing was changed. Try again in a few minutes.")
+            return DecideResult(False, "error", "The records cannot be reached right now. Try again in a few minutes.")
         started = _read(raw)
         if started is None:
-            return DecideResult(False, "refused_state", "This sign-in is not valid any more: it was used already, it ran out of time, or somebody else started it. Nothing was changed.")
+            return DecideResult(False, "refused_state", "This sign-in is not valid any more: it was used already, it ran out of time, or somebody else started it.")
         if started.get("stepup"):
             return self._finish_stepup(principal, started, query)
         plan_id = started["plan"]
@@ -283,12 +283,12 @@ class Delegation:
             return DecideResult(False, "signin_failed", explain(query["error"], found.group(1) if found else ""), self._plan(plan_id))
         code = query.get("code", "")
         if not CODE.fullmatch(code):
-            return DecideResult(False, "signin_failed", "Microsoft Entra sent you back without a code. Nothing is approved.", self._plan(plan_id))
+            return DecideResult(False, "signin_failed", "Microsoft Entra sent you back without a code.", self._plan(plan_id))
         plan, refusal = self.approvals.check_approve(principal, plan_id, started["code"])
         if plan is None:
-            return refusal or DecideResult(False, "error", "This request cannot be approved now. Nothing is approved.")
+            return refusal or DecideResult(False, "error", "This request cannot be approved now.")
         if plan.resource_id != started["resource"]:
-            return DecideResult(False, "refused_code", "This request changed. Nothing is approved. A new message will bring the new request and its code.", plan)
+            return DecideResult(False, "refused_code", "This request changed. A new message brings the new request and its code.", plan)
         problem = plan_digest.problem(plan, started["digest"])
         if problem:
             return DecideResult(False, "refused_code", plan_digest.refusal(problem), plan)
@@ -314,7 +314,7 @@ class Delegation:
             services = self.run_one(tokens.access_token, plan) if self.run_one is not None and family is not None and family.real else self.run(tokens.access_token)
             done = execute(services, action, approved_digest=started["digest"])
         except StoreError:
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Look at the resource in Azure before anything is tried again.", plan)
+            return DecideResult(False, "error", "The records cannot be reached right now. Look at the resource in Azure before anything is tried again.", plan)
         if done.kind == "step_up" and not started.get("stepup"):
             return self._ask_again(principal, plan, started, done.action, done.claims, str(tokens.claims.get("preferred_username") or ""))
         return DecideResult(done.kind in ("ran", "ran_unconfirmed", "running", "unchanged"), done.kind, done.action.result or done.action.error or "", self._plan(plan.plan_id) or plan)
@@ -331,14 +331,14 @@ class Delegation:
         data = json.dumps({"plan": plan.plan_id, "code": plan.code, "resource": plan.resource_id, "digest": started["digest"], "verifier": verifier, "nonce": oidc_nonce,
                            "note": started["note"], "stepup": "1", "claims": request}, separators=(",", ":"))
         if len(data) > MAX_NONCE_DATA:
-            return self._closed(plan, action, "Meternaut cannot keep the request for it: it is too large.")
+            return self._closed(plan, action, "The request for it is too large to keep.")
         try:
             state = self.store.nonce_new(principal.oid, PURPOSE, SIGNIN_SECONDS, data)
         except StoreError:
-            return self._closed(plan, action, "Meternaut could not keep the request for it.")
+            return self._closed(plan, action, "The request for it could not be kept.")
         location = authorize_url(settings, state, challenge, oidc_nonce, hint, request)
         if len(location) > len(f"https://{LOGIN_HOST}/") + MAX_SIGNIN_PATH:
-            return self._closed(plan, action, "Meternaut cannot send you to Microsoft Entra for it: the request is too large.")
+            return self._closed(plan, action, "The request for it is too large to send you to Microsoft Entra.")
         self.emit("signin.stepup", planId=plan.plan_id)
         return DecideResult(False, "step_up", STEP_UP_SENT, self._plan(plan.plan_id) or plan, location)
 
@@ -349,10 +349,10 @@ class Delegation:
         plan_id = started["plan"]
         plan, action, refusal = self.approvals.check_stepup(principal, plan_id, started["code"], started["resource"])
         if plan is None or action is None:
-            return refusal or DecideResult(False, "error", "This request cannot be tried again now. Nothing was changed.")
+            return refusal or DecideResult(False, "error", "This request cannot be tried again now.")
         problem = plan_digest.problem(plan, started["digest"])
         if problem:
-            return self._closed_for(plan, action, f"The change was not made: {problem}. Nothing was changed. The request is closed.")
+            return self._closed_for(plan, action, f"The change was not made: {problem}. The request is closed.")
         if query.get("error"):
             self.emit("signin.failed", planId=plan_id, reason=re.sub(r"[^a-z_]", "", query["error"].lower())[:40])
             found = re.search(r"AADSTS(\d{3,7})", query.get("error_description", ""))
@@ -372,22 +372,22 @@ class Delegation:
 
     def _closed_for(self, plan: PlanRecord, action: ActionRecord, text: str) -> DecideResult:
         """The change that waited for the extra sign-in check is closed for a reason of its own (the plan is not the one that was approved): the action, the plan and the case fail with the
-        reason in plain words. Nothing was changed."""
+        reason in plain words."""
         try:
             self.approvals.close_waiting(plan, action, text)
         except StoreError:
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing was changed. The request closes by itself in a few minutes.", plan)
+            return DecideResult(False, "error", "The records cannot be reached right now. The request closes by itself in a few minutes.", plan)
         self.emit("action.finished", planId=plan.plan_id, family=plan.family, ok=False)
         return DecideResult(False, "refused_code", text, self._plan(plan.plan_id) or plan)
 
     def _closed(self, plan: PlanRecord, action: ActionRecord, why: str) -> DecideResult:
         """The extra sign-in check cannot be completed, so the change that waited for it will not be made: the action and the plan are closed as failed, with the reason in plain
-        words. Nothing was changed."""
-        text = f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. Nothing was changed. The request is closed."
+        words."""
+        text = f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. The request is closed."
         try:
             self.approvals.close_waiting(plan, action, text)
         except StoreError:
-            return DecideResult(False, "error", "Meternaut cannot reach its records right now. Nothing was changed. The request closes by itself in a few minutes.", plan)
+            return DecideResult(False, "error", "The records cannot be reached right now. The request closes by itself in a few minutes.", plan)
         self.emit("action.finished", planId=plan.plan_id, family=plan.family, ok=False)
         return DecideResult(False, "step_up_failed", text, self._plan(plan.plan_id) or plan)
 
@@ -404,15 +404,15 @@ class Delegation:
         assert settings is not None
         tenant = settings.tenant_id.lower()
         if str(claims.get("oid", "")).lower() != principal.oid.lower():
-            return "You signed in to Azure with another account than the one that is signed in to this function app. Nothing is approved. Use the same account."
+            return "You signed in to Azure with another account than the one that is signed in to this function app. Use the same account."
         if str(claims.get("tid", "")).lower() != tenant:
-            return "You signed in to Azure in another tenant than the one of this function app. Nothing is approved."
+            return "You signed in to Azure in another tenant than the one of this function app."
         if str(claims.get("aud", "")).lower() != settings.client_id.lower() or not secrets.compare_digest(str(claims.get("nonce", "")).encode("utf-8"), nonce.encode("utf-8")):
-            return "This sign-in does not belong to the request that started it. Nothing is approved."
+            return "This sign-in does not belong to the request that started it."
         expires = claims.get("exp")
         fresh = isinstance(expires, (int, float)) and not isinstance(expires, bool) and expires > self.approvals.clock().timestamp()
         if str(claims.get("iss", "")).lower() != f"https://{LOGIN_HOST}/{tenant}/v2.0" or not fresh:
-            return "The identity token of the sign-in is not one that this function app accepts. Nothing is approved."
+            return "The identity token of the sign-in is not one that this function app accepts."
         return ""
 
 

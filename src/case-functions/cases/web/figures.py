@@ -27,20 +27,19 @@ RISKS = {"low": ("Low risk", "low", "circle", 0), "medium": ("Medium risk", "mid
 SERIES_MIN = 2
 SERIES_MAX = 60
 NO_LINES = "Cost Management reports a cost 8 to 72 hours after it happens."
-READ_LATER = "Meternaut reads the daily costs at its next search."
-WHEN_JUDGED = "Meternaut reads the daily costs when the AIs judge this finding again."
-READ_AGAIN = "Meternaut reads the cost again at its next search."
+READ_LATER = "The daily costs are read at the next search."
+WHEN_JUDGED = "The daily costs are read when this finding is reviewed again."
+READ_AGAIN = "The cost is read again at the next search."
 NONE_REASON = "The chart is drawn when Azure shows a cost."
 NONE_REASON_MANY = "The chart is drawn when Azure shows a cost for them."
-NO_CHART_CURRENCY = "Meternaut draws no chart of a cost that is not in US dollars."
+NO_CHART_CURRENCY = "No chart: the cost is not in US dollars."
 STAYS = (NO_CHART_CURRENCY, NONE_REASON, NONE_REASON_MANY)  # the reasons after which a chart does not say that it fills in then: they say what it waits for themselves
 WHOLE_KINDS = {"subscription": "subscription", "group": "resource group"}
-USE_LATER = (f"Azure Monitor shows use a few hours after it happens, and Meternaut reads it at its next search. A chart needs a value on {USE_MIN_DAYS} of the last {USE_DAYS} days. "
-             "A new resource, a stopped machine and a resource that does not offer this metric have fewer.")
+USE_LATER = f"Azure Monitor has values on fewer than {USE_MIN_DAYS} of the last {USE_DAYS} days, so no chart is drawn."
 USE_MANY = "Use is not drawn for a finding about many resources."
-ADDED = "It adds up the figure of each request."  # the basis of a row that stands for several requests
-ADDED_FINDINGS = "It adds up the figure of each finding."  # the basis of a cell of the page of savings found, which stands for several findings
-ADDED_ADVISOR = "It adds up Azure Advisor's own estimate of each finding."  # the same for a cell whose findings are all Advisor's
+ADDED = "Sum of the figure of each request."  # the basis of a row that stands for several requests
+ADDED_FINDINGS = "Sum of the figure of each finding."  # the basis of a cell of the page of savings found, which stands for several findings
+ADDED_ADVISOR = "Sum of Azure Advisor's own estimate of each finding."  # the same for a cell whose findings are all Advisor's
 SHAPES = {"circle": '<circle cx="6" cy="6" r="4"/>', "triangle": '<path d="M6 1.5 11 10.5H1z"/>', "diamond": '<path d="M6 1 11 6 6 11 1 6z"/>',
           "square": '<rect x="2" y="2" width="8" height="8" rx="1.5"/>'}  # a chip says what it is in words and in a shape, never by colour alone
 NICE = (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10)
@@ -102,7 +101,7 @@ def _whole_note(scopes: Sequence[str]) -> str:
     """The note of the cost of a whole subscription or resource group: what it adds up, and that nobody has worked out a saving."""
     many = len(scopes) > 1
     kinds = " and ".join(WHOLE_KINDS[kind] + ("s" if many else "") for kind in sorted({scope for scope in scopes if scope in WHOLE_KINDS}))
-    return f"It adds up everything that Cost Management shows for {'these ' if many else 'the '}{kinds} in the last 30 days. {NOT_WORKED_OUT}"
+    return f"Everything that Cost Management shows for {'these ' if many else 'the '}{kinds} in the last 30 days. {NOT_WORKED_OUT}"
 
 
 def figure_of(savings: Sequence[Saving], costs: Sequence[float | None], basis: str = "", *, reads: Sequence[str] = (), scopes: Sequence[str] = (), made_of: str = "",
@@ -133,24 +132,24 @@ def figure_for(briefs: Sequence[Brief], costs: Sequence[float | None], basis: st
                      estimate=briefs[0].estimate if one else estimates.summed([b.estimate for b in briefs]))
 
 
-def _who_worked_it_out(figure: Figure) -> str:
-    """Who the sentence that opens a saving says made the figure: Azure Advisor for its own estimate, Meternaut for what code worked out."""
-    return "Azure Advisor estimates that" if figure.advisor else "Meternaut worked out that"
+def _lead(figure: Figure, monthly: float) -> str:
+    """The sentence that opens a saving: what it is, in a year and in a month. Azure Advisor's own figure says that it is Advisor's estimate; a saving that the bill after the change confirms says that it saves."""
+    year, month = a_year_text(monthly), dollars(monthly)
+    if figure.level == "Verified":
+        return f"Saves {year} ({month} a month)."
+    return f"Azure Advisor estimates a saving of {year} ({month} a month)." if figure.advisor else f"Could save {year} ({month} a month)."
 
 
 def says(brief: Brief, figure: Figure) -> tuple[str, str]:
-    """The money of one request in whole sentences, the one that opens the block and the ones under it. A saving: "Meternaut worked out that this could save about $1,682 a year ($140 a month).",
-    "Azure Advisor estimates that this could save ..." for Advisor's own figure, or, when the bill after the change confirms it, "The change saves about ...", and under it what the figure rests
-    on. A cost: "It costs $848 a month, about $10,180 a year.", and under it that nobody has worked out the saving, or the finding's own reason why none was worked out. When there is no figure
-    to show, the reason alone. What waiting costs is for the page (`waiting_words`)."""
+    """The money of one request in whole sentences, the one that opens the block and the ones under it. A saving: "Could save about $1,682 a year ($140 a month).", "Azure Advisor estimates a saving
+    of ..." for Advisor's own figure, or, when the bill after the change confirms it, "Saves about ...", and under it what the figure rests on. A cost: "It costs $848 a month, about $10,180 a year.",
+    and under it that no saving is worked out, or the finding's own reason why none was worked out. When there is no figure to show, the reason alone. What waiting costs is for the page (`waiting_words`)."""
     reason = figure.note if figure.state == "save" or not brief.saving.specific else brief.saving.why_none
     if figure.monthly is None:
         return reason, ""
     month = dollars(figure.monthly)
     if figure.state == "save":
-        lead = (f"The change saves {a_year_text(figure.monthly)} ({month} a month)." if figure.level == "Verified"
-                else f"{_who_worked_it_out(figure)} this could save {a_year_text(figure.monthly)} ({month} a month).")
-        return lead, reason
+        return _lead(figure, figure.monthly), reason
     subject = f"The {number_text(brief.group.count)} {group_things(brief.group)} together cost" if brief.group is not None else "It costs"
     return f"{subject} {month} a month, {a_year_text(figure.monthly)}.", reason
 
@@ -162,24 +161,23 @@ def waiting_words(brief: Brief, figure: Figure) -> str:
 
 
 def says_many(figure: Figure) -> tuple[str, str]:
-    """The money of a row that stands for several requests, in whole sentences: "Meternaut worked out that these could save about $1,682 a year ($140 a month).", or "Together they cost $848 a
-    month, about $10,180 a year.", and under it what the figure rests on. A figure that is none says why."""
+    """The money of a row that stands for several requests, in whole sentences: "Could save about $1,682 a year ($140 a month).", or "Together they cost $848 a month, about $10,180 a year.", and
+    under it what the figure rests on. A figure that is none says why."""
     if figure.monthly is None:
         return figure.note, ""
     month = dollars(figure.monthly)
     if figure.state == "save":
-        return (f"The change saves {a_year_text(figure.monthly)} ({month} a month)." if figure.level == "Verified"
-                else f"{_who_worked_it_out(figure)} these could save {a_year_text(figure.monthly)} ({month} a month)."), figure.note
+        return _lead(figure, figure.monthly), figure.note
     return f"Together they cost {month} a month, {a_year_text(figure.monthly)}.", figure.note
 
 
 def short_of(state: str, level: str, monthly: float | None, reason: str = "") -> str:
-    """A figure in one sentence, for a list of requests: "It could save about $1,682 a year.", "It costs $4,297 a year; nobody has worked out the saving." or, with no figure, the reason why."""
+    """A figure in one sentence, for a list of requests: "It could save about $1,682 a year.", "It costs $4,297 a year; no saving is worked out." or, with no figure, the reason why."""
     if monthly is None:
         return reason
     if state == "save":
         return f"It {'saves' if level == 'Verified' else 'could save'} {a_year_text(monthly)}."
-    return f"It costs {a_year_text(monthly).replace('about ', '')}; nobody has worked out the saving."
+    return f"It costs {a_year_text(monthly).replace('about ', '')}; no saving is worked out."
 
 
 def under(figure: Figure) -> Safe:

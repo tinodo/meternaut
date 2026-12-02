@@ -60,10 +60,9 @@ class DeleteFamily(Family):
         name = clean_text(getattr(lead, "name"), 120)
         return Planned(
             title=f"{w.title} in resource group {group}",
-            what_changes=(f"When you approve, Meternaut deletes the {w.noun} named {name} in resource group {group} "
-                          f"(subscription {subscription_words(lead)}) with your own permissions. It changes nothing else. "
-                          f"Right before it deletes, it reads the resource again and stops unless {w.recheck}."),
-            could_go_wrong=(f"{w.gone_wrong} If your account may not delete the resource, Azure refuses and nothing changes. {skeptic_sentence(case)}"),
+            what_changes=(f"Deletes the {w.noun} named {name} in resource group {group} (subscription {subscription_words(lead)}). "
+                          f"The resource is read again before the delete, and the delete goes on only if {w.recheck}."),
+            could_go_wrong=(f"{w.gone_wrong} Azure refuses if your account may not delete the resource. {skeptic_sentence(case)}"),
             undo=w.undo, evidence=evidence_text(lead, w.observed), saving_usd_month=self.saving(case, lead, facts), target={},
             preconditions={"family": self.name, "resourceType": getattr(lead, "resource_type"), "tag": gates.planted_tag, "resourceGroup": getattr(lead, "resource_group").lower()})
 

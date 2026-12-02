@@ -190,7 +190,7 @@ class Mailer:
                 return MailResult("held", "This person gets the weekly desk only.")
         except Exception as error:  # noqa: BLE001 (settings that cannot be read hold the letter)
             LOG.error(self.redact(f"mail: the settings or the record of messages could not be read: {type(error).__name__}"))
-            return MailResult("held", "The settings or the record of messages could not be read, so nothing was sent.")
+            return MailResult("held", "The settings or the record of messages could not be read, so no message was sent.")
         return None
 
     def _post(self, address: str, letter: Letter) -> MailResult:

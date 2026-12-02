@@ -1,10 +1,11 @@
 """The page of one request or case: the decision brief (brief.py) as a web page, built from the style guide (docs/ui/style-guide.html).
 
-A stranger must be able to answer eight questions from this page in a minute, without opening anything else: what am I asked to decide, what do I get, how sure is it and
-on what evidence, what exactly happens if I say yes (who does it, with whose rights), can it be undone, what could go wrong, whose resource is it, and what are my choices.
+A stranger must be able to answer seven questions from this page in a minute, without opening anything else: what am I asked to decide, what do I get, how sure is it and
+on what evidence, what exactly happens if I say yes, can it be undone, what could go wrong, whose resource is it, and what are my choices. No page says who makes the change or
+with whose rights, and no sentence says what Meternaut does not do, did not check or is not allowed to do: facts only (AGENTS.md rule 43).
 So the page is the title, what is at stake in figures (a year and a month, with its level and basis, and a chart of the cost, and of the use for a kind of resource that has one) and what
 happens if the person says yes, in one card;
-then what was measured, why the two AIs think so (in boxes that say they are not checked), whose resource it is, and, beside them on a wide screen, ONE form with the answers
+then what was measured, why the reviews think so, who owns it, and, beside them on a wide screen, ONE form with the answers
 that exist right now. Everything else (the steps, the models, the tokens, the checks, the ids, the log of the change) is in one collapsed Details disclosure at the end.
 
 What came from the estate or from an AI is escaped and set in a labelled quote, never as a link or a control; the one link to the Azure portal is made from a resource id
@@ -15,7 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from ..brief import ADVISOR_KEY, CHANGE, COULD_NOT_LOOK, GUID, HEADS_UP, IF_ACTED, IMPACT, IMPACT_VERDICTS, IN_PLACE, LOOKS_AGAIN, NOT_MADE_BEFORE, NOT_NOW_NEXT, NOT_NOW_TITLE, OPTIONS_END, PAUSED_ADVICE, PAUSED_CHANGES, TWO_PEOPLE, ago_text, group_things, not_now_reason, plan_headline, taken_back, text_of, times_text, waited_text, way_note, why_a_person, ways_sentences, Brief
+from ..brief import ADVISOR_KEY, CHANGE, COULD_NOT_LOOK, GUID, HEADS_UP, IF_ACTED, IMPACT, IMPACT_VERDICTS, IN_PLACE, LOOKS_AGAIN, NOT_MADE_BEFORE, NOT_NOW_NEXT, NOT_NOW_TITLE, OPTIONS_END, PAUSED_ADVICE, PAUSED_CHANGES, TWO_PEOPLE, ago_text, group_things, not_now_reason, plan_headline, taken_back, text_of, times_text, waiting_line, way_note, why_a_person, ways_sentences, Brief
 from ..cardlinks import label
 from ..models import ADVISE, GROUP_FACT, HELD, READY, REFUSED, UNKNOWN, ActionRecord, CaseRecord, DecisionRecord, PlanRecord
 from . import words
@@ -28,7 +29,6 @@ INVESTIGATION = "investigation"  # the detector of the cases that the Watch's ow
 STEP_HEADERS = ["Step", "Model", "Tokens in", "Tokens out", "Milliseconds", "Result", "Note"]
 PAUSED = PAUSED_CHANGES
 VERDICT_CHIPS = {"safe": ("low", "circle"), "check": ("mid", "triangle"), "keep": ("high", "diamond")}  # the colour and the shape of the verdict of the impact check
-UNCHECKED = "Meternaut did not check the wording."  # what the label of a quote of an AI says besides who wrote it
 
 
 # -- the parts of the page ------------------------------------------------------------------------------------------------------------------------
@@ -47,34 +47,30 @@ def _head(ctx: Ctx, brief: Brief, title: Safe) -> Safe:
 
 
 def _waiting(ctx: Ctx, brief: Brief) -> Safe:
-    """What an open request has waited for, with whom it is now, what waiting has cost so far (by code, from the figure of the request) and who was told, in a few sentences. Nothing for a request that
-    is not open."""
+    """How long an open request has been open, what waiting has cost so far (by code, from the figure of the request) and who was told, in a few lines. Nothing for a request that is not open."""
     waiting = brief.waiting
     if waiting is None:
         return Safe("")
-    days = waited_text(waiting.days)
-    lines = [f"It has waited {days}, since {waiting.since}, and it is with {waiting.with_whom}.",
-             waiting.cost or "Meternaut cannot say what waiting costs, because nobody has worked out a saving.", *waiting.told, *waiting.pending]
+    lines = [waiting_line(waiting), waiting.cost or "The cost of waiting is not known, because no saving is worked out.", *waiting.told, *waiting.pending]
     if waiting.put_off:
-        lines.append(f"The people who were asked put it off {times_text(waiting.put_off)}.")
+        lines.append(f"Put off {times_text(waiting.put_off)}.")
     return join([Safe("<h2>Waiting</h2>"), *(paragraph(line) for line in lines), off_notice(ctx)])
 
 
 def _chips(brief: Brief) -> Safe:
-    """Three chips at most, each with a word and a shape: the risk, how sure the AIs are, and what a change leaves behind (or that the answer changes nothing in Azure)."""
+    """Three chips at most, each with a word and a shape: the risk, how sure the reviews are, and what a change leaves behind (or that the finding is held back from a request)."""
     level = brief.confidence.level
     chips = [risk_chip(brief.risk.level, IF_ACTED if brief.risk.acting else ""), chip(f"{level} confidence", "info" if level == "High" else "")]
     if brief.kind == "change":
         chips.append(chip("Can be undone", "low", "circle") if brief.undo.reversible else chip("Cannot be undone", "high", "diamond"))
-    elif brief.kind == "advice":
-        chips.append(chip("Held back from a request", "mid", "triangle") if brief.hold is not None else chip("Answering changes nothing in Azure"))
+    elif brief.kind == "advice" and brief.hold is not None:
+        chips.append(chip("Held back from a request", "mid", "triangle"))
     return fmt('<p class="chips">{chips}</p>', chips=join(chips))
 
 
 def _asked(brief: Brief) -> Safe:
-    """What the person is asked, in the words that the card and the letters say (brief.asked), right after the chips: for advice that waits and that this person may answer. A person who may not answer
-    is asked nothing, and the page says who may."""
-    return paragraph(brief.asked) if brief.asked and brief.answers else Safe("")
+    """The sentence that says what is asked is on the card and in the letters, where the title is not the first thing. The page has the title, so it says nothing here."""
+    return Safe("")
 
 
 def _outcome(ctx: Ctx, brief: Brief) -> Safe:
@@ -105,8 +101,8 @@ def _hold(brief: Brief) -> Safe:
 
 
 def _look(brief: Brief) -> Safe:
-    """What a look at the resource said, at the top of the page, for a change that waits for an OK: when the checks of the runner would refuse it, a box that says what Meternaut will not do and
-    why, in plain words, that nothing was changed and what happens next (the form then has no answer that approves). When the look could not be made, one line says so (Approve stays, because
+    """What a look at the resource said, at the top of the page, for a change that waits for an OK: when the checks of the runner would refuse it, a box that says why, in plain words, and what
+    happens next (the form then has no answer that approves). When the look could not be made, one line says so (Approve stays, because
     the runner looks again with the approver's own rights right before it acts and changes nothing if a check fails), and when the last try of this request was refused before anything was
     written, the reason of that try comes first: the look that is made now cannot say that it is put right. Nothing when the look found nothing in the way."""
     found = brief.ready
@@ -151,19 +147,19 @@ def _stake(brief: Brief, figure: Figure) -> Safe:
     heads = fmt('<p class="m"><strong>{label}:</strong> {text}</p>', label=HEADS_UP, text=brief.heads_up) if brief.heads_up else Safe("")
     first = fmt('<p class="say{save}">{lead}</p>', save=" save" if figure.state == "save" else "", lead=lead)
     rest = rest if brief.worked else " ".join(part for part in (rest, waiting) if part)  # what waiting costs follows the basis in the same paragraph, unless the basis is the one of the arithmetic
-    how = fmt('<p class="figsub">{label}{rest}</p>', label=Safe("<strong>How Meternaut worked it out.</strong> ") if brief.worked else "", rest=rest) if rest else Safe("")
+    how = fmt('<p class="figsub">{label}{rest}</p>', label=Safe("<strong>How it is worked out.</strong> ") if brief.worked else "", rest=rest) if rest else Safe("")
     return join([first, _worked(brief), how, paragraph(waiting, "figsub") if waiting and brief.worked else Safe(""), under(figure), heads, _analysis(brief)])
 
 
 def consequences(brief: Brief) -> list[tuple[str, object]]:
-    """What happens if the person approves a change, as names and values, in the order of a decision: what changes, who does it with whose rights, what is read again right before, what could go
-    wrong and whether it can be undone, each in whole sentences. Advice has no such rows: it is one short paragraph (_happens)."""
+    """What happens if the person approves a change, as names and values, in the order of a decision: what changes, what is read again right before, what could go wrong and whether it can be
+    undone, each in whole sentences. Advice has no such rows: it is one short paragraph (_happens)."""
     if brief.kind == "info":
         return [("What changes", brief.change)]
-    rows: list[tuple[str, object]] = [("What changes", brief.change), ("Who does it", brief.who_acts)]
+    rows: list[tuple[str, object]] = [("What changes", brief.change)]
     if brief.rechecked:
         rows.append(("Checked again", brief.rechecked))
-    rows += [("What could go wrong", brief.risk.text), ("Undo", Safe("<strong>This cannot be undone.</strong>") if not brief.undo.reversible else brief.undo.how)]
+    rows += [("What could go wrong", brief.risk.text), ("Undo", brief.undo.how or "Cannot be undone.")]
     if brief.second is not None:
         rows.append(("Who approves", brief.second.line))
     elif brief.two_people:
@@ -177,15 +173,18 @@ def _here(brief: Brief) -> bool:
 
 
 def _happens(brief: Brief) -> Safe:
-    """What happens if the person answers: for advice that waits, what an answer does for the kind of request that it is (brief.advice_words), who acts, what the AI says that a person could do
-    (a quote: Meternaut did not check the wording) and what could go wrong, from the facts of the finding; for a change, the blocks of what changes, who does it, what is read again, what could go wrong
-    and whether it can be undone; for a finding with no request, what changes. The heading says what the person is about to do."""
+    """What happens if the person answers: for advice that waits, what an answer does for the kind of request that it is (brief.advice_words), what a person could do (a quote) and what could go wrong,
+    from the facts of the finding, and nothing when there is nothing to say; for a change, the blocks of what changes, what is read again, what could go wrong and whether it can be undone; for a
+    finding with no request, what changes. The heading says what the person is about to do."""
     if brief.kind == "advice":
         if not _here(brief):
             return Safe("")  # nobody can answer it any more: what became of it is said above
-        how = [quoted(f"What the AI says you could do. {UNCHECKED}", brief.how)] if brief.how else []
+        how = [quoted("What you could do", brief.how)] if brief.how else []
         risk = [fmt("<p><strong>What could go wrong.</strong> {text}</p>", text=brief.risk.text)] if brief.risk.acting and brief.risk.text else []  # a request that has nothing to say here says nothing: no label over an empty line
-        return fmt('<section aria-labelledby="happens-title"><h2 id="happens-title">What happens if you answer</h2>{lines}</section>', lines=join([paragraph(f"{brief.change} {brief.who_acts}"), *how, *risk]))
+        said = [paragraph(" ".join(part for part in (brief.change, brief.who_acts) if part))] if brief.change or brief.who_acts else []
+        if not (said or how or risk):
+            return Safe("")
+        return fmt('<section aria-labelledby="happens-title"><h2 id="happens-title">If you answer</h2>{lines}</section>', lines=join([*said, *how, *risk]))
     heading = ("If you approve" if brief.state == "open" else "What the change is") if brief.kind == "change" else "What changes"
     if brief.ready is not None and brief.ready.state == REFUSED and brief.kind == "change":
         heading = "What the change would do"  # the form has no answer that approves: the card says what the request is, not what an approval would do
@@ -201,12 +200,10 @@ def _others(brief: Brief) -> Safe:
     on = f"these {group_things(brief.group)}" if brief.group is not None else f"this {brief.where.noun}"
     rows = [[fmt('{title}<br><span class="muted">{place}</span>', title=other.title, place=IN_PLACE[other.in_place].format(noun=brief.where.noun)) if other.in_place is not None else other.title, _saves(other),
              other.gives_up or "Not said"] for other in brief.others]
-    note = "The titles, how Azure would do each and what each gives up are the AI's words, and Meternaut did not check them."
-    if any(other.estimate and other.low is not None for other in brief.others):
-        note += " A saving that is the AI's estimate rests on a share of the cost that the AI assumed, and Meternaut did not check that share."
+    note = "A saving marked as an estimate rests on an assumed share of the cost." if any(other.estimate and other.low is not None for other in brief.others) else ""
     return join([Safe("<h2>Other ways to save here</h2>"), paragraph(ways_sentences(brief.others, on)),
                  table("others", "Other ways to save here", ["Other way", "Saves a month", "What it gives up"], rows, row_header=True, quiet_caption=True),
-                 paragraph(note, "m")])
+                 paragraph(note, "m") if note else Safe("")])
 
 
 def _saves(other) -> object:
@@ -228,7 +225,7 @@ def _decision(brief: Brief, case: CaseRecord | None, now: dt.datetime) -> Safe:
     figure = _figure_of(brief, case)
     plot = join([chart(series_of(case.cost_series) if case is not None else None, series_reason(brief, case)), use_block([(brief, case)], now)])
     return fmt('<section class="focus" aria-labelledby="decision-title"><div><h2 class="eyebrow" id="decision-title">{heading}</h2>{stake}</div><div>{plot}</div></section>',
-               heading="What it is worth" if figure.state == "save" else "What it costs", stake=_stake(brief, figure), plot=plot)
+               heading="Saving" if figure.state == "save" else "Cost", stake=_stake(brief, figure), plot=plot)
 
 
 def _advisor(brief: Brief) -> Safe:
@@ -244,40 +241,40 @@ def _advisor(brief: Brief) -> Safe:
 
 
 def _measured(brief: Brief) -> Safe:
-    """What code read from the estate: each fact with its value and the place that it was read, and what Azure Advisor says when it says something."""
+    """What code read from the estate: each fact with its value and where it was read, and what Azure Advisor says when it says something."""
     rows = [[fact.label, fact.value, fmt('<span class="muted">{source}</span>', source=fact.source)] for fact in brief.facts]
     parts: list[object] = [Safe("<h2>What was measured</h2>"),
-                           table("measured", "What was measured, and where it was read", ["Fact", "Value", "Where it was read"], rows, row_header=True, quiet_caption=True)
+                           table("measured", "What was measured, and where it was read", ["Fact", "Value", "Source"], rows, row_header=True, quiet_caption=True)
                            if rows else paragraph("No fact is recorded for this finding."), _advisor(brief)]
     return join(block(part) for part in parts)
 
 
 def _why(brief: Brief) -> Safe:
-    """What the AI saw, in its own words (a labelled quote for each, which says that Meternaut did not check the wording), and how sure it is and why: the sentences of code, the second AI's doubt in
-    its own quote, and how past requests like this were answered. A request that no AI looked at has no quote and says how sure it is, and nothing of an AI. What the AI says that a person could do, and
-    what the second AI doubts, are said under "What happens if you answer" when the request waits (_happens), and not again here."""
+    """Why the finding was made: the first review's own words (a labelled quote), how sure it is and why (the sentences of code), the second review's objection in its own quote, and how past requests like
+    this were answered. A request that no review looked at has no quote and says how sure it is. What a person could do, and what the second review doubts, are said under "If you answer" when the
+    request waits (_happens), and not again here."""
     here = _here(brief)
-    said = [quoted(f"What the AI says. {UNCHECKED}", brief.reasoning)] if brief.reasoning else []
-    said += [quoted(f"What the AI says you could do. {UNCHECKED}", brief.how)] if brief.how and not here else []
-    parts: list[object] = [Safe("<h2>What the AI saw</h2>"), *said] if said else []
-    parts += [Safe("<h2>Why it is not sure</h2>" if brief.confidence.level == "Low" else "<h2>How sure it is</h2>"), paragraph(brief.confidence.because)]
+    said = [quoted("Reasoning", brief.reasoning)] if brief.reasoning else []
+    said += [quoted("What you could do", brief.how)] if brief.how and not here else []
+    parts: list[object] = [Safe("<h2>Why</h2>"), *said] if said else []
+    parts += [Safe("<h2>Confidence</h2>"), paragraph(brief.confidence.because)]
     parts += [paragraph(line) for line in (brief.past, brief.access) if line]  # how past requests like this were answered, and what the access cannot see when that matters
     if brief.doubt and not (here and brief.doubt in brief.risk.text):
-        parts.append(quoted("What the second AI doubts.", brief.doubt))
+        parts.append(quoted("Objection", brief.doubt))
     return join(block(part) for part in parts)
 
 
 def _options(brief: Brief) -> Safe:
-    """What a person could do about the finding, in the words that code wrote, each with what it loses or puts at risk. Nothing here changes anything: the section says so."""
+    """What a person could do about the finding, in the words that code wrote, each with what it loses or puts at risk."""
     if not brief.options:
         return Safe("")
     rows = [fmt('<li>{what} <span class="muted">At risk: {risk}</span></li>', what=option.what, risk=option.risk) for option in brief.options]
-    return join([Safe("<h2>What you could do</h2>"), fmt("<ol>{rows}</ol>", rows=join(rows)), paragraph(OPTIONS_END)])
+    return join([Safe("<h2>What you could do</h2>"), fmt("<ol>{rows}</ol>", rows=join(rows)), paragraph(OPTIONS_END) if OPTIONS_END else Safe("")])
 
 
 def _impact(brief: Brief) -> Safe:
-    """What removing the resource would do (cases/impact.py): the verdict that code derived from the facts, its reasons, what was read and where it was read, what happens to traffic and DNS, how
-    to undo it, and what was not checked. No AI writes any of it. A finding whose kind of resource has no check says in one line that nothing was analysed."""
+    """What removing the resource would do (cases/impact.py): the verdict that code derived from the facts, its reasons, what was read, what happens to traffic and DNS, and what could not be read. For
+    a change, how to undo it is the row "Undo" of the request, and not here. No AI writes any of it. A finding whose kind of resource has no check says in one line that nothing was analysed."""
     found = brief.impact
     if found is None:
         return Safe("")
@@ -285,9 +282,9 @@ def _impact(brief: Brief) -> Safe:
         return join([Safe("<h2>Impact</h2>"), paragraph(found.line)])
     rows = [[name, value, fmt('<span class="muted">{source}</span>', source=source)] for name, value, source in found.rows]
     parts: list[object] = [Safe("<h2>Impact</h2>"), paragraph(chip(IMPACT_VERDICTS[found.verdict], *VERDICT_CHIPS[found.verdict])), paragraph(found.read, "muted"), items(found.reasons)]
-    parts += [table("impact", "What was read, and where it was read", ["Fact", "Value", "Where it was read"], rows, row_header=True, quiet_caption=True)] if rows else []
+    parts += [table("impact", "What was read", ["Fact", "Value", "Source"], rows, row_header=True, quiet_caption=True)] if rows else []
     parts += [Safe("<h3>If it is removed</h3>"), items(found.removal)] if found.removal else []
-    parts += [Safe("<h3>How to undo it</h3>"), paragraph(found.undo)] if found.undo else []
+    parts += [Safe("<h3>How to undo it</h3>"), paragraph(found.undo)] if found.undo and brief.kind != "change" else []
     parts += [paragraph(found.unchecked, "muted")] if found.unchecked else []
     return join(block(part) for part in parts)
 
@@ -300,18 +297,18 @@ def _check_first(brief: Brief) -> Safe:
 
 
 def _whose(brief: Brief) -> Safe:
-    """Whose it is, in sentences (brief.owner: the tag that names an owner, and who made and last changed the resource, with a day and without an id), and the link to the page of the resource in the
+    """Whose it is, in short facts (brief.owner: the tag that names an owner, and who made and last changed the resource, with a day and without an id), and the link to the page of the resource in the
     Azure portal when the finding is about one resource. The kind, the name and the place of the resource are in the line under the title."""
     portal = paragraph(fmt('<a href="{href}" rel="noopener">Open in the Azure portal</a>', href=brief.where.portal_url)) if brief.where.portal_url else Safe("")
-    return join([Safe("<h2>Whose is it</h2>"), paragraph(brief.owner.text), portal])
+    return join([Safe("<h2>Owner</h2>"), paragraph(brief.owner.text), portal])
 
 
 def next_steps(brief: Brief, warning: str = "") -> Safe:
-    """What a person can do after they said that advice is worth acting on: Meternaut changes nothing in Azure for it, so the change is theirs or its owner's. The warning that an automation changed
+    """What a person can do after they said that advice is worth acting on: Meternaut does not make the change, so the change is theirs or its owner's. The warning that an automation changed
     the resource comes first, because a change by hand would not last; then what to check, what could be done, and whose the resource is, with the link to it. All of it is what the page of the request
     said, in the words of code."""
-    parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make."),
-                           paragraph("Meternaut looks again at every run whether the resource is still in Azure, and says so at the top of this page when it is gone.")]
+    parts: list[object] = [Safe("<h2>What to do next</h2>"), paragraph("You or the owner of the resource make this change in Azure; Meternaut does not."),
+                           paragraph("This page says when the resource is gone from Azure (checked at every run).")]
     if warning:
         parts.append(paragraph(fmt("<strong>{label}:</strong> {text}", label=HEADS_UP, text=warning)))
     parts += [_check_first(brief), _impact(brief), _options(brief), _whose(brief)]
@@ -332,10 +329,8 @@ def answer_form(ctx: Ctx, plan: PlanRecord, brief: Brief, values: dict[str, str]
     primary = [button(say(name), name="decision", value=name, kind=kind_of(name)) for name in ("confirm", "approve", "decline") if name in brief.answers]
     other = [button(say(name), name="decision", value=name, kind="subtle sm") for name in ("not_mine", "ask", "later") if name in brief.answers]
     fields = [
-        textarea("note", "note", "A question, an objection or something to remember", values.get("note", ""),
-                 hint=f"You can leave this empty, but \"Ask or tell\" needs it. It can hold up to {MAX_NOTE} characters. Meternaut records it with your name. It approves nothing, and Meternaut does not answer it yet.",
-                 error=errors.get("note", ""), maxlength=MAX_NOTE),
-        select("reason", "reason", "Why decline, if you do", words.DECLINE_REASON, values.get("reason", ""), error=errors.get("reason", "")),
+        textarea("note", "note", "Note", values.get("note", ""), hint=f"Optional, up to {MAX_NOTE} characters. Required for \"Ask or tell\".", error=errors.get("note", ""), maxlength=MAX_NOTE),
+        select("reason", "reason", "Reason, if you decline", words.DECLINE_REASON, values.get("reason", ""), error=errors.get("reason", "")),
     ]
     rows = [fmt('<div class="acts{stack}">{b}</div>', stack=" stack" if row is primary else "", b=join(row)) for row in (primary, other) if row]
     if not brief.held:
@@ -357,22 +352,22 @@ def _own_answers(ctx: Ctx, decisions: list[DecisionRecord]) -> Safe:
     if asked is not None:
         parts.append(quoted("Your earlier question", asked.note))
     if later:
-        parts.append(paragraph("You chose to decide later. Nothing has changed."))
+        parts.append(paragraph("You chose to decide later."))
     if confirmed is not None:
-        parts.append(paragraph(fmt("You confirmed this request on {when}. Nothing has changed. A second person has to approve it.", when=ctx.moment(confirmed.at))))
+        parts.append(paragraph(fmt("You confirmed this request on {when}. A second person has to approve it.", when=ctx.moment(confirmed.at))))
     return join(block(part) for part in parts)
 
 
 # -- the details ---------------------------------------------------------------------------------------------------------------------------------
 
 def _ledger(ctx: Ctx, brief: Brief) -> Safe:
-    """What the AI checked and learned (cases/ledger.py), in the Details: the story of the finding in the order that it happened, a line each, with the time when it has one. The doubt of the second AI
-    is a quote that says that an AI wrote it; every other line was written by code from what Meternaut recorded. Nothing when the finding has no record."""
+    """The record of the finding (cases/ledger.py), in the Details: the story of the finding in the order that it happened, a line each, with the time when it has one. The objection of the second
+    review is a quote; every other line was written by code from what Meternaut recorded. Nothing when the finding has no record."""
     if not brief.ledger:
         return Safe("")
-    rows = [[row.label, quoted(f"Written by AI. {UNCHECKED}", row.text) if row.ai else row.text, ctx.when(row.when) if row.when else ""] for row in brief.ledger]
-    return join([Safe("<h3>What the AI checked and learned</h3>"), paragraph("Meternaut's code wrote each line from what it recorded, in the order that it happened. A step that did not happen has no line."),
-                 table("ledger", "What the AI checked and learned", ["Step", "What happened", "When"], rows, row_header=True, quiet_caption=True)])
+    rows = [[row.label, quoted("Second review", row.text) if row.ai else row.text, ctx.when(row.when) if row.when else ""] for row in brief.ledger]
+    return join([Safe("<h3>Record of the finding</h3>"),
+                 table("ledger", "Record of the finding", ["Step", "What happened", "When"], rows, row_header=True, quiet_caption=True)])
 
 
 def _fact(value: object) -> Safe:
@@ -403,18 +398,18 @@ def _steps(case: CaseRecord) -> Safe:
 
 
 def _ai_words(case: CaseRecord) -> Safe:
-    """Both AIs' words in full, marked as written by AI. A case that ended in an error has no AI text: its summary is the reason that it ended."""
+    """The words of both reviews in full. A case that ended in an error has no review text: its summary is the reason that it ended."""
     if case.status == "error":
-        return join([Safe("<h3>Why the finding ended</h3>"), quoted("Recorded by Meternaut", case.summary or "No reason is recorded.")])
+        return join([Safe("<h3>Why the finding ended</h3>"), quoted("Reason recorded", case.summary or "No reason is recorded.")])
     investigated = case.detector == INVESTIGATION
     first, second = _model(case, "investigator" if investigated else "detective"), _model(case, "skeptic")
-    verdict = summary([("Recommendation", words.recommendation_word(case.recommendation)), ("Confidence of the first AI (0 to 1)", confidence(case.confidence))])
-    parts: list[object] = [Safe("<h3>What the AIs wrote, in full</h3>"), paragraph("Written by AI. Treat it as text, not as fact."), verdict,
-                           quoted(f"Written by AI (model: {first or 'not recorded'}): summary", case.summary or "No text is recorded.")]
+    verdict = summary([("Recommendation", words.recommendation_word(case.recommendation)), ("Confidence of the first review (0 to 1)", confidence(case.confidence))])
+    parts: list[object] = [Safe("<h3>The reviews, in full</h3>"), verdict,
+                           quoted(f"First review (model: {first or 'not recorded'}): summary", case.summary or "No text is recorded.")]
     if second:
-        parts += [quoted(f"Written by AI (model: {second}): objection {n}", text) for n, text in enumerate(case.objections, 1)] or [paragraph("The second AI raised no objection.")]
+        parts += [quoted(f"Second review (model: {second}): objection {n}", text) for n, text in enumerate(case.objections, 1)] or [paragraph("The second review raised no objection.")]
     else:
-        parts.append(paragraph("The second AI was not asked."))
+        parts.append(paragraph("There was no second review."))
     return join(block(part) for part in parts)
 
 
@@ -438,7 +433,7 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
         rows += [("Resource id", code(plan.resource_id)), ("Subscription id", code(plan.subscription_id))]
     if plan is not None:
         waiting = action is not None and plan.state == "approved" and action.state == "queued" and action.step_up
-        rows += [("Request code", fmt("{code}. It is a reference, not proof that this page is genuine.", code=code(plan.code))),
+        rows += [("Request code", code(plan.code)),
                  ("Where the request stands", words.WAITING_TEXT if waiting else words.CLOSED_BY_THE_BILL[1] if taken_back(plan) == "verified" else words.plan_state(plan.state, plan.family == ADVISE)),
                  ("Request made", ctx.when(plan.created_at))]
         if plan.state == HELD:
@@ -448,16 +443,16 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
     parts: list[object] = [summary(rows), _ledger(ctx, brief)]
     if case is not None:
         by_code = brief.by_code  # Azure Advisor's own recommendation, made into a request by code: no AI looked at it
-        parts += [paragraph("No AI looked at this finding. It is Azure Advisor's own recommendation, which Meternaut's code made into a request.")] if by_code else [
+        parts += [paragraph("Azure Advisor's own recommendation. No AI looked at it.")] if by_code else [
             _ai_words(case), Safe("<h3>Steps</h3>"), _steps(case)]
         from ..brief import PROPOSED  # read here and not at the top: the key is kept by cases/proposals.py, which reads more than a page may load when it starts
 
         typed = {name: value for name, value in (case.facts if isinstance(case.facts, dict) else {}).items() if name not in (GROUP_FACT, IMPACT, ADVISOR_KEY, CHANGE, PROPOSED)}  # what code made of the estate is in the evidence above, and no AI saw it
-        parts.append(table("facts", "The typed facts that Meternaut recorded" if by_code else "The typed facts that the AIs saw", ["Fact", "Value"],
+        parts.append(table("facts", "The typed facts that Meternaut recorded" if by_code else "The typed facts that the reviews saw", ["Fact", "Value"],
                            [[code(name), _fact(value)] for name, value in sorted(typed.items())], row_header=False)
                      if typed else paragraph("No typed fact is recorded for this finding."))
-        parts.append(join([paragraph("These guards fired. A guard stops a finding from becoming a request, and no model can lift it."),
-                           summary([(guard, words.GUARD.get(guard, "")) for guard in case.guards])]) if case.guards else paragraph("No guard fired."))
+        parts.append(join([paragraph("Checks that held it back:"),
+                           summary([(guard, words.GUARD.get(guard, "")) for guard in case.guards])]) if case.guards else Safe(""))
     if action is not None:
         parts += [Safe("<h3>What happened to the change</h3>"), action_block(ctx, action)]
     return details("Details", *parts)

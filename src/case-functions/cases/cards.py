@@ -33,7 +33,6 @@ KIND_LABELS = {"change": "Needs your OK", "advice": "Needs your answer", "result
 # The text of a notification: what Teams shows on a lock screen. No resource name and no amount, like the subject of a letter (AGENTS.md rule 26 (c)).
 SUMMARIES = {"change": "[Meternaut] A change to Azure waits for your OK", "advice": "[Meternaut] A decision waits for you", "result": "[Meternaut] A change to Azure has run",
              "first_contact": "[Meternaut] An AI assistant for Azure costs will write to you", "closed": "[Meternaut] A request was closed", "test": "[Meternaut] A test of the Teams cards"}
-NOTHING_MORE = "Nothing more is asked of you."
 PAGE_BASE = re.compile(r"(?:https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?)(?:/(?!\.+(?:/|$))[A-Za-z0-9._~-]+)*")
 OPAQUE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # What a TextBlock reads as Markdown (the subset that Teams shows), a < that could open a mention or a tag, and the characters that start a list at the start of a text.
@@ -120,7 +119,7 @@ def _place(brief: Brief) -> list[dict]:
 
 
 def _chips(brief: Brief) -> dict:
-    """The chips of the page as one line of words: the risk, how sure the AIs are, and what a change leaves behind (or that an answer changes nothing in Azure)."""
+    """The chips of the page as one line of words: the risk, how sure the reviews are, and what a change leaves behind."""
     return _block("chips", md(", ".join(chips_of(brief)), 120), weight="Bolder")
 
 
@@ -175,15 +174,16 @@ def _undo(brief: Brief) -> dict:
 
 
 def _decision_lines(brief: Brief) -> list[dict]:
-    """What happens if the person answers, and whose resource it is: for a change what changes and with whose rights, whether it can be undone and what could go wrong; for advice that nothing changes in
-    Azure and, when acting has a risk, what it is: one block each."""
+    """What happens if the person answers, and whose resource it is: for a change what changes, whether it can be undone and what could go wrong; for advice what the person could do and, when
+    acting has a risk, what it is: one block each."""
     owner = _block("owner", f"**Whose is it:** {md(brief.owner.text, 200)}")
     if brief.kind == "advice":
-        return [_block("change", f"**If you answer:** {md(brief.change, 300)} {md(brief.who_acts, 300)}"), *([_block("risk", f"**What could go wrong:** {md(brief.risk.text, RISK_CHARS)}")] if brief.risk.acting and brief.risk.text else []), owner]
+        said = " ".join(text for text in (md(brief.change, 300), md(brief.who_acts, 300)) if text)
+        return [*([_block("change", f"**If you answer:** {said}")] if said else []), *([_block("risk", f"**What could go wrong:** {md(brief.risk.text, RISK_CHARS)}")] if brief.risk.acting and brief.risk.text else []), owner]
     two = brief.second.line if brief.second is not None else TWO_PEOPLE if brief.two_people else ""
-    said = brief.change_short or brief.change  # a family that has short words for a card keeps in them the sentence that says that nothing else is promised: it is never the one that a cut drops
-    change = md(plain_sentences(said, 300), 300) + ("" if "own permissions" in said else " It runs with your own permissions.") + (f" {md(two, 320)}" if two else "")
-    doubt = doubt_line(brief)  # what the second AI doubts, which "The second AI agreed, with a caution." of the confidence says that there is: as advice says it, under what could go wrong
+    said = brief.change_short or brief.change
+    change = md(plain_sentences(said, 300), 300) + (f" {md(two, 320)}" if two else "")
+    doubt = doubt_line(brief)  # what the second review doubts, which "A second review agreed, with a caution." of the confidence says that there is: as advice says it, under what could go wrong
     said_risk = md(brief.risk.short, RISK_CHARS) if brief.risk.short else md(plain_sentences(brief.risk.text, 240), 240)  # a family that has short words keeps in them what was measured: a cut by length never drops it
     risk = said_risk + (f" {md(doubt, RISK_CHARS)}" if doubt else "")
     return [_block("change", f"**If you approve:** {change}"), _undo(brief), _block("risk", f"**What could go wrong:** {risk}"), owner]
@@ -223,16 +223,16 @@ def _toggle(id_: str, title: str, tooltip: str, targets: Sequence[tuple[str, boo
 
 
 def _sure(brief: Brief, yes_url: str) -> dict:
-    """The question before a change that cannot be undone, or that changes a real resource, hidden until the button of the change is pressed: what is lost and where (or that nothing changes until "Yes"), and two
+    """The question before a change that cannot be undone, or that changes a real resource, hidden until the button of the change is pressed: what is lost and where, and two
     buttons, the safe "No, go back" first."""
     place = f" in resource group {md(brief.where.group, 90)}" if brief.where.group else ""
     where = " ".join(bit for bit in (md(brief.where.kind, 40), md(brief.where.name, 120)) if bit) + place
     here = " ".join(bit for bit in (f"the {md(brief.where.noun, 40)}", md(brief.where.name, 120)) if bit) + place  # in words that go on after a colon, as a sentence does
-    text = f"This cannot be undone: {where} is lost. {md(brief.undo.how, UNDO_CHARS)}" if not brief.undo.reversible else f"This changes a real resource: {here}. Nothing is changed until you press Yes."
+    text = f"This cannot be undone: {where} is lost. {md(brief.undo.how, UNDO_CHARS)}" if not brief.undo.reversible else f"This changes a real resource: {here}."
     return {"type": "Container", "id": "sure", "isVisible": False, "style": "attention", "items": [
         _block("sure-text", text, weight="Bolder"),
         {"type": "ActionSet", "id": "sure-actions", "actions": [
-            _toggle("sure-back", cardlinks.BACK_LABEL, "Hides this question. Nothing is changed.", [("sure", False)], "positive"),
+            _toggle("sure-back", cardlinks.BACK_LABEL, "Hides this question.", [("sure", False)], "positive"),
             _open_url("sure-yes", cardlinks.sure_label(called_of(brief.family)), yes_url, "destructive" if brief.destroys else "")]}]}  # red in Teams only for what is lost for good
 
 
@@ -311,7 +311,7 @@ def result_card(brief: Brief, ctx: CardContext) -> dict:
         body.append(_block("outcome", md(outcome.title, 80), weight="Bolder"))
         body += [_block(f"outcome-line-{n}", md(line, 300)) for n, line in enumerate(outcome.lines[:4], 1)]
     else:
-        body.append(_block("outcome", "Nothing can be answered here now.", weight="Bolder"))
+        body.append(_block("outcome", "This request cannot be answered here now.", weight="Bolder"))
     if outcome.state in ("done", "verified"):
         body += [_stake(brief), _undo(brief)]
     body.append(_page_set("See the request", ctx))
@@ -329,7 +329,7 @@ def closed_card(brief: Brief, ctx: CardContext) -> dict:
     moment = parse_time(outcome.decided)  # the person's own answer, in UTC and said so: a card knows no time zone
     when = f"{moment.day} {MONTH_NAMES[moment.month - 1]}, {moment:%H:%M} UTC" if moment else ""
     kept = {"expired": lines[:2], "failed": (f"{outcome.by} approved this, but the change was not made.", *lines[:2]),
-            "unchanged": (lines[0], "Nothing was changed.", *lines[-1:])}.get(outcome.state, (*lines[:1], *([f"It was decided on {when}."] if when else []), NOTHING_MORE))
+            "unchanged": (lines[0], *lines[-1:])}.get(outcome.state, (*lines[:1], *([f"It was decided on {when}."] if when else [])))
     said = " ".join(md(line, 300) for line in dict.fromkeys(kept))
     return _card(brief, ctx, "closed", [_block("closed", said, weight="Bolder")], said)
 
@@ -361,7 +361,7 @@ def probe_card(closed: bool = False, why: str = "The owner of Meternaut started 
 
 def first_contact_card(name: object, base_url: str, contacts: Sequence[str] = (), why: str = "You are on my list of people.") -> dict:
     """What Meternaut says before its first card to a person, in four sentences, with the one link to the start page of the web page. It is said once, before the first request, which may be advice or a change
-    that Meternaut makes after the person approves it, so what it says of changes is true of both: nothing is changed on Meternaut's own, and a change runs with the person's own Azure rights."""
+    that Meternaut makes after the person approves it, so what it says is true of both."""
     base = (base_url or "").strip().rstrip("/")
     if not PAGE_BASE.fullmatch(base):
         raise CardError("the address of the web page is not like https://host")
@@ -370,8 +370,7 @@ def first_contact_card(name: object, base_url: str, contacts: Sequence[str] = ()
         "fallbackText": f"{SENDER}: an AI assistant for Azure costs will write to you. Open the web page: {base}/ An AI wrote this.",
         "body": [_header("first_contact"), _block("headline", "An AI assistant for Azure costs will write to you", size="Large", weight="Bolder"),
                  _block("hello", f"Hello {md(name, 80)}. I am Meternaut, an AI that looks for Azure resources that cost money and are not used. I write to you when a decision waits for you."),
-                 _block("rules", "I never change anything on my own. You answer a request with the buttons on its card. A button opens a page that sends your answer, "
-                                 "and a change to Azure runs with your own Azure rights."),
+                 _block("rules", "You answer a request with the buttons on its card. A button opens a page that sends your answer."),
                  _block("settings", "You can pause or stop my messages under Settings on the web page."),
                  _page_set("Open the web page", CardContext(page_url=f"{base}/")),
                  footer(why, contacts)],

@@ -138,7 +138,7 @@ class CardQueue:
     def put(self, text: str) -> Delivery:
         """Puts one message on the queue. It never raises: a try that failed is a Delivery that says so."""
         if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_BYTES or len(_body(text).encode("utf-8")) > MAX_BODY_BYTES:
-            return Delivery("failed", "The message is not one that may be put on the queue, so nothing was sent.")
+            return Delivery("failed", "The message is not one that may be put on the queue, so no message was sent.")
         try:
             token = self.token(RESOURCE)
         except Exception as error:  # noqa: BLE001 (whatever the reason, there is no call without a token)

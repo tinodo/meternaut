@@ -8,37 +8,37 @@ from ..brief import GUARD_WORDS, TYPE_WORDS, WAITING_FOR_THE_CHECK as WAITING_TE
 
 # state -> (short word, what it means)
 CASE_STATUS = {
-    "proposed": ("Proposed", "A change is suggested. The first AI recommended it, the second AI agreed, and no check held it back."),
-    "needs_human": ("Needs a person", "A person has to look at it. A check held it back, the second AI did not agree, the first AI was not sure enough, or Azure Advisor recommends it and no AI looked at it."),
-    "dropped": ("Dropped", "No change is suggested. The first AI recommended keeping the resource."),
+    "proposed": ("Proposed", "A change is suggested. The first review recommended it, the second agreed, and no check held it back."),
+    "needs_human": ("Needs a person", "A person has to look at it. A check held it back, the second review did not agree, the first review was not sure enough, or Azure Advisor recommends it and no AI looked at it."),
+    "dropped": ("Dropped", "No change is suggested. The first review recommended keeping the resource."),
     "error": ("Error", "The finding could not be finished. A check or a call to an AI failed."),
     "awaiting_ok": ("Waiting for an OK", "A request was made and waits for a person's OK."),
     "approved": ("Approved", "A person approved the request. The change is being made now."),
     "running": ("Running", "The change has started and is not confirmed yet."),
     "done": ("Done", "The change was made."),
     "failed": ("Failed", "The change failed, or it was stopped before it started."),
-    "declined": ("Declined", "A person said no. Nothing changed."),
-    "expired": ("Taken back", "Meternaut took the request back, and the request says why. Nothing changed."),
+    "declined": ("Declined", "A person said no."),
+    "expired": ("Taken back", "The request was taken back, and it says why."),
     "verified": ("Done and verified", "The change was made and a later check confirmed it."),
-    "acknowledged": ("Worth acting on", "A person said that this is worth acting on. Meternaut changed nothing in Azure."),
+    "acknowledged": ("Worth acting on", "A person said that this is worth acting on."),
 }
 
 PLAN_STATE = {
     "open": "Open. It waits for an answer, and goes on to the next person if nobody gives one.",
-    "held": "Held back. No request was made for the finding, and nothing changes in Azure.",
+    "held": "Held back. No request was made for the finding.",
     "approved": "Approved. The change is being made now.",
-    "consumed": "Done. The change was made with the approver's own permissions, and a request runs only once.",
-    "declined": "Declined. Nothing changed.",
-    "expired": "Taken back by Meternaut. Nothing changed.",
-    "withdrawn": "Withdrawn. Nothing changed.",
+    "consumed": "Done. The change was made.",
+    "declined": "Declined.",
+    "expired": "Taken back.",
+    "withdrawn": "Withdrawn.",
     "failed": "Failed. The change could not be finished.",
 }
-# What the Details of an advice request say of a request that was answered: advice changes nothing in Azure, so the words of a change that was made are not true of it.
-ADVICE_STATE = {"consumed": "Answered. A person said that it is worth acting on, and nothing was changed in Azure."}
-# What the details of a request that the bill closed say in place of the words of a request that Meternaut took back for no reason of its own: the cost went down, and Meternaut changed nothing.
-CLOSED_BY_THE_BILL = ("Closed because the cost went down", "The cost went down after the request was made, as it suggested, and Meternaut closed the request. Meternaut changed nothing.")
+# What the Details of an advice request say of a request that was answered: advice makes no change, so the words of a change that was made are not true of it.
+ADVICE_STATE = {"consumed": "Answered: worth acting on."}
+# What the details of a request that the bill closed say in place of the words of a request that was taken back for no reason of its own: the cost went down.
+CLOSED_BY_THE_BILL = ("Closed because the cost went down", "The cost went down after the request was made, as it suggested. The request is closed.")
 
-WITHDRAWN_ACTION = "Not made: a check refused the change before anything was written. Nothing changed."
+WITHDRAWN_ACTION = "Not made: a check refused the change before anything was written."
 # What the page of an approved plan says while its change waits in the queue: Azure asked the approver for an extra sign-in check, and the check is not completed yet.
 WAITING_FOR_THE_CHECK = WAITING_TEXT
 ACTION_STATE = {
@@ -50,8 +50,8 @@ ACTION_STATE = {
     "verified": "Done and verified.",
     "withdrawn": WITHDRAWN_ACTION,
 }
-# What the page says of an approved change that was not needed: when Meternaut looked, the resource was as the plan wants (or gone), so no write was made.
-NOTHING_CHANGED_STATE = "Done. Nothing was changed."
+# What the page says of an approved change that was not needed: the resource was as the plan wants (or gone), so no write was made.
+NOTHING_CHANGED_STATE = "Nothing to change. The resource was already as the plan asks."
 
 DETECTOR = {
     "orphan-private-endpoint": "A private endpoint with no approved connection",
@@ -97,7 +97,7 @@ SWITCH = {
 
 
 def plan_state(state: str, advice: bool = False) -> str:
-    """The Details' words for the state of a request: a change that was made is not said of advice, which changes nothing."""
+    """The Details' words for the state of a request: a change that was made is not said of advice, which makes no change."""
     return (ADVICE_STATE if advice else PLAN_STATE).get(state) or PLAN_STATE.get(state, state)
 
 

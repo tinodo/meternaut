@@ -52,15 +52,15 @@ APPROVED_UNKNOWN_DAYS = 2
 # An operation that Azure accepted and has not shown the end of, after this long, is `unknown`: the timer then goes on reading the resource, and it never makes a second write.
 RUNNING_GIVE_UP_MINUTES = 60
 # What the record of an action says while its change waits for the approver's extra sign-in check, when that check was asked for twice, and when it was never completed.
-STEP_UP_WAIT = ("Azure asked for an extra sign-in check before it would delete the resource. Nothing was changed yet. "
+STEP_UP_WAIT = ("Azure asked for an extra sign-in check before it would delete the resource. "
                 "The change waits until the approver has completed the check.")
-ASKED_AGAIN = ("Azure asked for the extra sign-in check a second time, so the change was not made. Nothing was changed. "
-               "Meternaut does not ask a second time. The request is closed.")
-STEP_UP_ABANDONED = ("The extra sign-in check that Azure asked for was not completed in time, so the change was not made. Nothing was changed. "
+ASKED_AGAIN = ("Azure asked for the extra sign-in check a second time, so the change was not made. "
+               "The request is closed.")
+STEP_UP_ABANDONED = ("The extra sign-in check that Azure asked for was not completed in time, so the change was not made. "
                      "A new plan is made when the Watch finds the resource again.")
-RUNNING_TEXT = ("Azure accepted the change and is still making it. Meternaut reads the resource again in a few minutes and records what it finds. "
-                "It makes no second try: if it does not work, a new try is a new approval by a person.")
-UNKNOWN_END = ("Azure accepted the change and has not shown its end. Meternaut makes no second try. Look at the resource in Azure: a new try is a new approval by a person.")
+RUNNING_TEXT = ("Azure accepted the change and is still making it. The resource is read again in a few minutes. "
+                "If it does not work, a new try is a new approval by a person.")
+UNKNOWN_END = ("Azure accepted the change and has not shown its end. Look at the resource in Azure: a new try is a new approval by a person.")
 # What the record says when the cost lines gave no figure for the resource in all the days that Meternaut waited: the saving stays unconfirmed, and the change itself was checked.
 COST_GAVE_UP = (f"Not confirmed: in the {GIVE_UP_AFTER_DAYS} days after the change the cost lines gave no figure for this resource to compare with, so Meternaut stopped asking. "
                 "The change itself was checked.")
@@ -134,10 +134,10 @@ def _finish(s: RunnerServices, action: ActionRecord, plan: PlanRecord, *, state:
 
 
 def _stopped(why: str, plan: PlanRecord | None = None) -> str:
-    """What the record says when a check right before the change refuses it, in the words of a person: what Meternaut did not do, why, and that nothing was changed. `why` is the end of a
+    """What the record says when a check right before the change refuses it, in the words of a person: the resource that was not changed and why. `why` is the end of a
     sentence that a check wrote (no capital letter, no full stop); the resource is named as the plan's kind of resource calls it ("the disk")."""
     noun = words.plan_noun(plan)
-    return f"Meternaut did not change the {noun}: {why}. Nothing was changed."
+    return f"The {noun} was not changed: {why}."
 
 
 def _refused(s: RunnerServices, action: ActionRecord, plan: PlanRecord, why: str) -> Executed:
@@ -181,7 +181,7 @@ def execute(s: RunnerServices, action: ActionRecord, *, approved_digest: str) ->
     if resource is None:
         if not family.deletes:
             return _refused(s, started, plan, "the resource does not exist any more")
-        done = _finish(s, started, plan, state="done", result="The resource did not exist any more when Meternaut looked. Nothing to delete.", plan_state="consumed",
+        done = _finish(s, started, plan, state="done", result="The resource did not exist any more. Nothing to delete.", plan_state="consumed",
                        case_status="done", verification={"gone": True, "noChange": True, "note": "already gone"})
         s.emit("action.finished", planId=plan.plan_id, family=plan.family, ok=True)
         return Executed(done, "unchanged")
@@ -214,7 +214,7 @@ def execute(s: RunnerServices, action: ActionRecord, *, approved_digest: str) ->
     except Stop as error:
         return _refused(s, started, plan, str(error))
     except Refused as error:
-        return _failed(s, started, plan, f"The app may not make this call ({str(error)[:120]}). Nothing was changed.", kind="stopped")
+        return _failed(s, started, plan, f"The app may not make this call ({str(error)[:120]}).", kind="stopped")
     else:
         accepted = lro.initiated(response)
         if env.kept:  # what the family wrote down at its write, for the checks that come after it, here or in the timer's
@@ -476,7 +476,7 @@ def tick(s: RunnerServices) -> TickResult:
         if action.state == "queued" and parse(action.queued_at) < now - dt.timedelta(minutes=QUEUED_MINUTES):
             plan = s.store.plan_get(action.plan_id)
             text = STEP_UP_ABANDONED if action.step_up else (
-                "The change did not start: the request that was to make it ended first, for example at a restart. Nothing was changed. "
+                "The change did not start: the request that was to make it ended first, for example at a restart. "
                 "A new plan is made when the Watch finds the resource again.")
             result.finished.append(_failed(s, action, plan, text).action)
             continue

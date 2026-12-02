@@ -17,12 +17,12 @@ from .layout import head, items, kpi, kpis, link, message_page, notice, nowrap, 
 
 EARLIER = 10
 WHY = "your role ops or owner lets you see what the AI looked at"
-LEAD = "The AI's own account of its latest investigation: what it looked at, what it concluded and what became of its findings. This page changes nothing."
-LABELS = "Labels such as r1 and r53 stand for a resource inside that run only. They mean nothing outside it, and this page does not say which resource they were."
-LIMITS = ('The phrases are the AI\'s own claims, and code did not check them. "Looked at" means that a tool read the kind of resource. It does not mean that the AI judged all of it. '
+LEAD = "The AI's own account of its latest investigation: what it looked at, what it concluded and what became of its findings."
+LABELS = "Labels such as r1 and r53 stand for a resource inside that run only. This page does not say which resource they were."
+LIMITS = ('The phrases are the AI\'s own claims. "Looked at" means that a tool read the kind of resource, not that the AI judged all of it. '
           "A run from before this page existed was not recorded, which is not the same as nothing.")
 KINDS = ("A kind of resource is a type that Azure gives to a resource. The estate has the kinds that the cost lines and the tools showed. They are in the order of what each cost in "
-         "the last 30 days, the dearest first, and no amount is shown. \"Looked at\" means that a tool read that kind in the last investigation. It does not mean that the AI judged all of it.")
+         "the last 30 days, the dearest first, and no amount is shown. \"Looked at\" means that a tool read that kind in the last investigation, not that the AI judged all of it.")
 NOT_RECORDED = "Not recorded for earlier runs"
 NO_KINDS = "No kind of resource is known for this run: no cost line was read and no tool showed a resource."
 STARTED = {"timer": "the daily timer", "request": "a person or a tool that asked for a run"}
@@ -189,7 +189,7 @@ def activity_page(ctx: Ctx) -> Response:
     if newer:
         parts.append(notice("warning", "The newest investigation was not recorded", fmt("It began {when}. What follows is from the latest one that is recorded.", when=ctx.when(newer[0].started_at))))
     if not runs_ok:
-        parts.append(notice("error", "The runs cannot be read", "Meternaut cannot read the runs now, so a run with no record is not listed. Nothing has changed."))
+        parts.append(notice("error", "The runs cannot be read", "The runs cannot be read now, so a run with no record is not listed."))
     if latest is not None:
         if latest.end in ("failed", "refused") and latest.note:
             parts.append(notice("warning", "It did not finish", _text(latest.note, 200)))
