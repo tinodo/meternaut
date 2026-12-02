@@ -855,6 +855,21 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
         self.assertEqual((found["facts"]["service"], azure.existence_reads), ("unseen", []), "the read of the service failed: nothing says that it is gone, and nothing more is asked")
         self.assertIn("the service that it points at (the read failed)", found["unchecked"])
 
+    def test_an_automation_that_manages_an_endpoint_is_a_warning_and_for_a_service_that_still_exists_one_more_that_a_new_endpoint_may_come_back_connected(self):
+        events = [written(0, AUTOMATION)]
+        seen = Azure()
+        seen.events = events
+        found, _ = check(seen)
+        self.assertEqual(found["facts"]["service"], "seen")
+        self.assertIn("The service still exists, so an endpoint that the automation makes again may come back connected to it.", found["reasons"])
+        gone = Azure()
+        del gone.rows[SERVICE]
+        gone.events = events
+        found = impact.analyse(impact.Reader(gone, (SUB,), NOW, own=[OWN]), gone.pe, ENDPOINTS)
+        self.assertEqual(found["facts"]["service"], "gone")
+        self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
+        self.assertFalse(any("may come back connected" in reason for reason in found["reasons"]), "a service that is gone cannot be connected to")
+
     def test_what_the_request_reads_of_the_digest_is_a_service_that_is_gone_with_nothing_connected_read_lately(self):
         found, _ = self.checked()
         facts = {"impact": found}
