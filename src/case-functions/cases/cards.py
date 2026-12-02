@@ -167,8 +167,9 @@ def _impact(brief: Brief) -> list[dict]:
 
 
 def _undo(brief: Brief) -> dict:
-    """Whether a change can be undone: one bold line when it cannot, and nothing decorative. A command is never cut in half here: a family that has one gives its first sentence (`undo.short`)."""
-    if not brief.undo.reversible:
+    """Whether a change can be undone: one bold line when it cannot, and nothing decorative. A command is never cut in half here: a family that has one gives its first sentence (`undo.short`). A delete
+    that a file makes again says so, in the words that the page says it in, shortened."""
+    if not brief.undo.reversible and brief.restore is None:
         return _block("undo", "Undo: This cannot be undone.", weight="Bolder")
     return _block("undo", f"**Undo:** {md(brief.undo.short or brief.undo.how, UNDO_CHARS)}")
 
@@ -228,7 +229,8 @@ def _sure(brief: Brief, yes_url: str) -> dict:
     place = f" in resource group {md(brief.where.group, 90)}" if brief.where.group else ""
     where = " ".join(bit for bit in (md(brief.where.kind, 40), md(brief.where.name, 120)) if bit) + place
     here = " ".join(bit for bit in (f"the {md(brief.where.noun, 40)}", md(brief.where.name, 120)) if bit) + place  # in words that go on after a colon, as a sentence does
-    text = f"This cannot be undone: {where} is lost. {md(brief.undo.how, UNDO_CHARS)}" if not brief.undo.reversible else f"This changes a real resource: {here}."
+    text = (f"This deletes a real resource: {here}. {md(brief.undo.short, UNDO_CHARS)}" if brief.again else
+            f"This cannot be undone: {where} is lost. {md(brief.undo.short or brief.undo.how, UNDO_CHARS)}" if not brief.undo.reversible else f"This changes a real resource: {here}.")
     return {"type": "Container", "id": "sure", "isVisible": False, "style": "attention", "items": [
         _block("sure-text", text, weight="Bolder"),
         {"type": "ActionSet", "id": "sure-actions", "actions": [
@@ -244,7 +246,8 @@ def _answer_parts(brief: Brief, ctx: CardContext, answers: Sequence[tuple[str, b
         style = "destructive" if answer == "approve" and brief.destroys else "positive" if position == 0 else ""  # Teams shows "destructive" in red: the same rule as the page's solid red
         if twice:
             asks = answer
-            buttons.append(_toggle(answer, title, "Asks once more: this cannot be undone." if not brief.undo.reversible else "Asks once more: this changes a real resource.", [("sure", True)], style))
+            buttons.append(_toggle(answer, title, "Asks once more: this deletes a real resource." if brief.again else "Asks once more: this cannot be undone." if not brief.undo.reversible
+                                   else "Asks once more: this changes a real resource.", [("sure", True)], style))
         else:
             buttons.append(_open_url(answer, title, ctx.links[answer], style))
     buttons.append(_open_url("page", cardlinks.PAGE_LABEL, ctx.page_url))

@@ -266,7 +266,7 @@ def _decision_rows(brief: Brief) -> tuple[tuple[str, str], ...]:
         said = " ".join(text for text in (brief.change, brief.who_acts) if text)
         return (owner, *((("If you answer", _data(said, 300)),) if said else ()), *((("What could go wrong", _data(risk, brief_mod.RISK_CHARS)),) if brief.risk.acting and risk else ()))
     two = f" {brief_mod.TWO_PEOPLE}" if brief.kind == "change" and brief.two_people else ""
-    undo = (("Undo", _data(brief.undo.short or brief.undo.how, brief_mod.UNDO_CHARS)),) if brief.undo.reversible else ()  # a change that cannot be undone says so in its chips; a command is never cut in half, and no undo of a family is cut at all
+    undo = (("Undo", _data(brief.undo.short or brief.undo.how, brief_mod.UNDO_CHARS)),) if brief.undo.reversible or brief.restore is not None else ()  # a change that cannot be undone says so in its chips; a command is never cut in half, and no undo of a family is cut at all
     said = brief.change_short or brief.change
     doubt = brief_mod.doubt_line(brief)  # what the second review doubts, said as advice says it, under what could go wrong
     risk = _data(brief.risk.short, brief_mod.RISK_CHARS) if brief.risk.short else _data(plain_sentences(brief.risk.text, 200), 200)  # a family that has short words keeps in them what was measured: a cut by length never drops it
@@ -372,7 +372,7 @@ def done_letter(plan: PlanRecord, action: ActionRecord, case: CaseRecord | None,
             doc.paragraph(_data(line, 300))
         stake = stake_of(brief)
         doc.figure(stake, then="Cost Management confirms it 8 to 72 hours after the change." if stake.state == "save" and stake.level != "Verified" else "")
-        doc.paragraph("This cannot be undone." if not brief.undo.reversible else _data(brief.undo.short or brief.undo.how, brief_mod.UNDO_CHARS))
+        doc.paragraph("This cannot be undone." if not brief.undo.reversible and brief.restore is None else _data(brief.undo.short or brief.undo.how, brief_mod.UNDO_CHARS))
     else:
         doc.paragraph({"failed": "The change was tried and did not complete.", "unknown": "The change was started, and its result is not known."}.get(action.state, "The change is in progress."))
         detail = _data(action.error or action.result, 240)

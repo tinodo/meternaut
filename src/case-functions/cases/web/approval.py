@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from ..brief import PAUSED_ADVICE, Brief, called_of, heads_up_of
+from ..brief import PAUSED_ADVICE, Brief, called_of, heads_up_of, restore_file
 from ..cardlinks import PAGE_LABEL, label, read as read_link, sure_label
 from ..models import ADVISE, DECLINE_REASONS, HELD, MAX_SIGNIN_PATH, REFUSED, DecideResult, PlanRecord, Readiness
 from . import brief_page
@@ -22,7 +22,7 @@ from .common import brief_of, checked_brief, decisions_for, may_open, read
 from .core import MAX_NOTE, Ctx, Response, Safe, clean_line, fmt, join, link_part
 from .figures import risk_chip, title_of
 from .home import walk
-from .layout import SEND_SCRIPT, SIGNIN_ORIGIN, button, form, head, hidden, link, message_page, notice, page, paragraph, summary
+from .layout import SEND_SCRIPT, SIGNIN_ORIGIN, TEXT, button, form, head, hidden, link, message_page, notice, page, paragraph, respond, summary
 
 REFUSED_ROLE = "You cannot answer this request."
 PAUSED = brief_page.PAUSED
@@ -110,6 +110,20 @@ def _walking(ctx: Ctx, plan: PlanRecord) -> Safe | None:
 def approval_page(ctx: Ctx, plan_id: str) -> Response:
     plan, refused = _gate(ctx, plan_id)
     return refused if refused is not None else render_plan(ctx, plan)  # type: ignore[arg-type]
+
+
+def restore_download(ctx: Ctx, plan_id: str) -> Response:
+    """The Bicep file that makes the resource of a request again, as a download (GET /ok/<request>/restore.bicep): for the people who may open the request, in whatever state it is, because a person who
+    deleted the resource needs it afterwards. It is plain text and an attachment, never a page, and its name holds no character that a header may not."""
+    plan, refused = _gate(ctx, plan_id)
+    if refused is not None:
+        return refused
+    case, _ = read(lambda: ctx.store.case_get(plan.case_id), None)  # type: ignore[union-attr]
+    found = restore_file(case)
+    if found is None:
+        return message_page(ctx, 404, "This request has no file", "No file that makes the resource again is kept for this request.", back=(f"/ok/{link_part(plan_id)}", PAGE_LABEL), ai=True,
+                            why="you asked for the file that makes a resource again")
+    return respond(200, found.bicep, content_type=TEXT, headers={"Content-Disposition": f'attachment; filename="{found.file}"'})
 
 
 # -- Teams card buttons --
@@ -210,7 +224,7 @@ def _next_steps(ctx: Ctx, plan: PlanRecord | None) -> object:
     if plan is None:
         return ""
     case, _ = read(lambda: ctx.store.case_get(plan.case_id), None)
-    return brief_page.next_steps(brief_of(ctx, plan, case, ladder=False), heads_up_of(plan, ctx.now, answered=True, case=case))
+    return brief_page.next_steps(ctx, brief_of(ctx, plan, case, ladder=False), heads_up_of(plan, ctx.now, answered=True, case=case))
 
 
 def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
@@ -347,10 +361,12 @@ def confirm_page(ctx: Ctx, plan: PlanRecord, brief: Brief, code: str, nonce: str
     place = f" in resource group {brief.where.group}" if brief.where.group else ""
     named = f", subscription {brief.where.subscription_name or brief.where.subscription}" if (brief.where.subscription_name or brief.where.subscription) else ""
     real = brief.undo.reversible and brief.confirm  # a change that can be undone and changes a real resource: the words say what is true, and the old words stay for what cannot be undone
+    again = brief.again  # a delete that a file makes again: the resource comes back, and what hung on it may not
     # The lead says that a real resource changes, so the notice under it is titled by what it holds (the risk) and does not say it again; the line of the footer says why this person sees the page, and it is true of each kind.
-    body = join([head("Confirm this change", "This changes a real resource." if real else "This change cannot be undone."),
+    body = join([head("Confirm this change", "This changes a real resource." if real else "This deletes a real resource." if again else "This change cannot be undone."),
                  paragraph(fmt("<strong>{title}</strong>", title=title if title.endswith((".", "!", "?")) else f"{title}.")),  # the title has its own line and ends it: a heading with a colon in it and a title with one made two
-                 notice("warning", "What could go wrong" if real else "This cannot be undone", brief.risk.text, paragraph(risk_chip(brief.risk.level))), summary(rows),
+                 notice("warning", "What could go wrong" if real or again else "This cannot be undone", brief.risk.text, paragraph(risk_chip(brief.risk.level))),
+                 *([paragraph(" ".join([brief.undo.short, *brief.restore.notes]))] if brief.restore is not None else []), summary(rows),
                  fmt('<p class="m">{where}</p>', where=f"This is the {brief.where.noun} {brief.where.name}{place}{named}."),
                  answer])
     return page(ctx, f"Confirm this change: {title}", body, ai=True, models=brief.models or None, why=CONFIRM_WHY_REAL if real else CONFIRM_WHY)

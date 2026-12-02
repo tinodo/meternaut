@@ -107,5 +107,5 @@ def chips_of(brief: Brief) -> tuple[str, ...]:
     """The chips of the page as words (a letter has no shapes): the risk (of acting, for advice), how sure the reviews are, and what a change leaves behind."""
     chips = [RISKS.get(brief.risk.level, RISKS["medium"])[0] + (IF_ACTED if brief.risk.acting else ""), f"{brief.confidence.level} confidence"]
     if brief.kind == "change":
-        chips.append("Can be undone" if brief.undo.reversible else "Cannot be undone")
+        chips.append("Can be undone" if brief.undo.reversible else "Can be made again" if brief.again else "Cannot be undone")
     return tuple(chips)
