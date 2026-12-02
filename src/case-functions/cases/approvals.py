@@ -951,8 +951,8 @@ class Approvals:
                 lead = _lead_of(case)
                 closed = self._closed(view, lead, plan) if real else ""  # a closed gate needs no read, and takes the request back whatever `_make` finds
                 made, cannot = (None, closed) if closed else self._make(view, lead, approvers, replacing=plan.plan_id, asked=real)
-                if real and (cannot in ("unreadable", "busy") or made is not None and made.target == plan.target or made is None and not cannot and not self._own_group(view)):
-                    continue  # it still holds, Azure could not be read or is changing the resource, or nothing says that it does not hold (no price now, a guard, a place): nothing is taken back for that
+                if real and (cannot in ("unreadable", "busy", "impact") or made is not None and made.target == plan.target or made is None and not cannot and not self._own_group(view)):
+                    continue  # it still holds, Azure could not be read or is changing the resource, the digest of what depends on it is being renewed (the Watch reads it again), or nothing says that it does not hold (no price now, a guard, a place): nothing is taken back for that
                 if plan.family == ADVISE and made is None:
                     if cannot and (plan.preconditions or {}).get(proposals.CANNOT_KEY, "") != cannot and not self.store.decisions_of_plan(plan.plan_id):
                         self._keep_reason(plan.plan_id, cannot)

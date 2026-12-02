@@ -16,11 +16,14 @@ import datetime as dt
 import ipaddress
 import math
 from collections import Counter
+from types import SimpleNamespace
 from typing import Callable, Collection, Sequence, TypeVar
 
 from .arm import DNS_ZONE_ID, SCOPE_ID, Arm
 from .brief import IMPACT as KEY
 from .brief import MEASURED_DAYS, NEVER_SEEN, day_text, plain, quantity, who_text
+from .costs import scope_of
+from .escalation import existence
 from .http import HttpError, Refused
 from .identity import IdentityError
 from .ownership import NOT_VISIBLE, UNAVAILABLE, OwnerReader
@@ -51,6 +54,7 @@ STATE_SAYS = {
 }
 UNDO = ("Create the endpoint again in the same subnet, for the same service, and ask the owner of the service to approve it. Then add its DNS zone group, so that the records come back. "
         "Its addresses may be different.")
+GONE_SAYS = "The service is gone: Azure Resource Graph lists nothing at its address, in a subscription that Meternaut read in full"
 NIC = "microsoft.network/networkinterfaces"
 # Queries start with the line that marks them as this app's own (the logs and the tests tell them by it).
 ONE = "// meternaut:impact-one\nresources\n| where id =~ '{id}'\n| project id, name, properties"
@@ -105,13 +109,14 @@ class Reader:
     """The reads of the impact checks of one run, inside one budget of reads. A read that fails puts a word in the `failed` of its check, and the check goes on without it."""
 
     def __init__(self, arm: Arm, subscriptions: Sequence[str], now: dt.datetime, owners: OwnerReader | None = None, own: Collection[str] = (), notes: list[str] | None = None,
-                 max_reads: int = MAX_READS) -> None:
+                 max_reads: int = MAX_READS, full: Callable[[str], bool] | None = None) -> None:
         self.arm, self.subscriptions = arm, tuple(subscriptions)
         self.now = now if now.tzinfo else now.replace(tzinfo=dt.timezone.utc)
         self.owners = owners if owners is not None else OwnerReader(arm, self.now)
         self.own = {text.lower() for text in own if text}  # the identities of Meternaut itself: a change by one of them is not an automation of somebody else
         self.notes = notes if notes is not None else []
         self.reads, self.max_reads = 0, max_reads
+        self.full = full if full is not None else (lambda subscription: True)  # whether the Watch read a subscription in full: only then can a service in it be called gone (escalation.existence)
 
     def read(self, failed: dict[str, str], what: str, call: Callable[[], T]) -> T | None:
         if self.reads >= self.max_reads:
@@ -241,6 +246,8 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
         check.append(f"Azure Monitor counted traffic in the 30 days before Meternaut read it, and the endpoint is {state} now. The connection may have changed inside those 30 days, "
                      "so something may have used it until then.")
     if state in ("rejected", "disconnected"):
+        if f["service"] == "gone":
+            good.append("The service that it pointed at is gone.")
         if f["serviceSays"] in ("approved", "pending"):
             check.append(f"The service lists it as {f['serviceSays']}, not as {state}. The two disagree.")
         if f["othersApproved"] and f["service"] == "seen":
@@ -273,6 +280,19 @@ def _removal(f: dict, names: Sequence[str], zones: Sequence[str]) -> list[str]:
     return [traffic, dns]
 
 
+def _gone(reader: Reader, service: str) -> bool:
+    """Whether the service that an endpoint points at is certainly not in Azure any more. It is only when Resource Graph lists nothing at its address in a subscription that the Watch read in full and
+    that answered, and either its resource group is gone too or Resource Graph lists its type (cases/escalation.py existence: a type that Resource Graph does not list would look gone for ever). A
+    service in a subscription that Meternaut does not read, or that was read in part, is not gone: it is not seen. A read that fails tells nothing."""
+    subscription = scope_of(service).subscription
+    if not subscription or subscription not in {found.lower() for found in reader.subscriptions}:
+        return False
+    try:
+        return existence(reader.arm, [SimpleNamespace(plan_id="service", resource_id=service)], reader.full).get("service") == "gone"  # type: ignore[arg-type]
+    except Exception:  # noqa: BLE001 (a read that failed or was told to wait tells nothing)
+        return False
+
+
 def _private_endpoint(reader: Reader, endpoint: str) -> dict:
     """The check of a private endpoint: the state of its connection and what the service says of it, the public access of the service, the other endpoints to the service, its DNS records and
     who shares them, what else mentions its addresses, who changed it last and the traffic through it."""
@@ -290,8 +310,8 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
     seen, said, public, rivals = "none", "unlisted", "unknown", []
     if service:
         found = reader.graph(failed, "service", ONE.format(id=service))
-        seen = "seen" if found else "unseen"
-        if not found:  # a service in a subscription that the app cannot read gives no row: that is not a service with nothing to say, and it is the usual shape of a shared service
+        seen = "seen" if found else "gone" if "service" not in failed and _gone(reader, service) else "unseen"
+        if seen == "unseen":  # a service in a subscription that the app cannot read gives no row: that is not a service with nothing to say, and it is the usual shape of a shared service
             failed.setdefault("service", "it could not be seen: it may be in a subscription that Meternaut cannot read")
         theirs = _props(found[0]) if found else {}
         said = _theirs(theirs, endpoint)
@@ -323,8 +343,8 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
                                                  f"{state.capitalize()} at best, of {len(links)} connections ({', '.join(link[1] for link in links)})") if links else "Not read",
              "Azure Resource Graph: the endpoint"],
             ["What the service says about it", {"unlisted": "It does not list this endpoint", "unknown": "It gives no list of its endpoints"}.get(said, said.capitalize()) if seen == "seen"
-             else "The service could not be seen" if seen == "unseen" else "No service is named", "Azure Resource Graph: the service"],
-            ["Public access of the service", f["publicAccess"].capitalize() if f["publicAccess"] != "unknown" else "Not stated" if seen == "seen" else
+             else GONE_SAYS if seen == "gone" else "The service could not be seen" if seen == "unseen" else "No service is named", "Azure Resource Graph: the service"],
+            ["Public access of the service", f["publicAccess"].capitalize() if f["publicAccess"] != "unknown" else "Not stated" if seen == "seen" else "None: the service is gone" if seen == "gone" else
              f"Not known ({('the service could not be read' if failed.get('service') in WORDS else 'the service could not be seen') if seen == 'unseen' else 'no service is named'})",
              "Azure Resource Graph: the service"],
             ["Other endpoints to the service", gap("others", f"{len(rivals)}" + (f" ({', '.join(f'{count} {word}' for word, count in sorted(states.items()))})" if rivals else "")) if service else "Not read",

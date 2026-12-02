@@ -901,6 +901,25 @@ def _checked(facts: object) -> bool:
     return found is not None and found.get("complete") is True
 
 
+def impact_read_at(facts: object) -> str:
+    """When the digest of the impact check that a case keeps was read (a stamp), or "" when it holds none."""
+    found = _impact_digest(facts)
+    return str(found.get("readAt") or "") if found is not None else ""
+
+
+IMPACT_FRESH_DAYS = 14  # a request to delete a resource that has a check of what depends on it is made only while the digest of that check is not older: the Watch reads it again after IMPACT_AGE_DAYS (cases/run.py)
+
+
+def impact_known(facts: object, now: dt.datetime) -> str:
+    """What the check of what depends on a resource lets a request to delete it say: "" when the case holds no digest of the check, or one that was read more than IMPACT_FRESH_DAYS ago (a check that nobody
+    renewed is not one), "keep" when its verdict is that something uses the resource, and "ok" for any other verdict: the person reads the digest, with what could not be read, before they approve."""
+    found = _impact_digest(facts)
+    read = parse_time(found.get("readAt")) if found is not None else None
+    if found is None or read is None or _utc(now) - read > dt.timedelta(days=IMPACT_FRESH_DAYS):
+        return ""
+    return "keep" if found["verdict"] == "keep" else "ok"
+
+
 def _priced(case: CaseRecord | None) -> pricing.Saved | None:
     """What code computed from the bill lines that a finding of the investigation names (cases/pricing.py), read again; None when the finding has no figure of that kind. The cost of the finding bounds
     it, except for a group, whose resources are each bounded by their own cost when the figure is made."""
@@ -922,11 +941,12 @@ def advisor_estimate(case: CaseRecord | None) -> bool:
     return case is not None and (case.detector == "advisor-cost" or (case.detector == "investigation" and case.recommendation == "change" and _priced(case) is None))
 
 
-def impact_of(case: CaseRecord | None, now: dt.datetime | None = None) -> Impact | None:
-    """What removing the resource of a finding of the investigation would do, when the finding asks whether it is used or asks to delete it: the digest of cases/impact.py (the verdict is code's: no
-    model sees it or changes it), cleaned again here, or the line that says that nothing was analysed. None for every other finding. A figure that code worked out from the bill lines does not switch
-    it off: what a change would save is not whether anything depends on the resource."""
-    if case is None or not _idle(case):
+def impact_of(case: CaseRecord | None, now: dt.datetime | None = None, digest_only: bool = False) -> Impact | None:
+    """What removing the resource of a finding would do: the digest of cases/impact.py (the verdict is code's: no model sees it or changes it), cleaned again here. A finding of the investigation that
+    asks whether the resource is used or asks to delete it has the block whatever its digest: with none, the line that says that nothing was analysed. A finding that holds a digest has it whatever
+    found the finding (the older checks of Meternaut read the private endpoint too), and `digest_only` (a request of a change that deletes the resource) shows nothing for a finding that holds none.
+    None for every other finding. A figure that code worked out from the bill lines does not switch it off: what a change would save is not whether anything depends on the resource."""
+    if case is None or not (_impact_digest(case.facts) is not None or (_idle(case) and not digest_only)):
         return None
     found = _impact_digest(case.facts)
     if found is None:
@@ -2322,7 +2342,8 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         options=advisor_options(case) if kind == "advice" else (), group=together, how=how_of(case), cost=cost,
         held=bool(changes_paused and may_answer and state == "open" and kind in ("change", "advice")), second=second, ready=looked, refused_before=last_try,
         cost_state=read, scope=scope, made_of=made_of_text(case), estimate=estimate_for(case, read, together), cost_url=cost_url, cost_scope=cost_scope,
-        check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now) if kind == "advice" else None, advisor=advisor_of(case), by_code=_by_advisor(case),
+        check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now, digest_only=kind == "change") if kind in ("advice", "change") else None,
+        advisor=advisor_of(case), by_code=_by_advisor(case),
         waiting=waiting_of(plan, saving, ladder, now) if plan is not None and state == "open" else None,
         hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now, case=case), verb=verb_of(case, recommendation),
         asked=(asked_of(case, rtype, together) if kind == "advice" else ASKED_BY_STAGE.get(second.stage if second is not None else "", ASKED_CHANGE).format(

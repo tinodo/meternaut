@@ -1838,7 +1838,7 @@ class EveryReasonThatAChangeCannotBeMadeHasItsKeyAndItsWords(unittest.TestCase):
         case = world.case(lead)
         self.assertIsNone(world.approvals.plan_for(case, lead, ()), "with nobody to ask nothing is made")
         made["approvers"] = world.approvals._reason(case, ())
-        self.assertEqual(set(made) | {"delete-off", "in-use"}, set(proposals.CANNOT), "a key of the table that no case here makes has no test (the two of the family that deletes are made in test_families_real_delete.py)")
+        self.assertEqual(set(made) | {"delete-off", "in-use", "impact", "impact-keep"}, set(proposals.CANNOT), "a key of the table that no case here makes has no test (the four of the family that deletes are made in test_families_real_delete.py)")
         for key, found in made.items():
             self.assertEqual(found, key)
             sentence = proposals.CANNOT[key]

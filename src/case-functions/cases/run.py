@@ -19,10 +19,11 @@ from typing import Callable, Mapping, Sequence
 
 from . import config as cfg
 from . import costs as cost_words
-from . import advisor, decide, detectors, escalation, evidence, follow, guards, investigate, roles, upkeep, usage, verify, wiring
+from . import advisor, decide, detectors, escalation, evidence, follow, guards, impact, investigate, roles, upkeep, usage, verify, wiring
+from . import brief as brief_mod
 from . import harness as harness_module
 from . import scope as scope_mod
-from .approvals import HELD_BACK, HELD_CASES, HELD_STATUSES, NOTHING_TO_SAY, is_fixture, is_own_part, lead_of
+from .approvals import HELD_BACK, HELD_CASES, HELD_STATUSES, NOTHING_TO_SAY, UNUSED, is_fixture, is_own_part, lead_of
 from .arm import Arm, scopes_of
 from .brief import held_of, taken_back
 from .detectors import DETECTOR_NAMES, Context, Estate, Lead
@@ -661,17 +662,59 @@ def _revive(s: Services, say: Callable[[str], None]) -> None:
         say(f"the requests that a clock closed could not be opened again ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
-def _existence_of(s: Services, estate: "detectors.Estate", plans: Sequence[PlanRecord]) -> dict[str, str]:
-    """What the read of Resource Graph says of the resource of each request (cases/escalation.py existence): `gone`, `there` or the word of why nobody knows. Only a subscription that this Watch read
-    in full is judged: one that was read in part, whose read failed or was asked to wait never is. A request of a group is gone only when every resource of it is."""
+def _read_in_full(estate: "detectors.Estate") -> Callable[[str], bool]:
+    """Whether this Watch read a subscription in full: no source failed, and what was recently created and the managed groups were read. Only in a subscription that was read so can a resource be called
+    gone: one that was read in part, whose read failed or was asked to wait is never judged."""
     def full(subscription: str) -> bool:
         found = estate.collected.get(subscription)
         return found is not None and found.sources_failed == 0 and found.context.recent is not None and found.context.managed_groups is not None
+    return full
+
+
+def _existence_of(s: Services, estate: "detectors.Estate", plans: Sequence[PlanRecord]) -> dict[str, str]:
+    """What the read of Resource Graph says of the resource of each request (cases/escalation.py existence): `gone`, `there` or the word of why nobody knows. Only a subscription that this Watch read
+    in full is judged: one that was read in part, whose read failed or was asked to wait never is. A request of a group is gone only when every resource of it is."""
     def ids_of(plan):
         case = s.extras.store.case_get(plan.case_id)
         grouped = case is not None and isinstance(case.facts, dict) and GROUP_FACT in case.facts
         return members(case) if grouped else [plan.resource_id]  # a group is gone only when every resource of it is
-    return escalation.existence(s.arm, plans, full, ids_of)
+    return escalation.existence(s.arm, plans, _read_in_full(estate), ids_of)
+
+
+IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
+IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete is made only on one that is not older than brief.IMPACT_FRESH_DAYS
+IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
+
+
+def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> None:
+    """Gives each finding that a person is asked about, or answered "worth acting on", and whose resource has a check of what depends on it (cases/impact.py: today the private endpoint), the digest of that
+    check, kept in the facts of its case where the pages read it. No request to delete such a resource is made without it (cases/families/real_delete.py depends). The cases with an open request to delete
+    go first, then those with no digest, then the oldest digest; a digest that is younger than IMPACT_AGE_DAYS is kept; at most IMPACT_CHECKS are read in a Watch. It reads with the reader identity of
+    the app, writes the records of the app only, and never fails the run. A service that an endpoint points at is called gone only in a subscription that this Watch read in full."""
+    try:
+        ex, now = s.extras, s.clock()
+        deleting = {plan.case_id for plan in ex.store.plans_open() if plan.state == "open" and plan.family == UNUSED}
+        asking = [case for case in ex.store.cases_recent(advisor.CASES_READ) if case.detector != detectors.ADVISOR and case.status in IMPACT_STATUSES and impact.has_check(case.resource_type)
+                  and not (isinstance(case.facts, dict) and GROUP_FACT in case.facts)]  # a finding about several resources is no one resource's check
+
+        def due(case: CaseRecord) -> bool:
+            read = _when(brief_mod.impact_read_at(case.facts))
+            return read is None or now - read >= dt.timedelta(days=IMPACT_AGE_DAYS)
+
+        wanted = sorted((case for case in asking if due(case)), key=lambda case: (case.case_id not in deleting, brief_mod.impact_read_at(case.facts), case.case_id))[:IMPACT_CHECKS]
+        if not wanted:
+            return
+        reader = impact.Reader(s.arm, s.settings.subscriptions, now, own=investigate.own_ids(s), full=_read_in_full(estate))
+        done = 0
+        for case in wanted:
+            found = impact.analyse(reader, case.resource_id, case.resource_type)
+            if found is not None and ex.store.case_update(case.case_id, lambda kept, found=found: replace(kept, facts={**kept.facts, impact.KEY: found})):
+                done += 1
+        for text in reader.notes:
+            say(clean_text(s.redact(text), 300))
+        say(f"what depends on the resource was checked for {done} open request{'s' if done != 1 else ''} about a resource that has such a check")
+    except Exception as error:  # noqa: BLE001 (this step never stops the run)
+        say(f"what depends on the resources of the open requests could not be checked ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
 def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> dict[str, str]:
@@ -927,6 +970,7 @@ def execute(s: Services, trigger: str) -> Summary:
         _keep_requests_up_to_date(s, ranked, say)  # what open requests show: the names, Advisor's words and the cost that this Watch read
         _revive(s, say)  # before the take-back: a request that comes back and that the rules hold back is taken back in the same Watch, and the ladder never chases it
         held.update(_take_back_empty(s, say))  # the requests that cannot say what to look at, that a rule holds back or that were made under rules that have changed, are taken back before the cost of the others is read
+        _check_impacts(s, estate, say)  # what depends on a resource that has such a check (the private endpoint), before the upgrade: a request to delete it is made only on that digest
         _upgrade(s, say)  # a request that only asks whether a change is worth it becomes the request of the change when Meternaut can make it, and a request of a change that does not hold any more is made again
         there = _take_back_gone(s, estate, say)  # after the revival: a request that comes back for a resource that is gone is taken back at once
         _follow(s, estate, say)  # what became of the requests that a person answered "worth acting on": is the resource still there, gone, or back

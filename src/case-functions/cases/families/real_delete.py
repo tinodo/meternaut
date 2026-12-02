@@ -98,7 +98,21 @@ class DeleteUnusedResource(DeleteFamily):
             raise Cannot("unreadable", str(error)) from error
         if locked:
             raise Cannot("locked")
+        self.depends(env, lead, located)
         return {"idle": True}
+
+    def depends(self, env: Env, lead: object, located: Located) -> None:
+        """A kind that has a check of what depends on it (cases/impact.py: today the private endpoint) is deleted only after that check was made: the case of the finding holds its digest, read lately
+        (brief.impact_known), and its verdict is not that something uses the resource. Raises Cannot `impact` when there is no such digest (the Watch reads it for every open request about such a
+        resource, so the next Watch has it) and `impact-keep` when the verdict is that something uses it. A kind with no check is not held to it. The module is read here, not at the top: it reads more than
+        a family may load when it starts."""
+        from .. import brief, impact
+
+        if not impact.has_check(located.kind.type):
+            return
+        known = brief.impact_known(getattr(lead, "facts", None), env.clock())
+        if known != "ok":
+            raise Cannot("impact-keep" if known == "keep" else "impact")
 
     def plan(self, case: CaseRecord, lead: object, facts: dict, located: Located, gates: Gates) -> Planned | str:
         planned = super().plan(case, lead, facts, located, gates)
