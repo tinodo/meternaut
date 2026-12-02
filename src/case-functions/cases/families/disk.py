@@ -49,6 +49,15 @@ def aim_of(plan: PlanRecord) -> tuple[str, str]:
     return frm, to
 
 
+def disk_in_use(resource: dict) -> str | None:
+    """Why a managed disk is not free to delete, or None: what `delete-disk` (a disk that Meternaut planted) and `delete-unused-resource` (a real one) both read. A disk is free only when Azure shows it
+    as unattached and no machine manages it."""
+    properties = resource.get("properties") if isinstance(resource.get("properties"), dict) else {}
+    if str(properties.get("diskState", "")).lower() != "unattached" or resource.get("managedBy"):
+        return "the disk is not unattached any more"
+    return None
+
+
 class DeleteDisk(DeleteFamily):
     name = "delete-disk"
     summary = "delete an unattached managed disk"
@@ -57,10 +66,7 @@ class DeleteDisk(DeleteFamily):
     detectors = ("orphan-managed-disk",)
 
     def why_not_idle(self, located, resource: dict) -> str | None:
-        properties = resource.get("properties") if isinstance(resource.get("properties"), dict) else {}
-        if str(properties.get("diskState", "")).lower() != "unattached" or resource.get("managedBy"):
-            return "the disk is not unattached any more"
-        return None
+        return disk_in_use(resource)
 
 
 class ChangeDiskTier(Family):

@@ -2,7 +2,7 @@
 
 Everything here is invented: the subscription, the groups, the names and the ids. The fake Azure and the states that say what nothing uses and what uses (IDLE, IN_USE) are those of the planted families
 (familysupport, test_families_disk_and_idle), because the readers are the same ones; what is new is the owner's line for deletes, the list of real groups, a plan that names no planted tag, and the client of
-the one DELETE. The line is never edited by a test: a test leaves it as it is in the repository (False), or turns it on in memory for the time of the test only.
+the one DELETE. The line is never edited by a test: a test leaves it as it is in the repository (True), or turns it off in memory for the time of the test only.
 """
 import re
 import unittest
@@ -22,7 +22,6 @@ from cases.families import calls, registry, words
 from cases.families import digest as plan_digest
 from cases.families import gates as gates_module
 from cases.families.azure import Azure
-from cases.families.base import Stop
 from cases.families.gates import ChangeScope, Gates
 from cases.families.real_delete import READERS
 from cases.http import Client, Refused
@@ -36,9 +35,13 @@ REAL = ChangeScope(REAL_SUB, REAL_GROUP)
 LINE, OTHER_LINE = "cases.families.gates.REAL_DELETES_ALLOWED", "cases.families.gates.REAL_CHANGES_ALLOWED"
 GATES_SOURCE = (APP_ROOT / "cases" / "families" / "gates.py").read_text(encoding="utf-8")
 IP_USES = [{"ipConfiguration": {"id": "/x"}}, {"natGateway": {"id": "/x"}}, {"linkedPublicIPAddress": {"id": "/x"}}]
+DISK_USES = [{"diskState": "Attached"}, {"diskState": "Reserved"}, {"diskState": "ActiveSAS"}]
 # short name -> (what a resource that nothing uses looks like, what shows a use, the title of the plan, the address of the kind, its api-version)
 KINDS = {"ip": ({}, IP_USES, "Delete an unassigned public IP address", "Microsoft.Network/publicIPAddresses", "2024-05-01"),
-         **{kind: (IDLE[kind][0], IN_USE[kind], IDLE[kind][3], IDLE[kind][2], IDLE[kind][1]) for kind in ("nic", "nat", "lb", "pe")}}
+         **{kind: (IDLE[kind][0], IN_USE[kind], IDLE[kind][3], IDLE[kind][2], IDLE[kind][1]) for kind in ("nic", "nat", "lb", "pe", "snapshot")},
+         "disk": ({"diskState": "Unattached"}, DISK_USES, "Delete an unattached managed disk", "Microsoft.Compute/disks", "2024-03-02")}
+# The two kinds that hold data, which a delete loses for good: their words say that no copy is made first.
+HOLD_DATA = ("disk", "snapshot")
 
 
 def real(kind: str, properties: dict | None = None, name: str | None = None, group: str = REAL_GROUP, subscription: str = REAL_SUB) -> dict:
@@ -52,8 +55,8 @@ def sentences(plan) -> str:
 
 
 class LaterArm(fs.Arm):
-    """Azure as the network providers answer a delete (Learn, Private Endpoints - Delete: 200, 202 with Location and Retry-After, or 204): 202, with the address of the operation under the subscription's
-    locations of the provider in one header, and the resource gone after the next read."""
+    """Azure as the providers answer a delete (Learn, Private Endpoints - Delete: 200, 202 with Location and Retry-After, or 204): 202, with the address of the operation under the subscription's
+    locations of the resource's own provider in one header, and the resource gone after the next read."""
 
     def __init__(self, header: str = "Azure-AsyncOperation") -> None:
         super().__init__()
@@ -62,7 +65,8 @@ class LaterArm(fs.Arm):
     def write(self, method: str, key: str, body):
         if method == "DELETE" and key in self.resources:
             self.effects[key] = fs.Effect(self.reads_before_effect, lambda found: None)
-            return 202, {"Retry-After": "1", self.header: f"https://management.azure.com/subscriptions/{REAL_SUB}/providers/Microsoft.Network/locations/swedencentral/operations/op-1?api-version=2026-01-01"}, b""
+            provider = re.search(r"/providers/([^/]+)/", key).group(1)
+            return 202, {"Retry-After": "1", self.header: f"https://management.azure.com/subscriptions/{REAL_SUB}/providers/{provider}/locations/swedencentral/operations/op-1?api-version=2026-01-01"}, b""
         return super().write(method, key, body)
 
 
@@ -142,13 +146,16 @@ class OnlyWhenTheLineIsOpen(unittest.TestCase):
 
 
 class TheOwnersLineForDeletes(unittest.TestCase):
-    def test_it_is_false_and_the_line_and_its_comment_say_that_only_the_owner_may_change_it(self):
-        self.assertIs(gates_module.REAL_DELETES_ALLOWED, False)
-        self.assertEqual([line for line in GATES_SOURCE.splitlines() if line.startswith("REAL_DELETES_ALLOWED")], ["REAL_DELETES_ALLOWED = False"])
-        comment = GATES_SOURCE.split("REAL_DELETES_ALLOWED = False")[0].rsplit("\n\n", 1)[-1]
+    def test_it_is_true_since_the_owner_ordered_the_merge_and_the_line_and_its_comment_say_that_only_the_owner_may_change_it(self):
+        with mock.patch(LINE, False):
+            self.assertIs(gates_module.REAL_DELETES_ALLOWED, False)
+        self.assertIs(gates_module.REAL_DELETES_ALLOWED, True)
+        self.assertEqual([line for line in GATES_SOURCE.splitlines() if line.startswith("REAL_DELETES_ALLOWED")], ["REAL_DELETES_ALLOWED = True"])
+        comment = GATES_SOURCE.split("REAL_DELETES_ALLOWED = True")[0].rsplit("\n\n", 1)[-1]
         for text in ("ONLY THE OWNER MAY CHANGE THIS LINE", "in a pull request that he reviews himself", "It is not a setting", "no environment variable reaches it", "no real resource can be deleted",
-                     "the list of groups is empty none can be", "never a disk or a snapshot", "A test pins it False, and pins this comment"):
-            self.assertIn(text, comment)
+                     "the list of groups is empty none can", "a disk and a snapshot hold data that a delete loses for good", "It was False until 2026-12-02", "You need to merge. I don't do that.",
+                     "A test pins it True, and pins this comment"):
+            self.assertIn(text, " ".join(part.strip("# ") for part in comment.splitlines()))
 
     def test_no_other_module_no_setting_no_template_and_no_workflow_can_reach_it(self):
         users = sorted(path.relative_to(APP_ROOT).as_posix() for path in (APP_ROOT / "cases").rglob("*.py") if "REAL_DELETES_ALLOWED" in path.read_text(encoding="utf-8"))
@@ -278,21 +285,22 @@ class WhenTheOwnerHasOpenedTheLine(OnlyWhenTheLineIsOpen):
         self.assertEqual(names("orphan-private-endpoint", "vm"), [])
         self.assertEqual(names("orphan-private-endpoint", "pe", "change"), [])
 
-    def test_a_disk_and_a_snapshot_are_left_to_their_owner_because_they_hold_data_that_a_delete_loses(self):
-        self.assertEqual({kind.type for kind in registry.get(UNUSED).kinds}, {fs.KINDS[kind][2] for kind in KINDS})
-        self.assertEqual({call.kind.type for call in calls.DELETES} - {kind.type for kind in registry.get(UNUSED).kinds}, {fs.KINDS["disk"][2], fs.KINDS["snapshot"][2]})
-        self.assertEqual({fs.KINDS["disk"][2], fs.KINDS["snapshot"][2]}, set(calls.HOLDS_DATA))
-        for kind in ("disk", "snapshot"):
-            with self.subTest(kind):
-                world = Owned()
-                resource = world.arm.add(fs.simple(kind, f"orphan-{kind}-1", tags={}, properties={"diskState": "Unattached"}, id=fs.rid(kind, f"orphan-{kind}-1", REAL_GROUP, REAL_SUB)))
-                self.assertNotIn(UNUSED, [family.name for family in registry.candidates("investigation", fs.KINDS[kind][2], "delete")])
-                self.assertNotIn(UNUSED, [family.name for family in registry.candidates("orphan-managed-disk", fs.KINDS[kind][2], "delete")])
-                with self.assertRaises(Stop):
-                    registry.get(UNUSED).locate(resource["id"], world.settings.gates)
-                self.assertIsNone(calls.one_delete(resource["id"], world.settings.gates, lambda text: text).delete_url)
-                self.assertNotEqual(world.plan_for(resource, kind).family, UNUSED)
-        self.assertEqual(set(READERS), {kind.type for kind in registry.get(UNUSED).kinds}, "every kind that it deletes has its reader, and no other")
+    def test_a_disk_and_a_snapshot_are_deleted_like_the_other_kinds_each_with_its_reader(self):
+        deleted = {kind.type for kind in registry.get(UNUSED).kinds}
+        self.assertEqual(deleted, {fs.KINDS[kind][2] for kind in KINDS})
+        self.assertEqual(deleted, {call.kind.type for call in calls.DELETES}, "every delete that the app can make is one that this family may make in a real group")
+        self.assertEqual(set(READERS), deleted, "every kind that it deletes has its reader, and no other")
+        names = lambda detector, kind: [family.name for family in registry.candidates(detector, fs.KINDS[kind][2], "delete")]  # noqa: E731
+        self.assertEqual(names("orphan-managed-disk", "disk"), ["delete-disk", UNUSED], "the planted family keeps its place before the family of real resources")
+        self.assertEqual(names("investigation", "disk"), ["delete-disk", UNUSED])
+        self.assertEqual(names("investigation", "snapshot"), ["delete-idle-resource", UNUSED])
+
+    def test_a_disk_that_a_machine_manages_is_not_deleted_even_when_azure_shows_it_unattached(self):
+        world = Owned()
+        machine = fs.rid("vm", "vm-1", REAL_GROUP, REAL_SUB)
+        resource = world.arm.add(fs.simple("disk", "orphan-disk-1", tags={}, properties={"diskState": "Unattached"}, id=fs.rid("disk", "orphan-disk-1", REAL_GROUP, REAL_SUB), managedBy=machine))
+        asked = world.plan_for(resource, "disk")
+        self.assertEqual((asked.family, asked.preconditions[proposals.CANNOT_KEY]), ("advise", "in-use"))
 
     def test_a_resource_in_a_group_of_meternauts_own_is_never_one_of_these(self):
         world = Owned(listed=(ChangeScope(fs.SUB, fs.GROUP),))
@@ -404,7 +412,7 @@ class TheClientOfTheOneDelete(OnlyWhenTheLineIsOpen):
     def test_it_makes_no_delete_for_an_id_that_is_not_in_a_real_group_or_of_a_kind_that_the_family_deletes(self):
         gates = self.world.settings.gates
         for resource_id in ("", self.resource["id"] + "/child/x", self.resource["id"].replace(REAL_GROUP, "elsewhere"), fs.rid("pe"), fs.rid("vm", "x", REAL_GROUP, REAL_SUB), fs.rid("p2s", "x", REAL_GROUP, REAL_SUB),
-                            fs.rid("disk", "x", REAL_GROUP, REAL_SUB), fs.rid("snapshot", "x", REAL_GROUP, REAL_SUB)):
+                            fs.rid("pe", "x", "elsewhere", REAL_SUB)):
             with self.subTest(resource_id):
                 self.assertIsNone(calls.one_delete(resource_id, gates, lambda text: text).delete_url)
 
@@ -485,6 +493,20 @@ class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
         self.assertNotIn(summary, registry.acts_on("meternaut-planted", SCOPES, ()))
         with mock.patch(LINE, False):
             self.assertNotIn(summary, registry.acts_on("meternaut-planted", SCOPES, (REAL,)))
+
+    def test_a_disk_and_a_snapshot_say_that_the_data_is_lost_for_good_and_that_no_copy_is_made_first_and_the_other_kinds_do_not(self):
+        for kind in KINDS:
+            with self.subTest(kind):
+                world = Owned()
+                plan = world.plan(world.arm.add(real(kind)), kind)
+                b = brief_mod.build_brief(world.store.case_get(plan.case_id), plan, None, [], now=NOW, may_answer=True)
+                self.assertEqual((b.destroys, b.undo.reversible), (True, False))
+                if kind in HOLD_DATA:
+                    self.assertIn("Meternaut makes no copy first", plan.undo)
+                    self.assertIn("lost for good", plan.undo)
+                    self.assertIn("lost for good", b.undo.how)
+                else:
+                    self.assertNotIn("no copy", f"{plan.undo} {b.undo.how}")
 
     def test_the_family_is_real_and_says_a_delete_that_loses_something_for_good(self):
         self.assertEqual((words.shown(UNUSED).real, words.shown(UNUSED).destroys, words.called_of(UNUSED)), (True, True, "delete"))
