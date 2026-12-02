@@ -64,6 +64,10 @@ UNKNOWN_END = ("Azure accepted the change and has not shown its end. Meternaut m
 # What the record says when the cost lines gave no figure for the resource in all the days that Meternaut waited: the saving stays unconfirmed, and the change itself was checked.
 COST_GAVE_UP = (f"Not confirmed: in the {GIVE_UP_AFTER_DAYS} days after the change the cost lines gave no figure for this resource to compare with, so Meternaut stopped asking. "
                 "The change itself was checked.")
+# What the record says of a delete whose resource Azure lists again on the day that the bill is to be read: something made it again, and the bill of a resource that is made again proves nothing.
+BACK_AGAIN = ("Not counted as a saving: when the bill was to be checked, Azure listed the resource again, so something made it again after the delete. "
+              "A delete that did not last saves nothing. What makes the resource has to be stopped first.")
+BACK_RESULT = "Deleted, but Azure lists the resource again."
 # What the record says of a plan that was approved, whose change never showed in the resource, and whose action stayed unknown for APPROVED_UNKNOWN_DAYS: nothing was made.
 NOT_MADE_APP_STOPPED = (f"The change was not made: the app stopped before it could say, and in the {APPROVED_UNKNOWN_DAYS} days since, the resource has not shown the change. "
                         "Nothing is known to have been changed. A new plan is made when the Watch finds the resource again.")
@@ -346,13 +350,16 @@ def cost_window(finished: dt.datetime, now: dt.datetime) -> tuple[dt.date, dt.da
     return (first, last) if last >= first else None
 
 
-def _cost_check(s: RunnerServices, plan: PlanRecord, family: Family, finished: dt.datetime, now: dt.datetime, verification: dict) -> tuple[bool, bool]:
+def _cost_check(s: RunnerServices, action: ActionRecord, plan: PlanRecord, family: Family, finished: dt.datetime, now: dt.datetime, verification: dict) -> tuple[bool, bool]:
     """The step of `_verify` that asks the cost lines whether the saving is there. It writes into `verification`. Returns (the record of the check changed, the lines confirm the saving).
 
     It reads whole days only (cost_window) and asks once a day at most, whatever came of the ask. A resource with no line yet is "no data yet", never a cost of zero: for a change that
     leaves the resource billing (a resize, a change of tier) a missing line or a line of zero is not an answer, and for every family an answer without a single line is not one. Nothing is
-    stored then, and the next day asks again, until GIVE_UP_AFTER_DAYS are over: the record then says that no figure came."""
-    if "costAfterUsd" in verification or verification.get("costGaveUp"):
+    stored then, and the next day asks again, until GIVE_UP_AFTER_DAYS are over: the record then says that no figure came.
+
+    A delete reads the resource again first: when Azure lists it, something made it again (an automation that manages it does), the bill of a resource that is made again proves nothing, and the
+    record says that the delete did not last (`back`, final). When the resource cannot be read, nothing is stored and the next day asks again."""
+    if "costAfterUsd" in verification or verification.get("costGaveUp") or verification.get("back"):
         return False, False
     if now - finished > dt.timedelta(days=GIVE_UP_AFTER_DAYS):
         verification.update(costGaveUp=True, note=COST_GAVE_UP)
@@ -363,6 +370,13 @@ def _cost_check(s: RunnerServices, plan: PlanRecord, family: Family, finished: d
         return False, False
     first_day, last_day = window
     verification["costAskedOn"] = today
+    if family.deletes:
+        again = _verdict(s, family, plan, action)
+        if again.state == "pending":
+            verification.update(gone=False, back=today, note=BACK_AGAIN)
+            return True, False
+        if again.state != "done":
+            return True, False
     try:
         totals, currency = s.arm.costs(plan.subscription_id, first_day, last_day)  # type: ignore[union-attr]
     except (HttpError, Refused):
@@ -403,7 +417,7 @@ def _verify(s: RunnerServices, action: ActionRecord) -> ActionRecord | None:
             verification["lastRead"] = verdict.state  # what the last read said: pending or failed = it answered and the change is not shown; unknown = it could not be read
             noted = True
     if settled and action.state in ("unknown", "done") and action.finished_at and s.arm is not None:
-        touched, confirmed = _cost_check(s, plan, family, parse(action.finished_at), now, verification)
+        touched, confirmed = _cost_check(s, action, plan, family, parse(action.finished_at), now, verification)
         changed = changed or touched
         if confirmed and not verification.get("differences"):  # a change that also changed something else is never "done and checked"
             updated = replace(action, state="verified", verified_at=stamp(now), verification=verification)
@@ -423,6 +437,9 @@ def _verify(s: RunnerServices, action: ActionRecord) -> ActionRecord | None:
             if case is not None and case.status in ("approved", "failed", "running"):
                 s.store.case_put(replace(case, status="done", updated_at=stamp(now)))
             updated = replace(updated, result=verdict_text(family, verification, updated.result))
+            s.store.action_put(updated)
+        if verification.get("back") and not action.verification.get("back"):
+            updated = replace(updated, result=BACK_RESULT)  # the delete did not last: no earlier word of the record says that the resource is gone for good
             s.store.action_put(updated)
         return updated
     if noted:
@@ -474,14 +491,16 @@ def tick(s: RunnerServices) -> TickResult:
             action = stuck
         if action.state in ("done", "unknown") and not action.verified_at:
             check = action.verification
-            if action.no_change or check.get("costGaveUp"):
-                continue  # nothing to check afterwards, or the days of waiting for cost lines are used up (the record says so)
+            if action.no_change or check.get("costGaveUp") or check.get("back"):
+                continue  # nothing to check afterwards, the days of waiting for cost lines are used up, or the resource is back: the record says so
             if action.finished_at and now - parse(action.finished_at) > dt.timedelta(days=GIVE_UP_AFTER_DAYS) and "costAfterUsd" in check:
                 continue
             changed = _verify(s, action)
             if changed is not None and changed.state == "verified":
                 result.verified.append(changed)
                 s.emit("action.verified", planId=changed.plan_id, family=changed.family)
+            elif changed is not None and changed.verification.get("back"):
+                s.emit("action.back", planId=changed.plan_id, family=changed.family)
             closed = _close_unmade(s, changed or action, now)
             if closed is not None:
                 result.finished.append(closed)

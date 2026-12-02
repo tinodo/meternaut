@@ -1963,7 +1963,9 @@ def not_now_reason(why: str) -> str:
 def check_lines(check: Mapping, said: str = "") -> list[str]:
     """What the check after a change found, in plain lines. A line that `said` (the result that is shown next to it) holds already is left out."""
     lines: list[str] = []
-    if "gone" in check:
+    if check.get("back"):
+        lines.append(f"Azure lists the resource again. Meternaut saw that on {day_text(check['back'])}.")
+    elif "gone" in check:
         lines.append("Azure no longer lists the resource." if check["gone"] else "Azure still lists the resource.")
     if check.get("now"):
         lines.append(text_of(check["now"], 200))
@@ -2110,8 +2112,9 @@ def _outcome(plan: PlanRecord | None, state: str, action: ActionRecord | None, d
     if action.state in ("done", "unknown") and state == "consumed":
         lines = [f"Approved by {by}, and made with their own Azure rights.", *first, text_of(action.result, 300), *check_lines(check, action.result or "")]
         differs = bool(check.get("differences"))  # Azure also changed something else than the numbers that were asked for: never a clean success
-        return Outcome("done", "Done, with a difference" if differs else "Done", tuple(line for line in lines if line),
-                       "Done, with a difference" if differs else "Done" if action.state == "done" else "Done, not confirmed yet", who, action.finished_at or at)
+        back = bool(check.get("back"))  # Azure lists the resource again when the bill was to be checked: the delete did not last, and no saving is counted
+        return Outcome("done", "Done, but the resource is back" if back else "Done, with a difference" if differs else "Done", tuple(line for line in lines if line),
+                       "Done, but the resource is back" if back else "Done, with a difference" if differs else "Done" if action.state == "done" else "Done, not confirmed yet", who, action.finished_at or at)
     detail = text_of(action.error or action.result, 300) or "The change could not be finished."
     return Outcome("failed", "Not made", (detail, LOOK_IN_AZURE), "Not made", who, action.finished_at or at)
 
