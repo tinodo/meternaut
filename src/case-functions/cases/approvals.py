@@ -22,9 +22,10 @@ from .families.base import Env, Family, Stop, Unreadable
 from .families.gates import ChangeScope, Gates, on_planted_list
 from .families.real_delete import DeleteUnusedResource
 from .families.setting import Cannot, ChangeSetting
+from .follow import FOLLOW_DAYS, answered_at
 from .memory_store import parse, stamp, utc_now
 from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, FOLLOWED, GROUP_FACT, HELD,
-                     INVESTIGATION,
+                     INVESTIGATION, REOFFERED,
                      ActionRecord, CaseRecord, DecideResult, DecisionRecord, EscalationRecord, PlanRecord, Principal, Store, StoreError, TwoPeopleRule, escalated_to, may_answer, started)
 from .roles import clean_text
 
@@ -76,7 +77,8 @@ GROUP_CASES_READ = 200  # the latest cases that are read to find the groups whos
 CHANGE_RECOMMENDATIONS = ("delete", "change")
 SETTING = ChangeSetting.name  # the family that lowers a number of a resource in a group that the owner listed (cases/families/setting.py)
 UNUSED = DeleteUnusedResource.name  # the family that deletes what nothing uses in a group that the owner listed (cases/families/real_delete.py)
-PAUSED_MESSAGE = brief.PAUSED_CHANGES
+REOFFER_LOOK = 400  # the latest plans that `reoffer` looks through for advice that a person answered "worth acting on"
+REOFFER_MAX = 10  # the most requests of a change that one Watch makes for advice that was answered (Approvals.reoffer): the rest wait for the next one
 PAUSED_ADVICE = brief.PAUSED_ADVICE
 
 
@@ -970,6 +972,41 @@ class Approvals:
                 if new is not None:
                     self._carry(taken, new)
                 done.append((taken, new, case))
+        except StoreError:
+            pass
+        return done
+
+    def reoffer(self, approvers: tuple[str, ...]) -> list[tuple[PlanRecord, PlanRecord, CaseRecord]]:
+        """Asks for the change that a person already called worth making. A request of advice that a person answered "worth acting on" (state `consumed`, its case `acknowledged`) is their word that the
+        finding is right, and the button said "show me what to do": when the finding asks to delete a kind of resource that a family deletes in a real group, and the plan of that delete can be made now (the
+        owner's line is on, the group is listed, the resource is there and nothing uses it, no lock, no do-not-touch note), a request to approve the delete is made for the case, new, with a start of its own
+        (this is the next question: the exact change). It is made once: the advice keeps `REOFFERED` with the id of the new request. Nothing is made while a gate is closed, Azure cannot be read, the resource is
+        in use or another request is open for it, and nothing is kept, so the next Watch tries again. It never touches the answer. The rules of asking do not hold it back (the person asked already), the
+        advice has to be of the last FOLLOW_DAYS days, and at most REOFFER_MAX are made in a Watch. Returns (the advice, the new request, its case) for each."""
+        done: list[tuple[PlanRecord, PlanRecord, CaseRecord]] = []
+        if not approvers:
+            return done
+        try:
+            oldest = self.clock() - dt.timedelta(days=FOLLOW_DAYS)
+            for advice in self.store.plans_recent(REOFFER_LOOK):
+                if len(done) >= REOFFER_MAX:
+                    break
+                if advice.family != ADVISE or advice.state != "consumed" or REOFFERED in (advice.preconditions or {}):
+                    continue
+                case = self.store.case_get(advice.case_id)
+                if case is None or case.status != "acknowledged" or case.plan_id != advice.plan_id or case.recommendation != "delete" or proposals.settings(case.facts):
+                    continue
+                answered = answered_at(self.store.decisions_of_plan(advice.plan_id))
+                if answered is None or answered < oldest or not any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, case.recommendation)):
+                    continue
+                made, _ = self._make(_with(case, status="proposed"), _lead_of(case), approvers, asked=True)
+                fresh = self.store.plan_get(advice.plan_id)  # read again: nothing else keeps this answer
+                if made is None or fresh is None or fresh.state != "consumed" or REOFFERED in (fresh.preconditions or {}):
+                    continue
+                self.store.plan_put(made)
+                self.store.case_put(_with(case, status="awaiting_ok", plan_id=made.plan_id, updated_at=stamp(self.clock())))
+                self.store.plan_put(_resealed(fresh, {REOFFERED: made.plan_id}))
+                done.append((fresh, made, case))
         except StoreError:
             pass
         return done

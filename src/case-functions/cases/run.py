@@ -825,13 +825,16 @@ def execute(s: Services, trigger: str) -> Summary:
     # The investigation goes first, with a budget and a time of its own: what it takes is not taken from the deadline of the cases after it.
     before = s.monotonic()
     waits = investigation_wait(s, trigger)
-    if waits is None:
+    provisional = waits is None  # the investigation is about to spend money
+    if provisional:
+        investigated = True  # until it says what it spent: a run that the platform kills in the middle of it (its time limit) has spent the money, and the timer must not pay for another one tomorrow
+        keep(False)
         investigation = investigate.investigate(s, contexts, notes)
     else:
         investigation = investigate.Investigation(off=True, note=waits)
     investigated = investigation.ran or investigation.tokens > 0  # a run that spent tokens starts the wait, whatever came of it: the daily timer must not repeat it tomorrow
-    if investigated:
-        keep(False)  # the money is spent: the clock starts now, and a fault or a restart later in the run does not make the timer pay for another investigation tomorrow
+    if investigated or provisional:
+        keep(False)  # the money is spent: the clock starts now, and a fault or a restart later in the run does not make the timer pay for another investigation tomorrow (and a run that spent nothing takes the provisional clock back)
     deadline += s.monotonic() - before
     s.client.deadline = deadline
     summary.cases += investigation.cases

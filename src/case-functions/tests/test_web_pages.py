@@ -416,7 +416,7 @@ class TheDecisionsPage(unittest.TestCase):
         from cases.approvals import ApprovalSettings, Approvals
 
         console = seeded()
-        costly = make_advice_case(case_id="case3500", resource_id=f"{VM_ID}-dear", resource_name="endpoint-dear", plan_id=None, saving_usd_month=None, cost_usd_30d=848.0, objections=())
+        costly = make_advice_case(case_id="case-dear-one", resource_id=f"{VM_ID}-dear", resource_name="endpoint-dear", plan_id=None, saving_usd_month=None, cost_usd_30d=848.0, objections=())
         console.store.case_put(costly)
         self.assertIsNone(Approvals(console.store, ApprovalSettings(change_scopes=())).advise(costly, (TINO,)), "no saving was priced from the bill, so nobody is asked")
         reply = console.get("/")

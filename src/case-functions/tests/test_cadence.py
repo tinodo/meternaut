@@ -187,6 +187,22 @@ class InARealRun(unittest.TestCase):
         self.assertEqual(of_type(next_day, "investigation.started"), [])
         self.assertEqual(foundry.runs, [])
 
+    def test_a_run_that_the_platform_kills_in_the_middle_of_the_investigation_has_started_the_clock_already(self):
+        from unittest import mock
+        clock = Moving()
+        extras = loop_for(clock)
+
+        class Killed(BaseException):
+            """What the platform does at its time limit: nothing in the run catches it."""
+
+        with mock.patch.object(run.investigate, "investigate", side_effect=Killed()):
+            with self.assertRaises(Killed):
+                investigating(estate_with_leads(), clock=clock, extras=extras, trigger="timer", new_id=self.new_id)
+        self.assertEqual([(r.investigated, r.finished_at) for r in extras.store.runs_recent()], [(True, None)], "the record of the run that was killed says that it investigated")
+        clock.advance(days=1)
+        _, next_day, _, foundry, _ = self.watch(clock, extras, "timer")
+        self.assertEqual((of_type(next_day, "investigation.started"), foundry.runs), ([], []), "the timer does not pay for the investigation again tomorrow")
+
     def test_a_run_that_spent_tokens_and_got_no_answer_that_could_be_read_starts_the_clock_so_that_the_timer_does_not_repeat_it_tomorrow(self):
         clock = Moving()
         extras = loop_for(clock)
