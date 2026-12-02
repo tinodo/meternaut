@@ -103,7 +103,7 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(plan.saving_usd_month, 5.0, "the cost of the last 30 days times the share of the units that is taken away: 60 times one twelfth")
         self.assertEqual(plan.preconditions, {"family": "scale-vpn-gateway", "resourceType": TYPE, "tag": "meternaut-planted", "resourceGroup": fs.GROUP, "quietDays": 7})
         self.assertIn("from 12 to 11", plan.what_changes)
-        self.assertIn("sends the gateway back to Azure as it was read, with that one number changed", plan.what_changes)
+        self.assertIn("The gateway goes back to Azure as it was read, with that one number changed", plan.what_changes)
         self.assertIn("With 11 it carries up to 10,000 connections at one time and 5,500 Mbps, down from 10,000 and 6,000.", plan.could_go_wrong)
         self.assertIn("plan for downtime", plan.could_go_wrong)
         self.assertIn("up to 30 minutes", plan.could_go_wrong)
@@ -267,7 +267,7 @@ class TheRecheckRightBeforeTheChange(unittest.TestCase):
         resource["properties"]["vpnGatewayScaleUnit"] = 11
         done = world.run(plan)
         self.assertEqual((done.kind, done.action.state, done.action.no_change), ("unchanged", "done", True))
-        self.assertIn("The gateway already had 11 scale units when Meternaut looked. Nothing to change.", done.action.result)
+        self.assertIn("The gateway already had 11 scale units. Nothing to change.", done.action.result)
         self.assertEqual(world.arm.writes(), [])
 
     def test_a_plan_that_is_not_one_step_of_the_table_is_refused_before_it_is_used(self):

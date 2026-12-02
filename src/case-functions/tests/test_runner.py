@@ -296,7 +296,8 @@ class TheChange(Base):
         done = self.make_change(plan)
         self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
         self.assertIn(expect_in_text, done.action.result)
-        self.assertIn("Nothing was changed", done.action.result)
+        self.assertTrue(done.action.result.startswith("The disk was not changed: "), done.action.result)
+        self.assertNotIn("Nothing was changed", done.action.result)
         self.assertNotIn("Stopped before the change", done.action.result, "the words of a person: no label of the runner")
         self.assertNotIn("precondition", done.action.result)
         self.assertNotIn("DELETE", [m for m, _ in self.azure.calls])
@@ -326,7 +327,7 @@ class TheChange(Base):
 
     def test_it_stops_when_the_tag_is_gone(self):
         # The words that the owner read after the first real approval of a planted disk whose tags an outside job had stripped: now in plain words, with what it means.
-        self.stops("Meternaut did not change the disk: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk. Nothing was changed.",
+        self.stops("The disk was not changed: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk.",
                    lambda: self.azure.resources[DISK.lower()].update(tags={}))
 
     def test_it_stops_when_the_tag_has_no_value(self):
@@ -361,7 +362,7 @@ class TheChange(Base):
         self.azure.fail_reads = True
         done = self.make_change(plan)
         self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"))
-        self.assertIn("Nothing was changed", done.action.result)
+        self.assertEqual(done.action.result, "The disk was not changed: the resource could not be read (500).")
         self.assertEqual((self.store.plan_get(plan.plan_id).state, self.store.case_get(plan.case_id).status), ("open", "awaiting_ok"), "a read that failed closes nothing")
 
     def test_it_does_nothing_for_a_plan_without_a_recorded_approval_or_a_wrong_code(self):
@@ -391,10 +392,7 @@ class WhenAzureRefusesThePerson(Base):
     def refused(self, plan, where):
         done = self.make_change(plan)
         self.assertEqual((done.kind, done.action.state), ("azure_refused", "failed"), done.action.result)
-        self.assertIn("Azure refused to " + where, done.action.result)
-        self.assertIn("(403, AuthorizationFailed)", done.action.result)
-        self.assertIn("your account has no right to do this here", done.action.result)
-        self.assertIn("Nothing was changed", done.action.result)
+        self.assertEqual(done.action.result, f"Azure refused to {where} (403, AuthorizationFailed): your account has no right to do this here.")
         self.assertIn(DISK.lower(), self.azure.resources)
         self.assertNotIn("DELETE", [m for m, _ in self.azure.calls])
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "failed")
@@ -464,10 +462,10 @@ class WhenAzureAsksForAnExtraSignInCheck(Base):
         self.assertEqual([m for m, _ in self.azure.calls].count("DELETE"), 1)
         self.assertEqual([kind for kind, _ in self.events], ["action.started"], "nothing finished: no line says that the change ended")
 
-    def test_the_words_of_the_waiting_action_say_that_nothing_was_changed_and_what_it_waits_for(self):
+    def test_the_words_of_the_waiting_action_say_what_it_waits_for(self):
         self.assertIn("extra sign-in check", STEP_UP_WAIT)
-        self.assertIn("Nothing was changed yet", STEP_UP_WAIT)
-        self.assertIn("waits", STEP_UP_WAIT)
+        self.assertNotIn("Nothing was changed", STEP_UP_WAIT)
+        self.assertIn("The change waits until the approver has completed the check.", STEP_UP_WAIT)
 
     def test_the_retry_reads_everything_again_deletes_with_the_new_token_and_closes_the_plan_as_any_change_does(self):
         plan, step_up = self.asked()
@@ -499,19 +497,22 @@ class WhenAzureAsksForAnExtraSignInCheck(Base):
                 done = execute(self.s, step_up.action, approved_digest=plan.digest)
                 self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
                 self.assertIn(expected, done.action.result)
-                self.assertIn("Nothing was changed", done.action.result)
+                self.assertTrue(done.action.result.startswith("The disk was not changed: "), done.action.result)
+                self.assertNotIn("Nothing was changed", done.action.result)
                 self.assertEqual([m for m, _ in self.azure.calls].count("DELETE"), 1, "only the first delete was made")
                 self.assertIn(DISK.lower(), self.azure.resources)
                 self.assertEqual((self.store.plan_get(plan.plan_id).state, self.store.case_get(plan.case_id).status), ("open", "awaiting_ok"), "the extra check was passed for nothing, and the request is open again")
 
-    def test_a_second_challenge_is_final_and_says_that_azure_asked_again_and_that_nothing_was_changed(self):
+    def test_a_second_challenge_is_final_and_says_that_azure_asked_again_and_that_the_change_was_not_made(self):
         plan, step_up = self.asked()
         self.azure.delete_answers = [(401, challenge())]
         done = execute(self.s, step_up.action, approved_digest=plan.digest)
         self.assertEqual((done.kind, done.claims, done.action.state), ("azure_refused", "", "failed"))
         self.assertEqual((done.action.result, done.action.error), (ASKED_AGAIN, ASKED_AGAIN))
-        for words in ("a second time", "was not made", "Nothing was changed", "does not ask a second time", "The request is closed"):
+        for words in ("a second time", "was not made", "The request is closed"):
             self.assertIn(words, ASKED_AGAIN)
+        for words in ("Nothing was changed", "does not ask a second time"):
+            self.assertNotIn(words, ASKED_AGAIN)
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "failed")
         self.assertEqual(self.store.case_get(plan.case_id).status, "failed")
         self.assertEqual(self.store.action_get(plan.plan_id), done.action)
@@ -561,7 +562,7 @@ class WhenAzureAsksForAnExtraSignInCheck(Base):
         plan, _ = self.approved()
         self.azure.delete_answers = [(401, {"www-authenticate": f'{SCHEME} claims="!!!!", error="insufficient_claims"'})]
         done = self.make_change(plan)
-        self.assertEqual(done.action.result, "Azure refused to delete the resource (401, AuthorizationFailed): your account has no right to do this here. Nothing was changed.")
+        self.assertEqual(done.action.result, "Azure refused to delete the resource (401, AuthorizationFailed): your account has no right to do this here.")
         self.assertNotIn("insufficient_claims", done.action.result + (done.action.error or ""))
 
     def test_a_challenge_on_a_read_stays_a_refusal_because_only_the_delete_can_step_up(self):
@@ -657,7 +658,8 @@ class TheTick(Base):
         action = self.store.action_get(plan.plan_id)
         self.assertEqual(action.state, "failed")
         self.assertIn("did not start", action.result)
-        self.assertIn("Nothing was changed", action.result)
+        self.assertIn("A new plan is made when the Watch finds the resource again.", action.result)
+        self.assertNotIn("Nothing was changed", action.result)
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "failed")
         self.assertEqual(self.store.case_get(plan.case_id).status, "failed")
         self.assertEqual(self.azure.calls, [])
@@ -676,8 +678,9 @@ class TheTick(Base):
         self.assertEqual([a.state for a in result.finished], ["failed"])
         action = self.store.action_get(plan.plan_id)
         self.assertEqual((action.state, action.result, action.error), ("failed", STEP_UP_ABANDONED, STEP_UP_ABANDONED))
-        for words in ("extra sign-in check", "not completed in time", "was not made", "Nothing was changed"):
+        for words in ("extra sign-in check", "not completed in time", "was not made"):
             self.assertIn(words, STEP_UP_ABANDONED)
+        self.assertNotIn("Nothing was changed", STEP_UP_ABANDONED)
         self.assertNotIn("restart", STEP_UP_ABANDONED, "it was not a restart that ended it")
         self.assertEqual(self.store.plan_get(plan.plan_id).state, "failed")
         self.assertEqual(self.store.case_get(plan.case_id).status, "failed")

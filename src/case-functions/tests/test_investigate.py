@@ -2268,7 +2268,7 @@ class WhenAFindingThatWasPricedIsJudgedAgainWithNoPrice(unittest.TestCase):
         removal, unpriceable = priced("r1", usd=40.0), {"change": priced("r1", usd=40.0)[0]}
         for label, first, proposal, again, level, basis in (("a priced removal, judged again as a change that nothing states", removal, "change", {}, "Expected", "what the change would remove"),
                                                             ("a priced removal, judged again with a change that code cannot price", removal, "change", unpriceable, "Expected", "what the change would remove"),
-                                                            ("an assumed share, judged again as a question that states no change", self.assumed(), "investigate", {}, "Scenario", "the AI's own assumption")):
+                                                            ("an assumed share, judged again as a question that states no change", self.assumed(), "investigate", {}, "Scenario", "Assumed: 30 to 60 percent of that goes away")):
             with self.subTest(label):
                 extras, plan, clock, before = self.judged_twice(first, proposal, again)
                 self.assertEqual(extras.approvals.hold_back_empty(), [], "nothing is taken back: the request was asked with a saving")

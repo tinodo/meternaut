@@ -162,11 +162,11 @@ class WithTheRealLoop(unittest.TestCase):
         reply = self.console.get(self.path)
         self.assertEqual(reply.status, 200)
         self.assertEqual(reply.headings(1), ["Delete the unattached disk planted-disk-1"])
-        self.assertEqual(reply.main.find("p", class_="say save").text(), "Meternaut worked out that this could save about $86 a year ($7.17 a month).")
+        self.assertEqual(reply.main.find("p", class_="say save").text(), "Could save about $86 a year ($7.17 a month).")
         found = reply.facts()
-        self.assertEqual(found["What changes"], "Azure deletes the disk planted-disk-1 in resource group meternaut-test-rg. Nothing else changes.")
-        self.assertEqual(found["Undo"], "This cannot be undone.")
-        self.assertIn("Meternaut holds no right of its own to change anything.", found["Who does it"])
+        self.assertEqual(found["What changes"], "Deletes the disk planted-disk-1 in resource group meternaut-test-rg.")
+        self.assertEqual(found["Undo"], "A deleted disk cannot be restored. A new, empty disk can be made.")
+        self.assertEqual(list(found), ["What changes", "Checked again", "What could go wrong", "Undo"], "no row says who does it")
         (form,) = reply.forms()
         self.assertEqual(form.fields["code"], self.plan.code)
         self.assertEqual(self.console.store.case_get("k1").status, "awaiting_ok")
@@ -205,7 +205,7 @@ class WithTheRealLoop(unittest.TestCase):
         _, query = self.sign_in_address(redirect)
         plan_page = self.console.get(self.path)
         self.assertEqual([p.text() for p in plan_page.main.find_all("p", class_="notice-title")], ["Done"])
-        self.assertIn("Approved by Tino, and made with their own Azure rights.", plan_page.content)
+        self.assertIn("Approved by Tino.", plan_page.content)
         self.assertEqual(plan_page.forms(), [])
         self.assertEqual(rows(plan_page)["State"], "Done.")
         self.assertEqual(rows(plan_page)["Result"], "Deleted. Azure no longer lists the resource.")
@@ -216,17 +216,17 @@ class WithTheRealLoop(unittest.TestCase):
         for old in ("/me/decisions", "/me/activity"):
             self.assertEqual(feed_lines(self.console.get(old)), lines, "the old addresses answer with the same page")
         notebook = self.console.get("/why/k1")
-        self.assertEqual(rows(notebook)["Where the request stands"], "Done. The change was made with the approver's own permissions, and a request runs only once.")
+        self.assertEqual(rows(notebook)["Where the request stands"], "Done. The change was made.")
         self.assertIn("Nothing waits for you.", self.console.get("/").content)
         for page in (returned, plan_page, history, notebook):
             for secret in (ACCESS, CODE, query["state"], query["nonce"], query["code_challenge"]):
                 self.assertNotIn(secret, page.text)
 
-    def test_a_person_who_may_not_delete_sees_that_azure_refused_and_that_nothing_was_changed(self):
+    def test_a_person_who_may_not_delete_sees_that_azure_refused(self):
         self.azure.may_delete = False
         _, returned = self.approve()
         self.assertEqual((returned.status, returned.headings(1)), (403, ["Azure refused the change"]))
-        self.assertIn("Nothing was changed.", returned.content)
+        self.assertIn("Azure refused to delete the resource (403, AuthorizationFailed): your account has no right to do this here.", returned.content)
         self.assertNotIn(ACCESS, returned.text)
         self.assertTrue(self.azure.exists)
         page = self.console.get(self.path)
@@ -248,7 +248,8 @@ class WithTheRealLoop(unittest.TestCase):
         self.entra.signed_in, self.entra.nonce = MAYA, query["nonce"]
         returned = self.come_back({"code": CODE, "state": query["state"]})
         self.assertEqual((returned.status, returned.headings(1)), (400, ["The sign-in to Azure was not completed"]))
-        self.assertIn("Nothing is approved.", returned.content)
+        self.assertIn("You signed in to Azure with another account than the one that is signed in to this function app. Use the same account.", returned.content)
+        self.assertIn("The request stays open. Open it again to try again.", returned.content)
         plan, answers, action = self.open_requests()
         self.assertEqual((plan.state, answers, action), ("open", [], None))
         self.assertEqual(self.azure.calls, [])
@@ -264,7 +265,7 @@ class WithTheRealLoop(unittest.TestCase):
         self.assertEqual((done.status, done.headings(1)), (200, ["The change was made"]))
         again = self.come_back(wanted)
         self.assertEqual((again.status, again.headings(1)), (409, ["This request cannot take an answer"]))
-        self.assertIn("Nothing was changed.", again.content)
+        self.assertIn("This sign-in is not valid any more: it was used already, it ran out of time, or somebody else started it.", again.content)
         self.assertEqual((len(self.entra.asked), self.azure.deletes()), (1, 1))
 
     def test_a_return_with_no_state_or_with_a_state_that_was_never_made_is_refused(self):

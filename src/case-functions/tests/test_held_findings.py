@@ -145,7 +145,7 @@ class EachReasonMakesTheFindingVisible(Base):
         found = brief.build_brief(case, plan, now=self.now, may_answer=True)
         self.assertEqual((found.kind, found.state, found.saving.monthly, found.saving.level), ("advice", "held", 120.0, "Expected"))
         self.assertEqual(found.hold, brief.Hold("unchecked", *brief.HOLD_WORDS["unchecked"]))
-        self.assertEqual(found.owner.text, "Meternaut has not looked up who owns this resource yet.")
+        self.assertEqual(found.owner.text, "Who owns this resource has not been looked up yet.")
 
     def test_a_finding_that_a_person_answered_lately_or_that_has_a_request_open_gets_none(self):
         for label, plan in (("a request is open", make_advice(plan_id="p-open", case_id="k-unchecked", resource_id=unchecked().resource_id)),
@@ -513,10 +513,10 @@ class TheWordsAreWrittenOnce(unittest.TestCase):
 
     def test_the_automation_sentence_says_how_long_ago_in_the_words_of_the_owner(self):
         found = brief.hold_of(replace(make_advice(), state=HELD, preconditions={"held": "automation"}), automation(), NOW)
-        self.assertTrue(found.why.startswith("An automation changed this 2 days ago and would change it back"))
+        self.assertEqual(found.why, "An automation changed this 2 days ago.")
         for last, said in ((0, "today"), (1, "yesterday")):
-            self.assertIn(f"changed this {said} and", brief.hold_of(replace(make_advice(), state=HELD, preconditions={"held": "automation"}),
-                                                                    automation(owner={"automatedAt": days_ago(last)}), NOW).why)
+            self.assertEqual(brief.hold_of(replace(make_advice(), state=HELD, preconditions={"held": "automation"}), automation(owner={"automatedAt": days_ago(last)}), NOW).why,
+                             f"An automation changed this {said}.")
 
     def test_a_request_that_is_no_held_one_has_no_hold(self):
         self.assertIsNone(brief.hold_of(make_advice(), automation(), NOW))
@@ -549,15 +549,16 @@ class ThePageOfAHeldFinding(unittest.TestCase):
         self.assertIn(brief.HOLD_WORDS["unchecked"][0], reply.content)
         self.assertIn(why, reply.main.text())
         self.assertIn(brief.HOLD_WORDS["unchecked"][2], reply.main.text())
-        self.assertIn("Meternaut has not looked up who owns this resource yet.", reply.main.text())
+        self.assertIn("Who owns this resource has not been looked up yet.", reply.main.text())
         self.assertIn("Held back from a request", reply.main.find("p", class_="chips").text())
         for label in ("Worth acting on: show me what to do", "Approve this change", "Confirm: a second person approves next"):
             self.assertFalse(reply.has_button(label), label)
         for label in ("Not worth it: close this request", "Ask or tell: record my note", "Decide later: leave it in the list", "Not mine: do not bring it up for a month"):
             self.assertTrue(reply.has_button(label), label)
-        self.assertIn(f"{brief.ADVICE_ONLY_COUNT} {brief.ADVICE_WHO}", reply.main.text(), "a deletion is a change that Meternaut cannot make: it only lowers a count of units")
+        self.assertIn(brief.ADVICE_ONLY_COUNT, reply.main.text(), "a deletion is a change that Meternaut cannot make: it only lowers a count of units")
         self.assertIn("120", reply.main.text())
-        self.assertIn("Held back. No request was made for the finding, and nothing changes in Azure.", reply.main.text())
+        self.assertIn("Held back. No request was made for the finding.", reply.main.text())
+        self.assertNotIn("nothing changes in Azure", reply.main.text())
 
     def test_the_words_of_each_reason_are_on_the_page_of_its_finding(self):
         console = held_console(*REASONS)
@@ -594,8 +595,9 @@ class ThePageOfAHeldFinding(unittest.TestCase):
 
     def test_the_words_after_an_answer_say_where_the_finding_is_and_name_no_date_and_no_list_that_does_not_hold_it(self):
         where = 'You find it under "Held back" on the Decisions page, and on the page Savings found.'
-        for button, fields, said in (("Ask or tell: record my note", {"note": "who owns it?"}, "Recorded with your name."), ("Decide later: leave it in the list", {}, "Noted."),
-                                     ("Not mine: do not bring it up for a month", {}, "The finding is not brought up again for a month.")):
+        for button, fields, said in (("Ask or tell: record my note", {"note": "who owns it?"}, "Recorded. The finding stays held back until nothing holds it back any more."),
+                                     ("Decide later: leave it in the list", {}, "Noted. The finding stays held back until nothing holds it back any more."),
+                                     ("Not mine: do not bring it up for a month", {}, "Recorded. The finding is not brought up again for a month.")):
             with self.subTest(button=button):
                 console = held_console("unchecked")
                 reply = console.submit(console.get("/why/k-unchecked").form(has_button=button), button, **fields)
@@ -604,7 +606,7 @@ class ThePageOfAHeldFinding(unittest.TestCase):
                 self.assertIn(said, text)
                 if button != "Not mine: do not bring it up for a month":
                     self.assertIn(where, text)
-                for lie in ("open until", "stays open", "stays in your list", "right owner"):
+                for lie in ("open until", "stays open", "stays in your list", "right owner", "with your name"):
                     self.assertNotIn(lie, text)
                 self.assertNotRegex(text, r"\b20\d\d\b", "a held request never runs out by the clock: no date")
 
@@ -625,7 +627,8 @@ class TheDecisionsPageListsWhatIsHeldForThePerson(unittest.TestCase):
         reply = console.get("/")
         self.assertIn("Held back: 2 findings", reply.content)
         self.assertEqual(reply.headings(1), ["Decisions"])
-        self.assertIn("These findings are held back, so nothing is asked of you.", reply.content)
+        self.assertIn("2 findings are held back because who changed the resource, or what depends on it, is not known yet. A request follows as soon as it is known.", reply.content)
+        self.assertNotIn("nothing is asked of you", reply.content)
         links = [href for href in reply.links() if "/why/k-" in href]
         self.assertEqual(sorted(links), ["/why/k-impact", "/why/k-unchecked"])
         self.assertIn(brief.HOLD_WORDS["unchecked"][0], reply.content)
@@ -638,7 +641,7 @@ class TheDecisionsPageListsWhatIsHeldForThePerson(unittest.TestCase):
         reply = console.get("/")
         self.assertIn("Held back: 1 finding", reply.content)
         self.assertEqual([href for href in reply.links() if "/why/k-" in href], ["/why/k-nothing"])
-        self.assertIn("Meternaut has nothing to say about it yet", reply.content)
+        self.assertIn(brief.HOLD_WORDS["nothing"][0], reply.content)
 
     def test_a_held_finding_is_no_decision_and_no_row_of_the_page(self):
         console = held_console("unchecked")
@@ -670,7 +673,7 @@ class TheSavingsPageShowsThemInTheirOwnSection(unittest.TestCase):
         self.assertEqual(row["Saving or cost"], f"Could save about $1,440 a year ($120 a month) {brief.BILL_BASIS}")
         self.assertIn("Confidence is medium.", row["How sure"])
         self.assertEqual(row["Why no request was made"], brief.HOLD_WORDS["unchecked"][1])
-        self.assertEqual(row["Who may know"], "Meternaut has not looked up who owns this resource yet.")
+        self.assertEqual(row["Who may know"], "Who owns this resource has not been looked up yet.")
         self.assertIn("/why/k-unchecked", self.reply.links())
         text = self.reply.main.text()
         for reason in REASONS:
@@ -741,9 +744,11 @@ class TheWeeklyLetterMentionsThem(unittest.TestCase):
         content = graph.sent[0][1]["body"]["content"]
         lines = listed(content)
         self.assertEqual(len(lines), 2)
-        self.assertTrue(any(line.startswith("Consider deleting the disk disk-u. It could save about $1,440 a year. Meternaut cannot yet say who changed this resource") for line in lines), lines)
+        self.assertTrue(any(line.startswith("Consider deleting the disk disk-u. It could save about $1,440 a year. Who changed this resource is not known yet") for line in lines), lines)
         self.assertTrue(all(brief.HOLD_WORDS[r][2] in " ".join(lines) for r in ("unchecked", "impact")))
-        self.assertIn("These findings are held back from a request, so nothing is asked of you. Nothing changes in Azure.", content)
+        self.assertIn("These findings are held back from a request.", content)
+        self.assertNotIn("nothing is asked of you", content)
+        self.assertNotIn("Nothing changes in Azure", content)
         self.assertEqual(content.count("https://"), 1, "one link, as every letter has")
         self.assertIn("See the held findings", content)
         for word in ("Approve", "Decline", "Worth acting on"):
@@ -769,7 +774,7 @@ class TheWeeklyLetterMentionsThem(unittest.TestCase):
         lines = listed(content)
         self.assertEqual(len(lines), 1 + letters.MAX_HELD, "the decision and three of the four that are held, the largest first")
         self.assertEqual(lines[0], "Look at the virtual machine oversized-vm-1, because it may be larger than its use needs. It could save about $1,440 a year.")
-        self.assertTrue(lines[1].startswith("Check whether the private endpoint pe-1 is still used. It costs $2,880 a year; nobody has worked out the saving. Meternaut's rules changed"), lines[1])
+        self.assertTrue(lines[1].startswith("Check whether the private endpoint pe-1 is still used. It costs $2,880 a year; no saving is worked out. It was asked on less evidence than the rules need now."), lines[1])
         self.assertIn("1 more is held back. It is on the page.", content)
         self.assertEqual(content.count("https://"), 1)
 
@@ -829,7 +834,7 @@ class TheFindingIsStillAnOpenQuestionForTheInvestigator(Base):
         closed = self.store.plan_get(plan.plan_id)
         found = brief.build_brief(self.store.case_get(case.case_id), closed, now=self.now)
         self.assertEqual((found.outcome.state, found.outcome.title), ("expired", "No longer held back"))
-        self.assertEqual(found.outcome.lines, (brief.TAKEN_BACK["released"], "Nothing was changed in Azure."))
+        self.assertEqual(found.outcome.lines, (brief.TAKEN_BACK["released"],))
         self.assertIsNone(learning.lesson_of(closed, self.store.case_get(case.case_id), [], None, self.now))
 
 

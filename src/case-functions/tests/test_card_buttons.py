@@ -85,8 +85,8 @@ class TheButtonsOfAChangeThatCanBeUndone(unittest.TestCase):
         for action in actions_of(self.card):
             self.assertLessEqual(len(action["title"]), 24)
 
-    def test_the_text_says_once_that_the_change_runs_with_the_persons_own_permissions_and_asks_nothing(self):
-        self.assertEqual(" ".join(texts(self.card)).count("own permissions"), 1)
+    def test_the_text_says_nothing_of_whose_permissions_the_change_runs_with_and_asks_nothing(self):
+        self.assertNotIn("own permissions", " ".join(texts(self.card)))
         self.assertNotIn("?", " ".join(t for t in texts(self.card) if t != self.card["fallbackText"]))
 
 
@@ -175,8 +175,8 @@ class TheButtonsOfAChangeThatNeedsTwoPeople(unittest.TestCase):
         first, decline, _ = by_id(card)["decisions"]["actions"]
         self.assertEqual((first["type"], first["url"], first["style"]), ("Action.OpenUrl", CONFIRM_URL, "positive"))
         self.assertNotIn("sure", by_id(card), "confirming changes nothing, so the card does not ask twice")
-        self.assertIn("Two people approve this.", by_id(card)["change"]["text"])
-        self.assertIn("Nobody has confirmed it yet.", by_id(card)["change"]["text"])
+        self.assertIn("Needs two approvers: one confirms, then another approves.", by_id(card)["change"]["text"])
+        self.assertIn("Nobody has confirmed yet.", by_id(card)["change"]["text"])
         self.assertEqual(cards.answers_of(brief), (("confirm", False), ("decline", False)))
 
     def test_the_second_person_approves_and_a_delete_asks_twice(self):
@@ -186,7 +186,7 @@ class TheButtonsOfAChangeThatNeedsTwoPeople(unittest.TestCase):
         self.assertEqual(titles(card), ["Delete it", "Do not delete it", "Open the request"])
         self.assertEqual(by_id(card)["approve"]["type"], "Action.ToggleVisibility")
         self.assertEqual(by_id(card)["sure-yes"]["url"], APPROVE_URL)
-        self.assertIn("Olga confirmed the request", by_id(card)["change"]["text"])
+        self.assertIn("Needs two approvers. Olga confirmed today. You approve now.", by_id(card)["change"]["text"])
         self.assertEqual(cards.answers_of(brief), (("approve", True), ("decline", False)))
 
     def test_a_confirmation_that_is_out_of_date_has_to_be_made_again(self):
@@ -217,7 +217,8 @@ class TheButtonsOfAdvice(unittest.TestCase):
         self.assertEqual((no["type"], no["title"], no["url"]), ("Action.OpenUrl", "Not worth it", DECLINE_URL))
         self.assertEqual((page["title"], page["url"]), ("Open the request", URL))
         self.assertNotIn("sure", by_id(self.card), "advice changes nothing in Azure: nothing is asked twice")
-        self.assertTrue(by_id(self.card)["change"]["text"].startswith("**If you answer:** Meternaut changes nothing in Azure."))
+        self.assertNotIn("change", by_id(self.card), "plain advice has no line of what an answer changes: the buttons say what they do")
+        self.assertEqual(by_id(self.card)["risk"]["text"], "**What could go wrong:** What depends on it may slow down or stop.")
 
     def test_the_words_say_what_the_button_does_the_page_in_full_and_the_card_in_at_most_24_characters(self):
         from cases.families import words as family

@@ -45,6 +45,7 @@ SAMPLES = {
     "delete-idle-resource": ("nic", lambda **more: fs.simple("nic", **more), "delete", "investigation"),
     "scale-vpn-gateway": ("p2s", lambda **more: fs.p2s(**more), "change", "investigation"),
 }
+NOUN = {"disk": "disk", "ip": "public IP address", "vm": "virtual machine", "nic": "network interface", "p2s": "point-to-site gateway"}  # the resource as the record of a refusal calls it
 
 
 def world_with(name: str, **more):
@@ -250,7 +251,7 @@ class EveryFamilyIsHeldByTheGates(unittest.TestCase):
                     written = len(world.arm.writes())
                     done = world.run(plan)
                     self.assertEqual((done.kind, done.action.state), ("stopped", "withdrawn"), done.action.result)
-                    self.assertIn("Nothing was changed", done.action.result)
+                    self.assertTrue(done.action.result.startswith(f"The {NOUN[kind]} was not changed: "), done.action.result)
                     self.assertEqual(len(world.arm.writes()), written, "no write was made")
                     self.assertEqual(world.state(plan), ("open", "withdrawn", "awaiting_ok"), "nothing was written, so the request is open again and the gate stays as it was")
                     self.assertEqual(world.store.decisions_of_plan(plan.plan_id), [], "the approval was not used")

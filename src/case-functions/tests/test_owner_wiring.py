@@ -73,9 +73,9 @@ class TheOwnerLineOfACase(unittest.TestCase):
         out.owners = ow.OwnerReader(Arm(([], True)), NOW, max_reads=0)  # the reads of the run are used up
         spent = investigate._owner_of(Services(Arm(([], True))), out, lead({}))
         self.assertIs(spent["lookedUp"], False)
-        self.assertEqual(brief.owner_of(SimpleNamespace(owner=spent)).text, "Meternaut has not looked up who owns this resource yet.")
+        self.assertEqual(brief.owner_of(SimpleNamespace(owner=spent)).text, "Who owns this resource has not been looked up yet.")
         quiet = investigate._owner_of(Services(Arm(([], True))), investigate.Investigation(), lead({}))
-        self.assertEqual(brief.owner_of(SimpleNamespace(owner=quiet)).text, "Nobody is named as the owner in its tags.", "a read that answered with nothing is a lookup")
+        self.assertEqual(brief.owner_of(SimpleNamespace(owner=quiet)).text, "No owner is named in its tags.", "a read that answered with nothing is a lookup")
 
     def test_a_lookup_that_breaks_never_costs_the_case_and_still_gives_the_tag(self):
         class Broken:

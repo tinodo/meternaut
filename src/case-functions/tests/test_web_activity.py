@@ -74,7 +74,7 @@ class TheLatestInvestigation(unittest.TestCase):
         self.assertEqual(reply.forms(), [])
         self.assertEqual(reply.root.find("main").classes(), ["wide"])
         self.assertIn("You see this because your role ops or owner lets you see what the AI looked at.", reply.content)
-        self.assertIn("This page changes nothing.", reply.main.find("div", class_="head").find("p").text())
+        self.assertEqual(reply.main.find("div", class_="head").find("p").text(), "The AI's own account of its latest investigation: what it looked at, what it concluded and what became of its findings.")
 
     def test_the_page_shows_no_amount_of_money_and_no_share_of_the_bill(self):
         for reply in (self.reply, page_of(record(), runs=[make_run(run_id="run00002", started_at=at(days=-8), investigated=True)])):
@@ -94,7 +94,7 @@ class TheLatestInvestigation(unittest.TestCase):
         main = self.reply.main
         self.assertEqual(main.find("p", class_="quote-label").text(), "Written by the AI")
         self.assertEqual([li.text() for li in main.find("blockquote").find_all("li")], list(PHRASES), "as the AI wrote them, labels such as r1 and r53 included")
-        self.assertIn("Labels such as r1 and r53 stand for a resource inside that run only. They mean nothing outside it, and this page does not say which resource they were.", self.reply.content)
+        self.assertIn("Labels such as r1 and r53 stand for a resource inside that run only. This page does not say which resource they were.", self.reply.content)
         self.assertIn("started by the daily timer. The first AI was model-a and the second AI was model-b.", self.reply.content)
 
     def test_each_finding_says_what_it_says_how_sure_it_is_how_many_resources_and_what_became_of_them(self):
@@ -118,7 +118,7 @@ class TheLatestInvestigation(unittest.TestCase):
         self.assertIn("Looked at: 2 of 5 kinds.", reply.content)
         self.assertIn("Not looked at: 3 of 5 kinds.", reply.content)
         self.assertIn("They are in the order of what each cost in the last 30 days, the dearest first, and no amount is shown.", reply.content)
-        self.assertIn("\"Looked at\" means that a tool read that kind in the last investigation. It does not mean that the AI judged all of it.", reply.content)
+        self.assertIn("\"Looked at\" means that a tool read that kind in the last investigation, not that the AI judged all of it.", reply.content)
 
     def test_when_a_list_is_longer_than_the_record_keeps_the_page_says_how_many_are_shown(self):
         kinds = tuple([f"contoso.example/kind{n:02d}", "l"] for n in range(20))
@@ -158,7 +158,7 @@ class TheLatestInvestigation(unittest.TestCase):
         self.assertEqual(page_of(record("run00005", known=0, looked=0), record("run00006", at(days=-3), known=0, looked=0)).table("earlier").rows[0]["Kinds looked at"], "not known")
 
     def test_the_limits_of_the_page_are_said_in_one_paragraph_and_a_person_with_the_role_ops_is_pointed_to_every_run(self):
-        self.assertIn("The phrases are the AI's own claims, and code did not check them. \"Looked at\" means that a tool read the kind of resource. It does not mean that the AI judged all of it. "
+        self.assertIn("The phrases are the AI's own claims. \"Looked at\" means that a tool read the kind of resource, not that the AI judged all of it. "
                       "A run from before this page existed was not recorded, which is not the same as nothing.", self.reply.content)
         self.assertIn("/ops/runs", self.reply.links())
 
@@ -300,15 +300,15 @@ class WhenSomethingCannotBeRead(unittest.TestCase):
     def test_a_store_that_cannot_give_the_records_is_the_plain_fault_of_the_router_and_no_trace(self):
         reply = Console(store=FailingStore(fail={"investigations_recent"}, clock=lambda: NOW)).get(PATH)
         self.assertEqual(reply.status, 503)
-        self.assertEqual(reply.headings(1), ["Meternaut cannot reach its records"])
-        self.assertIn("Nothing has changed.", reply.content)
+        self.assertEqual(reply.headings(1), ["The records cannot be reached"])
+        self.assertIn("The page could not be shown. Try again in a few minutes.", reply.content)
         self.assertNotIn("Traceback", reply.text)
         self.assertNotIn("StoreError", reply.text)
 
     def test_when_the_runs_cannot_be_read_the_page_says_that_a_run_with_no_record_is_not_listed(self):
         reply = seeded(Console(store=FailingStore(fail={"runs_recent"}, clock=lambda: NOW))).get(PATH)
         self.assertEqual(reply.status, 200)
-        self.assertIn("Meternaut cannot read the runs now, so a run with no record is not listed. Nothing has changed.", reply.content)
+        self.assertIn("The runs cannot be read now, so a run with no record is not listed.", reply.content)
         self.assertEqual([row["Tool calls"] for row in reply.table("earlier").rows], ["12 of 30"])
 
     def test_the_page_reads_the_records_and_the_runs_and_nothing_else(self):

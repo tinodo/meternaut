@@ -90,17 +90,17 @@ BASIC_WAY = {"title": "Use the Basic tier", "givesUp": "No native client and no 
 # What a person reads for each reason that code kept, word for word, on the page (a card and a letter say the clause of it after "because"). The pricing keeps one word for several causes, so each sentence is
 # written to be true of every cause that gives its word (cases/pricing.py: the lines of each cause are in proposal 31). A reason that never reaches a kept way is named: `check` drops such a way.
 SENTENCES = {
-    "alternative": "Meternaut has no usable list price for the alternative that the AI names, or cannot name it in plain words.",
-    "units": "The alternative that the AI names does not have the same unit as the charge that it replaces, so Meternaut cannot compare the two prices.",
-    "listed": "Meternaut has no list price above nothing for the charge that the alternative would replace.",
-    "quantity": "The charge that the alternative would replace has no cost per unit above nothing on the bill, so Meternaut cannot compare the new price with it.",
-    "remains": "Meternaut could not work out what would remain of the charges that the AI named from what the AI said about them.",
-    "none": "The AI named no charge on the bill to change.",
-    "lines": "Meternaut could not use the charges that the AI named: a charge was not found for this resource, or its cost cannot be read over enough days.",
-    "nothing": "Meternaut works out a saving of nothing from the charges that the AI named and what the AI said would remain of them.",
-    "credit": "Once what the resource gets back on its bill is taken off, the cost that Meternaut can read for it is nothing or less at the low end.",
-    "unsure": "The prices that Meternaut reads do not show that the alternative costs less than the charges that it replaces: it may cost as much or more.",
-    "range": "The new number that the AI proposes is outside the range that Microsoft's reference page gives for the property that it sets.",
+    "alternative": "There is no usable list price for the named alternative, or it has no plain name.",
+    "units": "The named alternative does not have the same unit as the charge that it replaces, so the two prices cannot be compared.",
+    "listed": "There is no list price above nothing for the charge that the alternative would replace.",
+    "quantity": "The charge that the alternative would replace has no cost per unit above nothing on the bill, so the new price cannot be compared with it.",
+    "remains": "What would remain of the named charges could not be worked out from what was said about them.",
+    "none": "No charge on the bill is named.",
+    "lines": "A named charge was not found for this resource, or its cost cannot be read over enough days.",
+    "nothing": "The named charges and what would remain of them give a saving of nothing.",
+    "credit": "Once what the resource gets back on its bill is taken off, its cost is nothing or less at the low end.",
+    "unsure": "The prices read do not show that the alternative costs less than the charges that it replaces: it may cost as much or more.",
+    "range": "The proposed number is outside the range that Microsoft's reference page gives for the property that it sets.",
     "currency": "The cost of this resource is not in US dollars.",
 }
 NEVER_KEPT = {"dearer"}
@@ -276,15 +276,15 @@ class TheQuestionNamesTheChange(unittest.TestCase):
 
     def test_a_request_that_meternaut_would_make_asks_whether_to_let_meternaut_do_it_and_the_stages_of_two_people_stay(self):
         case, plan = a_change()
-        self.assertEqual(brief_of(case, plan).asked, "You are asked whether to let Meternaut lower capacity units of the gateway lab-gw-1 from 4 to 2 in group rg-lab.")
+        self.assertEqual(brief_of(case, plan).asked, "You are asked whether to lower capacity units of the gateway lab-gw-1 from 4 to 2 in group rg-lab.")
         self.assertEqual(brief_mod.ASKED_BY_STAGE["first"].format(what="lower a number"), "You are asked whether to confirm that Meternaut may lower a number.")
         self.assertEqual((brief_mod.ASKED_BY_STAGE["mine"], brief_mod.ASKED_BY_STAGE["alone"]), ("", ""))
 
-    def test_the_question_is_said_once_on_each_surface_and_is_the_same_sentence(self):
+    def test_the_question_is_said_once_on_the_card_and_the_letter_and_the_page_leaves_it_to_its_title(self):
         case, plan = gateway(SETTING)
         for surface, shown in surfaces(case, plan).items():
             with self.subTest(surface):
-                self.assertEqual(read(shown).count("You are asked whether to scale down the gateway by lowering capacity units from 4 to 2."), 1)
+                self.assertEqual(read(shown).count("You are asked whether to scale down the gateway by lowering capacity units from 4 to 2."), 0 if surface == "page" else 1)
 
 
 class WhatItIsWorth(unittest.TestCase):
@@ -318,18 +318,17 @@ class WhatItIsWorth(unittest.TestCase):
         self.assertEqual([row[0] for row in brief_of(case, plan).worked], ["Charges it would shrink", "The whole gateway"], "a resource that costs more than the charges keeps both rows")
 
     def test_the_figure_above_the_table_is_the_year_of_what_the_table_saves(self):
-        self.assertIn("Meternaut worked out that this could save about $2,419 a year ($202 a month).", read(self.page()))
+        self.assertIn("Could save about $2,419 a year ($202 a month).", read(self.page()))
 
-    def test_one_paragraph_says_how_it_was_worked_out_with_what_is_the_bill_s_and_what_is_the_ai_s(self):
+    def test_one_paragraph_says_how_it_is_worked_out_with_what_is_the_bill_s_and_what_the_change_does(self):
         text = read(self.page())
-        for said in ("How Meternaut worked it out.", "At the rate of the last 7 days this gateway costs about $202 a month for what the change would shrink.",
-                     "The bill shows 1,440 hours of it in the last 30 days, and Meternaut checked that number against the bill.",
-                     "The AI says the change would lower that to 0 hours, which takes away all of it, and Meternaut did not check that."):
+        for said in ("How it is worked out.", "At the rate of the last 7 days this gateway costs about $202 a month for what the change would shrink.",
+                     "The bill shows 1,440 hours of it in the last 30 days.", "The change lowers that to 0 hours, which takes away all of it."):
             self.assertIn(said, text)
-        for gone in ("That is the AI's own proposal, and Meternaut did not check it.", "The old quantity", "is the AI's choice"):
+        for gone in ("That is the AI's own proposal, and Meternaut did not check it.", "The old quantity", "is the AI's choice", "Meternaut checked that number", "Meternaut did not check", "The AI says the change would"):
             self.assertNotIn(gone, text)
-        paragraph = next(block.text for block in self.page().blocks if block.text.startswith("How Meternaut worked it out."))
-        self.assertEqual(paragraph.count("did not check"), 1, "what Meternaut did not check is said once, with the AI's words")
+        paragraph = next(block.text for block in self.page().blocks if block.text.startswith("How it is worked out."))
+        self.assertNotIn("check", paragraph, "the paragraph says what the bill shows and what the change does, and nothing of what was checked")
 
     def test_the_paragraph_says_which_kind_of_resource_it_is_about_and_not_the_word_resource(self):
         case, plan = gateway(SETTING)
@@ -344,28 +343,29 @@ class WhatItIsWorth(unittest.TestCase):
         for surface in ("card", "letter"):
             with self.subTest(surface):
                 text = read(surfaces(case, plan)[surface])
-                self.assertIn("The AI says the change would lower that to 0 hours, which takes away all of it, and Meternaut did not check that.", text)
-                self.assertNotIn("How Meternaut worked it out", text)
+                self.assertIn("The change lowers that to 0 hours, which takes away all of it.", text)
+                self.assertNotIn("How it is worked out", text)
                 self.assertNotIn("Now, a month", text)
 
-    def test_a_ratio_and_a_share_of_days_say_what_is_checked_and_what_is_the_ai_s(self):
+    def test_a_ratio_and_a_share_of_days_say_what_azure_shows_and_what_is_assumed(self):
         for action, remains, said in (
                 ("reduce", {"form": "ratio", "from": 4, "to": 2, "on": "capacityUnits"},
-                 ("The tools read capacity units as 4, and Meternaut checked that.",
-                  "The AI says the change would lower it to 2, which takes away 50 percent of it. Meternaut did not check that. Nor did it check that the charge falls in step with capacity units.")),
+                 ("Azure shows capacity units as 4.", "The change lowers it to 2, which takes away 50 percent of it. The charge is assumed to fall in step with capacity units.")),
                 ("schedule", {"form": "share_of_days", "days": 5, "of": 7, "span": 7},
-                 ("The AI says it is needed 5 days of every 7, so the change would turn it off on 2 of every 7 days, which takes away 29 percent of it.",
-                  "Those days are the AI's own, and Meternaut did not check them."))):
+                 ("Assumed: it is needed 5 days of every 7, so the change turns it off on 2 of every 7 days, which takes away 29 percent of it.",))):
             case, plan = gateway(facts=gateway_facts(action, remains))
             for surface, shown in surfaces(case, plan).items():
                 for sentence in said:
                     with self.subTest(action, surface=surface, sentence=sentence[:30]):
                         self.assertIn(sentence, read(shown))
+                with self.subTest(action, surface=surface, gone="what Meternaut checked"):
+                    self.assertNotIn("did not check", read(shown))
+                    self.assertNotIn("checked that", read(shown))
 
     def test_a_ratio_says_which_range_the_reference_page_gives_when_the_figure_holds_one_and_that_the_number_is_inside_it(self):
-        for bounds, said in (({"lowest": 2, "highest": 50}, "Microsoft's reference page gives 2 as the lowest and 50 as the highest number for capacity units, and Meternaut checked that 2 is inside that range."),
-                             ({"lowest": 2}, "Microsoft's reference page gives 2 as the lowest number for capacity units, and Meternaut checked that 2 is inside that range."),
-                             ({"highest": 1000}, "Microsoft's reference page gives 1,000 as the highest number for capacity units, and Meternaut checked that 2 is inside that range.")):
+        for bounds, said in (({"lowest": 2, "highest": 50}, "Microsoft's reference page gives 2 as the lowest and 50 as the highest number for capacity units; 2 is inside that range."),
+                             ({"lowest": 2}, "Microsoft's reference page gives 2 as the lowest number for capacity units; 2 is inside that range."),
+                             ({"highest": 1000}, "Microsoft's reference page gives 1,000 as the highest number for capacity units; 2 is inside that range.")):
             facts = gateway_facts("reduce", {"form": "ratio", "from": 4, "to": 2, "on": "capacityUnits"})
             facts[pricing.KEY]["price"].update(bounds)
             case, plan = gateway(facts=facts)
@@ -397,18 +397,19 @@ class WhatItIsWorth(unittest.TestCase):
 
 
 class WhatHappensIfYouAnswer(unittest.TestCase):
-    """What an answer does is said for the kind of request that it is: Meternaut cannot make the change (and why), Meternaut makes no change for this kind yet, or Meternaut makes the change."""
+    """What an answer does is said for the kind of request that it is: Meternaut cannot make the change (and why), or the request asks only for a look and says no more."""
 
-    def test_when_meternaut_cannot_make_the_change_it_says_why_and_who_acts(self):
+    def test_when_meternaut_cannot_make_the_change_it_says_why(self):
         case, plan = gateway(SETTING, precondition="switch-off")
         for surface, shown in surfaces(case, plan).items():
             with self.subTest(surface):
                 text = read(shown)
-                self.assertIn("Meternaut cannot make this change itself. The owner has not yet allowed Meternaut to change real resources. Your answer is recorded with your name.", text)
-                self.assertIn(brief_mod.ADVICE_WHO, text)
+                self.assertIn("Meternaut cannot make this change. The owner has not yet allowed Meternaut to change real resources.", text)
+                self.assertNotIn("Your answer is recorded with your name.", text)
                 self.assertIn("The Sessions metric was 0 in 30 days, which does not show what depends on it.", text)
         page = surfaces(case, plan)["page"]
-        self.assertIn("What the AI says you could do. Meternaut did not check the wording.", [block.text for block in page.blocks if block.kind == "paragraph"])
+        self.assertIn("What you could do", [block.text for block in page.blocks if block.kind == "label"])
+        self.assertNotIn("Meternaut did not check the wording.", read(page))
         self.assertIn(HOW, quotes(page))
 
     def test_each_reason_that_a_change_cannot_be_made_is_said_in_its_own_sentence_on_the_page_the_card_and_the_letter(self):
@@ -419,25 +420,25 @@ class WhatHappensIfYouAnswer(unittest.TestCase):
             for surface, shown in surfaces(case, plan).items():
                 with self.subTest(key=key, surface=surface):
                     text = read(shown)
-                    self.assertIn(f"Meternaut cannot make this change itself. {sentence} Your answer is recorded with your name.", text)
-                    for stock in ("makes no change for this kind of finding yet", "Meternaut changes nothing in Azure.", "did not name a setting", "Traffic that you cannot see"):
+                    self.assertIn(f"Meternaut cannot make this change. {sentence}", text)
+                    for stock in ("makes no change for this kind of finding yet", "Meternaut changes nothing in Azure.", "did not name a setting", "Traffic that you cannot see", "Your answer is recorded with your name."):
                         self.assertNotIn(stock, text, "a request with a setting and a reason says the reason, and no sentence that fits any request")
                     self.assertEqual([], problems(dataclasses.replace(shown, name=f"{key}, {surface}")))
 
-    def test_a_finding_with_no_setting_that_meternaut_could_check_says_so_and_so_nothing_is_there_to_change(self):
+    def test_a_finding_with_no_setting_that_meternaut_could_check_says_that_none_was_named(self):
         case, plan = gateway()
         for surface, shown in surfaces(case, plan).items():
             with self.subTest(surface):
-                self.assertIn("The AI named no setting that Meternaut could check, so it has nothing to change here. Your answer is recorded with your name.", read(shown))
+                self.assertIn("Meternaut cannot make this change. No setting to lower was named.", read(shown))
                 self.assertNotIn("did not name a setting", read(shown), "code may have dropped a setting that the AI named, and the words do not say what is false when it did")
-                self.assertIn(brief_mod.ADVICE_WHO, read(shown))
-                self.assertNotIn("cannot make this change itself", read(shown))
+                self.assertNotIn("Your answer is recorded with your name.", read(shown))
+                self.assertNotIn("It only lowers counts of units.", read(shown))
                 self.assertNotIn("for this kind of finding yet", read(shown), "a sentence that fits any request is gone")
         self.assertIn(HOW, quotes(surfaces(case, plan)["page"]))
 
     def test_each_kind_of_change_that_names_no_setting_says_what_is_true_of_it_and_the_sentence_of_another_kind_is_absent(self):
-        none = "The AI named no setting that Meternaut could check, so it has nothing to change here. Your answer is recorded with your name."
-        only_count = "Meternaut cannot make this change itself, because it only lowers a count of units. Your answer is recorded with your name."
+        none = "Meternaut cannot make this change. No setting to lower was named."
+        only_count = "Meternaut cannot make this change. It only lowers counts of units."
         nothing = brief_mod.ADVICE_CHANGE
         kinds = [("reduce", {}, none), ("remove", {}, only_count), ("switch", {}, only_count), ("schedule", {}, only_count), ("commit", {}, only_count), ("delete", {"recommendation": "delete"}, only_count),
                  ("look", {"recommendation": "investigate"}, nothing)]
@@ -450,16 +451,19 @@ class WhatHappensIfYouAnswer(unittest.TestCase):
             for surface, shown in surfaces(case, plan).items():
                 with self.subTest(action=action, surface=surface):
                     text = read(shown)
-                    self.assertIn(said, text)
-                    self.assertIn(brief_mod.ADVICE_WHO, text)
-                    for other in {none, only_count, nothing} - {said}:
+                    if said:
+                        self.assertIn(said, text)
+                    else:
+                        self.assertNotIn("Meternaut cannot make this change", text, "a request that asks only for a look says nothing of a change")
+                    for other in {none, only_count} - {said}:
                         self.assertNotIn(other, text, "a sentence that is true of another kind of change is not said of this one")
                     self.assertNotIn("did not name a setting", text, "the one sentence that says what the AI did not do may be false: code can drop a setting that the AI named")
+                    self.assertNotIn("Your answer is recorded with your name.", text)
                     self.assertEqual([], problems(dataclasses.replace(shown, name=f"{action}, {surface}")))
 
     def test_a_finding_with_a_setting_and_no_reason_on_record_says_that_meternaut_cannot_make_the_change_and_no_more(self):
         case, plan = gateway(SETTING)
-        self.assertEqual(brief_of(case, plan).change, "Meternaut cannot make this change itself. Your answer is recorded with your name.")
+        self.assertEqual(brief_of(case, plan).change, "Meternaut cannot make this change.")
 
     def test_a_request_with_no_finding_on_record_says_so_and_does_not_say_that_nothing_was_measured(self):
         risk = brief_mod.acting_risk(None)
@@ -482,27 +486,27 @@ class WhatHappensIfYouAnswer(unittest.TestCase):
         with mock.patch.object(brief_mod, "shared", lambda kind: False):
             self.assertEqual(brief_of(case, plan).risk.level, "medium", "the level follows the rule that says whether others share the kind")
 
-    def test_a_change_says_what_the_second_ai_doubts_on_its_card_and_in_its_letter_as_advice_does_and_nothing_says_it_twice(self):
-        # The card of a change said "The second AI agreed, with a caution." and never what the caution was; the letter of a change said nothing of it, and the page had it only in a quote lower down. The real
+    def test_a_change_says_what_the_second_review_doubts_on_its_card_and_in_its_letter_as_advice_does_and_nothing_says_it_twice(self):
+        # The card of a change said that the second review agreed, with a caution, and never what the caution was; the letter of a change said nothing of it, and the page had it only in a quote lower down. The real
         # families (change-setting and the ones of the planted waste) are held in test_families_setting and test_families_briefs; here a plan of a family that has no words of its own (a request that was made by
         # a family that is not in the registry any more) and advice, and the guard that a doubt that the words already say is not said twice.
-        said = f'The second AI says: "{DOUBT}"'
+        said = f'Objection: "{DOUBT}"'
         case, plan = a_change()
         already = dataclasses.replace(plan, could_go_wrong=f"Connections that need more than 2 units are refused. {said}")  # words of a plan that say it themselves
         for kind, (case, plan) in {"a change that has the words of its plan": (case, plan), "a change whose words say it already": (case, already), "advice": gateway(SETTING)}.items():
             b = brief_of(case, plan)
             self.assertEqual(b.doubt, DOUBT)
-            self.assertIn("The second AI agreed, with a caution.", b.confidence.because, kind)
+            self.assertIn("A second review agreed, with a caution.", b.confidence.because, kind)
             shown = surfaces(case, plan)
             for surface in ("card", "letter"):
                 with self.subTest(kind, surface=surface):
-                    self.assertEqual(read(shown[surface]).count(said), 1, "what the caution is, in the second AI's own words and marked as its own, and once")
+                    self.assertEqual(read(shown[surface]).count(said), 1, "what the caution is, in the words of the second review, labelled as its objection, and once")
             if kind != "a change whose words say it already":  # the page puts the doubt in a quote of its own when it is not in the risk (and, for advice that is closed, where the risk is not shown)
-                self.assertEqual(" ".join(block.text for block in shown["page"].blocks if not block.details).count(DOUBT), 1, f"{kind}: the page says it once, under what could go wrong or as a quote of the second AI")
+                self.assertEqual(" ".join(block.text for block in shown["page"].blocks if not block.details).count(DOUBT), 1, f"{kind}: the page says it once, under what could go wrong or as a quote of the second review")
         case, plan = a_change()
         quiet = dataclasses.replace(case, objections=(), learned={})
         for surface, one in surfaces(quiet, plan).items():
-            self.assertNotIn("The second AI says", read(one), f"{surface}: no caution, so none is stated")
+            self.assertNotIn("Objection", read(one), f"{surface}: no caution, so none is stated")
 
     def test_the_stock_sentences_that_the_owner_read_are_gone_where_a_measurement_exists(self):
         for precondition in ("switch-off", ""):
@@ -512,23 +516,26 @@ class WhatHappensIfYouAnswer(unittest.TestCase):
                     for said in OWNER_HATED:
                         self.assertNotIn(said, read(shown))
 
-    def test_a_finding_that_nothing_measured_says_so_and_says_what_a_read_cannot_see(self):
+    def test_a_finding_that_nothing_measured_says_so_and_what_is_not_known_of_what_depends_on_it(self):
         case, plan = gateway(SETTING, precondition="switch-off", facts={**gateway_facts(proposal=SETTING), "metrics": {}, "metricUnits": {}, "metricDays": {}, "metricDaysWithData": {}, "citedMetrics": 0})
         for surface, shown in surfaces(case, plan).items():
             with self.subTest(surface):
-                self.assertIn("Nothing was measured of its use, and a read of Azure cannot see what depends on it.", read(shown))
+                self.assertIn("Its use was not measured, so what depends on it is not known.", read(shown))
+                self.assertNotIn("a read of Azure cannot see", read(shown))
 
-    def test_what_the_second_ai_doubts_is_said_as_its_own_in_what_could_go_wrong(self):
+    def test_what_the_second_review_doubts_is_said_as_its_objection_in_what_could_go_wrong(self):
         case, plan = gateway(SETTING, precondition="switch-off")
-        self.assertIn(f'The second AI says: "{DOUBT}"', brief_of(case, plan).risk.text)
+        self.assertIn(f'Objection: "{DOUBT}"', brief_of(case, plan).risk.text)
         quiet = dataclasses.replace(case, objections=())
-        self.assertNotIn("The second AI says", brief_of(quiet, plan).risk.text)
+        self.assertNotIn("Objection", brief_of(quiet, plan).risk.text)
 
     def test_the_words_that_say_what_happens_are_made_from_the_facts_and_fail_when_the_facts_are_taken_out(self):
         case, plan = gateway(SETTING, precondition="switch-off")
-        for mutation, said in ((mock.patch.object(proposals, "settings", lambda facts: ()), "cannot make this change itself"), (mock.patch.object(proposals, "cannot", lambda found: ""), "The owner has not yet allowed")):
+        for mutation, instead in ((mock.patch.object(proposals, "settings", lambda facts: ()), "Meternaut cannot make this change. No setting to lower was named."),
+                                  (mock.patch.object(proposals, "cannot", lambda found: ""), "Meternaut cannot make this change.")):
             with mutation:
-                self.assertNotIn(said, brief_of(case, plan).change)
+                self.assertNotIn("The owner has not yet allowed", brief_of(case, plan).change)
+                self.assertEqual(brief_of(case, plan).change, instead)
         self.assertIn("The owner has not yet allowed", brief_of(case, plan).change)
 
     def test_a_request_of_azure_advisor_and_of_an_older_check_keeps_its_words(self):
@@ -541,30 +548,31 @@ class WhatHappensIfYouAnswer(unittest.TestCase):
 
 
 class AChangeThatMeternautMakes(unittest.TestCase):
-    """A request that a person approves and Meternaut makes shows, in this order, what happens when they approve, what is read again right before, what could go wrong and the undo."""
+    """A request that a person approves and Meternaut makes shows, in this order, what happens when they approve, what is checked again, what could go wrong and the undo."""
 
     def test_the_block_says_what_the_family_wrote_in_the_order_of_a_decision(self):
         case, plan = a_change()
         page = surfaces(case, plan)["page"]
         terms = [block.text for block in page.blocks if block.kind == "term" and not block.details]
-        self.assertEqual(terms, ["What changes", "Who does it", "What could go wrong", "Undo"])
+        self.assertEqual(terms, ["What changes", "What could go wrong", "Undo"])
         text = read(page)
         self.assertIn("When you approve, Azure lowers capacity units of the gateway lab-gw-1 in resource group rg-lab from 4 to 2.", text)
         self.assertIn("Connections that need more than 2 units are refused.", text)
-        self.assertIn("You are asked whether to let Meternaut lower capacity units of the gateway lab-gw-1 from 4 to 2 in group rg-lab.", text)
+        self.assertNotIn("You are asked whether to lower capacity units of the gateway lab-gw-1 from 4 to 2 in group rg-lab.", text, "the title says it")
+        self.assertNotIn("Who does it", text)
 
     def test_the_card_and_the_letter_ask_the_same_question(self):
         case, plan = a_change()
         for surface in ("card", "letter"):
             with self.subTest(surface):
-                self.assertIn("You are asked whether to let Meternaut lower capacity units", read(surfaces(case, plan)[surface]))
+                self.assertIn("You are asked whether to lower capacity units", read(surfaces(case, plan)[surface]))
 
     def test_a_family_that_has_words_of_its_own_is_checked_again_before_what_could_go_wrong(self):
         case, plan = a_change()
-        words = Words(headline="Lower it", change="Azure lowers it.", rechecked="Right before it acts, Meternaut reads it again.", risk="It slows.", level="medium", undo="Raise it.", reversible=True)
+        words = Words(headline="Lower it", change="Azure lowers it.", rechecked="Checked again before the change: the number is still 4.", risk="It slows.", level="medium", undo="Raise it.", reversible=True)
         with mock.patch.object(brief_mod, "words_of", lambda *found: words):
             page = Rendered("page", "page", blocks_of_html(self.page_of(case, plan)))
-        self.assertEqual([block.text for block in page.blocks if block.kind == "term" and not block.details], ["What changes", "Who does it", "Checked again", "What could go wrong", "Undo"])
+        self.assertEqual([block.text for block in page.blocks if block.kind == "term" and not block.details], ["What changes", "Checked again", "What could go wrong", "Undo"])
 
     @staticmethod
     def page_of(case, plan) -> str:
@@ -581,48 +589,60 @@ class OtherWaysToSave(unittest.TestCase):
         case, plan = gateway(BOTH, precondition="switch-off")
         page = surfaces(case, plan)["page"]
         text = read(page)
-        self.assertIn("The AI named 2 other ways to save on this gateway. Of them, one is worked out from the bill and one is not priced.", text)
+        self.assertIn("There are 2 other ways to save on this gateway. Of them, one is worked out from the bill and one is not priced.", text)
         cells = [block.text for block in page.blocks if block.kind == "cell" and not block.details]
-        self.assertTrue(any("Move to the Lite tier" in cell and "The AI says Azure only does this by making the gateway again." in cell for cell in cells), cells)
+        self.assertTrue(any("Move to the Lite tier" in cell and "Azure makes the gateway again." in cell for cell in cells), cells)
         self.assertIn("$150 to $202", cells)
         self.assertIn("Lite is shared and carries no uptime promise.", cells)
         self.assertIn("Remove the gateway", cells, "a way that Azure has no word for in place or not says nothing of it")
         self.assertIn("Not priced", cells)
         self.assertIn("Everything that connects through it stops.", cells)
-        self.assertIn("The titles, how Azure would do each and what each gives up are the AI's words, and Meternaut did not check them.", text)
+        self.assertNotIn("did not check them", text)
         self.assertNotIn("estimate", text, "no way here rests on a share that the AI assumed")
 
-    def test_a_way_whose_saving_rests_on_a_share_that_the_ai_assumed_says_so_in_the_sentence_the_cell_and_the_note(self):
+    def test_a_way_whose_saving_rests_on_an_assumed_share_says_so_in_the_sentence_the_cell_and_the_note(self):
         free = {"title": "Use the free tier", "givesUp": "It is shared.", "action": "reduce", "inPlace": True, "lowUsd": 100.8, "highUsd": 151.2, "estimate": True}
         case, plan = gateway({"set": SET, "others": [OTHERS[0], free, OTHERS[1]]})
         shown = surfaces(case, plan)
         text = read(shown["page"])
-        self.assertIn("The AI named 3 other ways to save on this gateway. Of them, one is worked out from the bill, one is the AI's estimate and one is not priced.", text)
+        self.assertIn("There are 3 other ways to save on this gateway. Of them, one is worked out from the bill, one is an estimate and one is not priced. For one of them, what would remain is an estimate.", text)
         cells = [block.text for block in shown["page"].blocks if block.kind == "cell" and not block.details]
         start = cells.index("Saves a month")
         self.assertEqual(cells[start + 3:start + 12:3], ["$150 to $202", "about $101 to $151, the AI's estimate", "Not priced"])
-        self.assertIn("A saving that is the AI's estimate rests on a share of the cost that the AI assumed, and Meternaut did not check that share.", text)
+        self.assertIn("A saving marked as an estimate rests on an assumed share of the cost.", text)
         for surface in ("card", "letter"):
             with self.subTest(surface):
-                self.assertIn("The AI named 3 other ways to save on this gateway. The page shows them: one is worked out from the bill, one is the AI's estimate and one is not priced.", read(shown[surface]))
+                self.assertIn("There are 3 other ways to save on this gateway. The page shows them: one is worked out from the bill, one is an estimate and one is not priced.", read(shown[surface]))
+
+    def the_sentences_of(self, said):
+        """The sentence about the ways for each list of them, on the page and, shorter, on the card and in the letter."""
+        for ways, sentence in said.items():
+            with self.subTest(sentence):
+                remains = brief_mod.AI_WORD_REMAINS_ONE if len(ways) == 1 else brief_mod.AI_WORD_REMAINS
+                self.assertEqual(brief_mod.ways_sentences(ways, "this gateway"), f"There {'is' if len(ways) == 1 else 'are'} {len(ways)} other way{'' if len(ways) == 1 else 's'} to save on this gateway. {sentence} {remains}")
+                short = brief_mod.ways_sentences(ways, "this gateway", False)
+                self.assertTrue(short.endswith("."))
+                self.assertNotIn(remains, short, "the card and the letter say that the page shows them, and the page says what remains")
 
     def test_the_sentence_counts_each_way_once_whatever_mix_of_figures_there_is(self):
         def way(low=None, estimate=False):
             return proposals.Other("x", "y", "reduce", None, low, low, estimate)
 
-        said = {(way(1.0),): "Its saving is worked out from the bill.", (way(1.0, True),): "Its saving is the AI's estimate.", (way(),): "It is not priced.",
-                (way(1.0), way(2.0)): "Both are worked out from the bill.", (way(1.0, True), way(2.0, True)): "Both are the AI's estimates.", (way(), way()): "Neither is priced.",
-                (way(1.0), way(2.0), way(3.0)): "All three are worked out from the bill.", (way(1.0, True), way(2.0, True), way(3.0, True)): "All three are the AI's estimates.", (way(), way(), way()): "None of them is priced.",
-                (way(1.0), way(2.0, True)): "Of them, one is worked out from the bill and one is the AI's estimate.", (way(1.0), way()): "Of them, one is worked out from the bill and one is not priced.",
-                (way(1.0), way(2.0, True), way(1.0, True), way(), way()): "Of them, one is worked out from the bill, two are the AI's estimates and two are not priced.",
-                (way(1.0), way(2.0), way(), way(1.0, True), way(1.0, True), way(1.0)): "Of them, three are worked out from the bill, two are the AI's estimates and one is not priced."}
-        for ways, sentence in said.items():
-            with self.subTest(sentence):
-                remains = brief_mod.AI_WORD_REMAINS_ONE if len(ways) == 1 else brief_mod.AI_WORD_REMAINS
-                self.assertEqual(brief_mod.ways_sentences(ways, "this gateway"), f"The AI named {len(ways)} other way{'' if len(ways) == 1 else 's'} to save on this gateway. {sentence} {remains}")
-                short = brief_mod.ways_sentences(ways, "this gateway", False)
-                self.assertTrue(short.endswith("."))
-                self.assertNotIn(remains, short, "the card and the letter say that the page shows them, and the page says what remains")
+        self.the_sentences_of({
+            (way(1.0),): "Its saving is worked out from the bill.", (way(1.0, True),): "Its saving is an estimate.", (way(),): "It is not priced.",
+            (way(1.0), way(2.0)): "Both are worked out from the bill.", (way(1.0, True), way(2.0, True)): "Both are estimates.", (way(), way()): "Neither is priced.",
+            (way(1.0), way(2.0), way(3.0)): "All three are worked out from the bill.", (way(1.0, True), way(2.0, True), way(3.0, True)): "All three are estimates.", (way(), way(), way()): "None of them is priced.",
+            (way(1.0), way(2.0, True)): "Of them, one is worked out from the bill and one is an estimate.", (way(1.0), way()): "Of them, one is worked out from the bill and one is not priced."})
+
+    def test_two_ways_that_are_estimates_among_others_are_said_in_the_plural_without_an_article(self):
+        def way(low=None, estimate=False):
+            return proposals.Other("x", "y", "reduce", None, low, low, estimate)
+
+        self.the_sentences_of({
+            (way(1.0), way(2.0, True), way(3.0, True)): "Of them, one is worked out from the bill and two are estimates.",
+            (way(), way(2.0, True), way(3.0, True)): "Of them, two are estimates and one is not priced.",
+            (way(1.0), way(2.0, True), way(1.0, True), way(), way()): "Of them, one is worked out from the bill, two are estimates and two are not priced.",
+            (way(1.0), way(2.0), way(), way(1.0, True), way(1.0, True), way(1.0)): "Of them, three are worked out from the bill, two are estimates and one is not priced."})
 
     def test_the_card_and_the_letter_have_one_line_and_no_button(self):
         case, plan = gateway(BOTH)
@@ -630,7 +650,7 @@ class OtherWaysToSave(unittest.TestCase):
             with self.subTest(surface):
                 text = read(surfaces(case, plan)[surface])
                 self.assertEqual(text.count("other ways to save on this gateway"), 1)
-                self.assertIn("The AI named 2 other ways to save on this gateway. The page shows them: one is worked out from the bill and one is not priced.", text)
+                self.assertIn("There are 2 other ways to save on this gateway. The page shows them: one is worked out from the bill and one is not priced.", text)
                 self.assertNotIn("Lite is shared", text)
         buttons = [action["title"] for block in card_of(case, plan)["body"] if block.get("type") == "ActionSet" for action in block["actions"]]
         self.assertEqual(buttons, ["Review and decide"], "the other ways are information and make no button")
@@ -639,21 +659,21 @@ class OtherWaysToSave(unittest.TestCase):
         case, plan = a_change()
         case = dataclasses.replace(case, facts=gateway_facts(proposal=BOTH))
         page = surfaces(case, plan)["page"]
-        self.assertIn("The AI named 2 other ways to save on this gateway. Of them, one is worked out from the bill and one is not priced.", read(page))
+        self.assertIn("There are 2 other ways to save on this gateway. Of them, one is worked out from the bill and one is not priced.", read(page))
         self.assertIn("If you approve", [block.text for block in page.blocks if block.kind == "heading"])
 
-    def test_the_block_says_that_what_would_remain_is_the_ais_word_only_for_the_ways_whose_number_the_ai_chose_and_says_nothing_for_a_removal_or_when_there_are_no_ways(self):
+    def test_the_block_says_that_what_would_remain_is_an_estimate_only_for_the_ways_whose_number_the_ai_chose_and_says_nothing_for_a_removal_or_when_there_are_no_ways(self):
         free = {"title": "Use the free tier", "givesUp": "It is shared.", "action": "reduce", "inPlace": True, "lowUsd": 100.8, "highUsd": 151.2, "estimate": True}
         priced = {"title": "Cut the extra units", "givesUp": "Fewer units.", "action": "reduce", "lowUsd": 50.0, "highUsd": 50.0}
         timed = {"title": "Turn it off at night", "givesUp": "Nothing at night.", "action": "schedule", "lowUsd": 30.0, "highUsd": 30.0}
         unpriced = {"title": "Remove the gateway", "givesUp": "Everything stops.", "action": "remove"}
         deleted = {"title": "Delete the gateway", "givesUp": "Everything stops for good.", "action": "remove"}
         listed = {"title": "Move to the tier on the list", "givesUp": "Fewer features.", "action": "switch", "lowUsd": 40.0, "highUsd": 40.0}  # priced from a list that a tool read: nothing of it is the AI's number
-        many = "What would remain after each of them is the AI's word, and Meternaut did not check it."
-        one = "What would remain after it is the AI's word, and Meternaut did not check it."
+        many = "What would remain after each of them is an estimate."
+        one = "What would remain after it is an estimate."
 
         def some(count: str) -> str:
-            return f"For {count} of them, what would remain is the AI's word, and Meternaut did not check it."
+            return f"For {count} of them, what would remain is an estimate."
 
         lists = {"one reduction": ([priced], one), "one estimate": ([free], one), "one schedule": ([timed], one), "one removal": ([unpriced], ""), "one switch priced from a list": ([listed], ""),
                  "two reductions": ([priced, free], many), "a reduction and a schedule": ([priced, timed], many), "two removals": ([unpriced, deleted], ""), "a removal and a switch": ([unpriced, listed], ""),
@@ -680,18 +700,16 @@ class OtherWaysToSave(unittest.TestCase):
             case, plan = gateway({"set": SET, "others": [unpriced, deleted]})
             self.assertIn(many, read(surfaces(case, plan)["page"]))
 
-    def test_what_the_ai_says_of_how_azure_does_it_is_said_as_the_ai_s_and_never_in_meternaut_s_voice(self):
+    def test_what_is_said_of_how_azure_does_a_way_is_a_fact_of_the_way_and_no_claim_in_any_voice(self):
         case, plan = gateway({"set": SET, "others": [OTHERS[0], {"title": "Lower it in place", "givesUp": "Nothing else.", "action": "reduce", "inPlace": True}]})
 
         def rows() -> list[str]:
-            return [block.text for block in surfaces(case, plan)["page"].blocks if block.kind == "cell" and ("making the gateway again" in block.text or "where it is" in block.text)]
+            return [block.text for block in surfaces(case, plan)["page"].blocks if block.kind == "cell" and ("makes the gateway again" in block.text or "in place" in block.text)]
 
         self.assertEqual(len(rows()), 2)
-        self.assertTrue(any("The AI says Azure only does this by making the gateway again." in row for row in rows()))
-        self.assertTrue(any("The AI says Azure changes the gateway where it is." in row for row in rows()))
-        with mock.patch.dict(brief_mod.IN_PLACE, {True: "Azure changes the {noun} where it is.", False: "Azure only does this by making the {noun} again."}):
-            self.assertEqual(len(rows()), 2)
-            self.assertFalse([row for row in rows() if "The AI says" in row], "the old words claim it in the voice of Meternaut, which checked nothing of it")
+        self.assertTrue(any("Azure makes the gateway again." in row for row in rows()))
+        self.assertTrue(any("Azure changes the gateway in place." in row for row in rows()))
+        self.assertFalse([row for row in rows() if "The AI says" in row])
 
     def test_nothing_is_said_when_the_finding_has_no_other_way(self):
         case, plan = gateway(SETTING)
@@ -737,7 +755,7 @@ class WhyAWayHasNoFigureAndWhatItLeavesOut(unittest.TestCase):
     """A way that is not priced says why, in the words of the app for the reason that code kept, and a way whose figure leaves out things that the AI named says how many: in its cell on the page, and in the
     lines under the line of the ways on the card and in the letter, which have no table. A way that has a figure that counts everything, and a way that was kept before code kept these, say what they always said."""
 
-    LINE = "The AI named 2 other ways to save on this gateway. The page shows them: one is the AI's estimate and one is not priced."
+    LINE = "There are 2 other ways to save on this gateway. The page shows them: one is an estimate and one is not priced."
 
     def table(self, ways):
         """What the request says of the ways on each surface, and the cells of the column "Saves a month" of the table of the page, one for each way."""
@@ -777,11 +795,11 @@ class WhyAWayHasNoFigureAndWhatItLeavesOut(unittest.TestCase):
         _, saves = self.table([priced, listed])
         self.assertEqual(saves, ["about $50.00 2 things that the AI named are not counted in this figure.", "$40.00 to $60.00 One thing that the AI named is not counted in this figure."])
 
-    def test_the_sentence_above_the_table_the_note_under_it_and_the_details_are_what_they_were(self):
+    def test_the_sentence_above_the_table_and_the_details_are_what_they_were(self):
         shown, _ = self.table([DEVELOPER_WAY, BASIC_WAY])
         page = read(shown["page"])
-        self.assertIn("The AI named 2 other ways to save on this gateway. Of them, one is the AI's estimate and one is not priced.", page)
-        self.assertIn("The titles, how Azure would do each and what each gives up are the AI's words, and Meternaut did not check them.", page)
+        self.assertIn("There are 2 other ways to save on this gateway. Of them, one is an estimate and one is not priced. For one of them, what would remain is an estimate.", page)
+        self.assertNotIn("did not check them", page)
         listed = [block.text for block in shown["page"].blocks if block.details and block.kind == "cell"]
         self.assertNotIn("alternative", listed, "the ways are in the table and not in the Details")
         self.assertEqual(page.count("not counted in this figure"), 1, "said once, in the cell of the way")
@@ -874,7 +892,7 @@ class WhyAWayHasNoFigureAndWhatItLeavesOut(unittest.TestCase):
         for why, sentence in SENTENCES.items():
             with self.subTest(why):
                 self.assertEqual(proposals.not_priced(why), sentence)
-                clause = sentence[:-1] if sentence.startswith("Meternaut") else sentence[:1].lower() + sentence[1:-1]
+                clause = sentence[:1].lower() + sentence[1:-1]
                 self.assertEqual(proposals.NOT_PRICED[why], clause)
                 self.assertEqual(brief_mod.way_note(way(why=why)), sentence, "the cell of the page")
                 self.assertEqual(brief_mod.ways_notes([way(why=why)]), f"It is not priced because {clause}.", "the card and the letter")
@@ -1011,11 +1029,10 @@ class EverySurfaceReadsAsSentences(unittest.TestCase):
                     self.assertEqual([], problems(dataclasses.replace(shown, name=f"{name}, {surface}")))
 
     def test_a_request_about_many_resources_says_the_sum_and_what_each_has_on_the_page_the_card_and_the_letter(self):
-        for count, priced, said in ((6, 6, "At the rate of the last 7 days these 6 resources cost about $1,210 a month for what the change would shrink. The bill shows 8,640 hours of it in the last 30 days, "
-                                           "1,440 hours for each of them, and Meternaut checked that number against the bill. The AI says the change would lower that to 0 hours, which takes away all of it, "
-                                           "and Meternaut did not check that."),
-                                    (7, 3, "At the rate of the last 7 days, 3 of the 7 resources cost about $605 a month for what the change would shrink. The bill shows 4,320 hours of it in the last 30 days, "
-                                           "1,440 hours for each of them, and Meternaut checked that number against the bill.")):
+        for count, priced, said in ((6, 6, "At the rate of the last 7 days these 6 resources cost about $1,210 a month for what the change would shrink. The bill shows 8,640 hours of it in the last 30 days "
+                                           "(1,440 hours for each of them). The change lowers that to 0 hours, which takes away all of it."),
+                                    (7, 3, "At the rate of the last 7 days, 3 of the 7 resources cost about $605 a month for what the change would shrink. The bill shows 4,320 hours of it in the last 30 days "
+                                           "(1,440 hours for each of them).")):
             case, plan = gateways(count, priced)
             for surface, shown in surfaces(case, plan).items():
                 with self.subTest(count=count, priced=priced, surface=surface):
@@ -1053,43 +1070,48 @@ class TheListsSayItInTheWordsOfNow(unittest.TestCase):
 
 
 class TheWordsOfALowerNumberThatMeternautMakes(unittest.TestCase):
-    """The short words that a card and a letter carry keep the sentence that says that nothing else is promised, whatever the size of the plan; what Azure also changed is said with the path of each number or
-    flag; who does it says that Azure starts the change and may need minutes; and what could go wrong says what each measurement was and that it does not show what depends on the resource."""
+    """The short words that a card and a letter carry say what is sent to Azure, whatever the size of the plan; what Azure also changed is said with the path of each number or flag; nothing says who makes
+    the change or with whose rights; and what could go wrong says what each measurement was and that it does not show what depends on the resource."""
 
     TARGETS = ({"set": [{"path": "capacityUnits", "from": 4, "to": 2}]},
                {"set": [{"path": "capacityUnits", "from": 4, "to": 3}, {"path": "sku.capacity", "from": 2, "to": 1}]},
                {"set": [{"path": "numberOfWorkerNodes", "from": 12, "to": 8}, {"path": "sku.capacity", "from": 20, "to": 10}, {"path": "maxReplicaCount", "from": 6, "to": 3}]})
 
-    def test_the_short_change_keeps_the_caveat_and_fits_a_letter_for_a_plan_of_each_size(self):
+    def test_the_short_change_says_what_is_sent_and_fits_a_letter_for_a_plan_of_each_size(self):
         for target in self.TARGETS:
             words = family_words.setting_words("virtual machine scale set", "vmss-production-eastus-001", "rg-production-network", target, {})
             with self.subTest(settings=len(target["set"])):
                 self.assertLessEqual(len(words.short_change), 200, "a line of a letter holds 200 characters")
-                kept = brief_mod.plain_sentences(words.short_change, 200)
-                self.assertIn("It cannot promise that nothing else changes.", kept, "the caveat is never what a cut drops")
-                self.assertIn("It uses your own permissions.", kept)
-                self.assertIn("A property that Azure does not show when it is read is not sent, so Meternaut cannot promise that nothing else changes.", words.change, "the page has the whole reason")
+                self.assertEqual(brief_mod.plain_sentences(words.short_change, 200), words.short_change, "a cut drops nothing of it")
+                self.assertTrue(words.short_change.startswith("The virtual machine scale set is sent to Azure as it was read, with "), words.short_change)
+                self.assertIn("A property that Azure does not show when it is read is not sent.", words.change, "the page has the whole reason")
+                for gone in ("promise", "own permissions", "nothing else changes"):
+                    self.assertNotIn(gone, words.short_change + words.change)
 
     def test_what_azure_also_changed_is_said_with_the_path_of_each_number_or_flag(self):
         self.assertEqual(family_words.also_changed("properties.retentionDays"), "Azure also changed the number or flag at properties.retentionDays.")
         self.assertEqual(family_words.also_changed("properties.a, properties.b and 2 more"), "Azure also changed the numbers or flags at properties.a, properties.b and 2 more.")
         self.assertEqual(brief_mod.check_lines({"differences": "properties.x"}), ["Azure also changed the number or flag at properties.x."])
         self.assertEqual(family_words.compared_text({"differences": "properties.x"}), "Azure also changed the number or flag at properties.x.")
-        self.assertEqual(family_words.compared_text({"compared": False}), "Meternaut could not compare the other numbers and flags with what it sent.")
+        self.assertEqual(family_words.compared_text({"compared": False}), "The other numbers and flags could not be compared with what was sent.")
 
-    def test_who_does_it_says_that_azure_starts_the_change_and_may_need_minutes_and_never_that_it_makes_it_right_then(self):
-        self.assertIn("Azure checks your rights, starts the change right then and may need a few minutes to finish it.", brief_mod.WHO_ACTS)
-        self.assertNotIn("makes the change right then", brief_mod.WHO_ACTS)
+    def test_nothing_says_who_makes_the_change_or_with_whose_rights(self):
+        self.assertEqual(brief_mod.WHO_ACTS, "")
+        case, plan = a_change()
+        for surface, shown in surfaces(case, plan).items():
+            with self.subTest(surface):
+                for said in ("Who does it", "Azure checks your rights", "your rights", "your own permissions", "right then"):
+                    self.assertNotIn(said, read(shown))
 
     def test_what_could_go_wrong_says_what_each_measurement_was_and_what_it_does_not_show_and_no_sentence_of_what_is_not_known_comes_before_it(self):
         stock = "Meternaut does not know what depends on"
         case, plan = gateway(SETTING)
-        self.assertEqual(brief_of(case, plan).risk.text, f'The Sessions metric was 0 in 30 days, which does not show what depends on it. The second AI says: "{DOUBT}"')
+        self.assertEqual(brief_of(case, plan).risk.text, f'The Sessions metric was 0 in 30 days, which does not show what depends on it. Objection: "{DOUBT}"')
         two = {**gateway_facts(proposal=SETTING), "metrics": {"Sessions": 0.0, "Percentage CPU": 3.2}, "metricUnits": {"Sessions": "Count", "Percentage CPU": "Percent"}, "metricDays": {"Sessions": 30, "Percentage CPU": 30},
                "metricDaysWithData": {"Sessions": 30, "Percentage CPU": 28}, "citedMetrics": 2}
         case, plan = gateway(SETTING, facts=two)
         self.assertEqual(brief_of(case, plan).risk.text, "The Sessions metric was 0 in 30 days, which does not show what depends on it. "
-                         f'The Percentage CPU metric was 3.2% in 30 days, 28 of them with a value, which does not show it either. The second AI says: "{DOUBT}"', "one sentence for each measurement, and the clause is not said twice")
+                         f'The Percentage CPU metric was 3.2% in 30 days, 28 of them with a value, which does not show it either. Objection: "{DOUBT}"', "one sentence for each measurement, and the clause is not said twice")
         three = {**two, "metrics": {**two["metrics"], "Disk reads": 7.0}, "metricUnits": {**two["metricUnits"], "Disk reads": "Count"}, "metricDays": {**two["metricDays"], "Disk reads": 30}}
         case, plan = gateway(SETTING, facts=three)
         self.assertEqual(brief_of(case, plan).risk.text.count("metric was"), 2, "at most two measurements are said")
@@ -1100,7 +1122,7 @@ class TheWordsOfALowerNumberThatMeternautMakes(unittest.TestCase):
         self.assertTrue(brief_of(many, plan).risk.text.startswith("For the first of them, the Sessions metric was 0 in 30 days, which does not show what depends on them."), brief_of(many, plan).risk.text)
         none_for_many, plan = gateways()
         none_for_many = dataclasses.replace(none_for_many, facts={**nothing, GROUP_FACT: none_for_many.facts[GROUP_FACT], pricing.KEY: none_for_many.facts[pricing.KEY]})
-        self.assertTrue(brief_of(none_for_many, plan).risk.text.startswith("Nothing was measured of their use, and a read of Azure cannot see what depends on them."), brief_of(none_for_many, plan).risk.text)
+        self.assertTrue(brief_of(none_for_many, plan).risk.text.startswith("Their use was not measured, so what depends on them is not known."), brief_of(none_for_many, plan).risk.text)
         for found in (SETTING, None):
             case, plan = gateway(found)
             for surface, shown in surfaces(case, plan).items():
@@ -1145,13 +1167,15 @@ class EachKeyCheckFailsWhenItsBehaviourIsTakenOut(unittest.TestCase):
 
     def test_what_could_go_wrong_fails_with_the_sentence_that_fits_any_request(self):
         case, plan = gateway(SETTING, precondition="switch-off")
-        with mock.patch.object(brief_mod, "use_words", lambda found: brief_mod.CHANGE_RISK):
-            self.assertEqual(hated(self.shown(case, plan)), ["If you act, what depends on it can slow down or stop."])
+        stock = "If you act, what depends on it can slow down or stop."
+        with mock.patch.object(brief_mod, "use_words", lambda found: stock):
+            self.assertEqual(hated(self.shown(case, plan)), [stock])
 
     def test_what_an_answer_does_fails_with_the_sentence_that_made_the_owner_ask_whether_nothing_happens(self):
         case, plan = gateway(SETTING, precondition="switch-off")
-        with mock.patch.object(brief_mod, "advice_words", lambda found, then: (brief_mod.ADVICE_CHANGE, brief_mod.ADVICE_WHO)):
-            self.assertEqual(hated(self.shown(case, plan)), ["Meternaut changes nothing in Azure. Your answer is recorded with your name."])
+        old = "Meternaut changes nothing in Azure. Your answer is recorded with your name."
+        with mock.patch.object(brief_mod, "advice_words", lambda found, then: (old, brief_mod.ADVICE_WHO)):
+            self.assertEqual(hated(self.shown(case, plan)), [old])
 
     def test_the_figure_fails_with_the_sentence_that_said_that_nothing_was_calculated(self):
         case, plan = gateway(SETTING)

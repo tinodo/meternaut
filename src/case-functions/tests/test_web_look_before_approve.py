@@ -14,14 +14,14 @@ from cases.models import READY, REFUSED, UNKNOWN, ActionRecord, DecideResult, Re
 from cases.precheck import Precheck
 
 APPROVE = "Delete the disk"  # what the button of the planted disk says: the words of its change (cardlinks.label)
-NOT_NOW = "Meternaut will not change this disk now"
-TAG_REASON = "It no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk. Nothing was changed."
-NEXT = ("Meternaut looks again every time this page opens, and offers the change again when it can be made. "
-        "Until then you can decline this request, decide later, or ask or tell.")
-COULD_NOT_LOOK = "Meternaut could not look at the disk just now, so it cannot say whether the change can be made."
-LOOKS_AGAIN = "It looks again right before it acts, and it changes nothing if a check fails."
-LAST_TIME = "Meternaut did not make this change last time"
-RECORDED = "Meternaut did not change the disk: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk. Nothing was changed."
+NOT_NOW = "Cannot change this disk now"
+TAG_REASON = "It no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk."
+NEXT = ("This page checks again each time it opens, and offers the change when it can be made. "
+        "Until then you can decline this request, decide later, or add a note.")
+COULD_NOT_LOOK = "The disk could not be read just now, so it is not known whether the change can be made."
+LOOKS_AGAIN = "It is checked again right before the change."
+LAST_TIME = "The last attempt did not make this change"
+RECORDED = "The disk was not changed: it no longer carries the test tag meternaut-planted, so it cannot be told apart from a real disk."
 
 
 class ScriptedChecker:
@@ -99,11 +99,11 @@ class ThePageOfAChangeThatWouldBeRefused(OnARealPlan):
         self.assertIn("What the change would do", reply.headings(2))
         self.assertNotIn("If you approve", reply.headings(2))
 
-    def test_the_page_says_nothing_of_a_sign_in_and_says_who_makes_the_change_once(self):
+    def test_the_page_says_nothing_of_a_sign_in_and_nothing_of_who_makes_the_change(self):
         self.strip()
         main = self.console.get(self.url).main
         self.assertNotRegex(main.text(), r"(?i)\bsign(?:s|ed|ing)?[ -]in\b")
-        self.assertEqual(main.text().count("own permissions"), 1)
+        self.assertNotIn("own permissions", main.text())
         for word in ("precondition", "gate", "digest", "plan ", "family", "re-check"):
             self.assertNotIn(word, main.text().lower(), word)
 
@@ -121,11 +121,11 @@ class ThePageOfAChangeThatWouldBeRefused(OnARealPlan):
 
     def test_a_lock_a_note_and_a_disk_that_is_in_use_are_said_in_the_same_box_in_the_words_of_the_runner(self):
         from cases.models import NoteRecord
-        cases = (("a lock", lambda: self.world.arm.locks.update({self.disk["id"].lower(): [{"name": "l"}]}), "The resource or its resource group has a management lock. Nothing was changed."),
-                 ("a disk that is attached", lambda: self.disk["properties"].update(diskState="Attached"), "The disk is not unattached any more. Nothing was changed."),
+        cases = (("a lock", lambda: self.world.arm.locks.update({self.disk["id"].lower(): [{"name": "l"}]}), "The resource or its resource group has a management lock."),
+                 ("a disk that is attached", lambda: self.disk["properties"].update(diskState="Attached"), "The disk is not unattached any more."),
                  ("a note", lambda: self.console.store.note_put(NoteRecord(note_id="n", oid=TINO, kind="do_not_touch", text="no", scope_resource_id=self.disk["id"],
                                                                          expires_at="2099-01-01T00:00:00Z")),
-                  "A person marked the resource do-not-touch after the request was made. Nothing was changed."))
+                  "A person marked the resource do-not-touch after the request was made."))
         for label, change, reason in cases:
             with self.subTest(label):
                 self.setUp()
@@ -252,7 +252,7 @@ class TheLookIsMadeOnlyWhenApproveIsOnOffer(unittest.TestCase):
         self.checker.answer = Readiness(REFUSED, "it has a management lock")
         reply = self.console.get("/ok/plan0001")
         self.assertEqual(buttons(reply), ["Do not delete it", "Not mine: find the right owner", "Ask or tell: record my note", "Decide later: leave it in the list"])
-        self.assertEqual([b[1] for b in boxes(reply) if b[1].startswith("Meternaut will not change")], ["Meternaut will not change this disk now"])
+        self.assertEqual([b[1] for b in boxes(reply) if b[1].startswith("Cannot change")], [NOT_NOW])
 
 
 class AnOpenRequestThatWasRefusedBefore(unittest.TestCase):
@@ -292,7 +292,8 @@ class AnOpenRequestThatWasRefusedBefore(unittest.TestCase):
         reply = self.console.get("/ok/plan0001")
         details = reply.main.find("details")
         self.assertIn("What happened to the change", details.text())
-        self.assertIn("Not made: a check refused the change before anything was written. Nothing changed.", details.text())
+        self.assertIn("Not made: a check refused the change before anything was written.", details.text())
+        self.assertNotIn("Nothing changed", details.text())
         self.assertIn(RECORDED, details.text())
         history = self.console.get("/history")
         self.assertIn("Change not made", history.main.text())
@@ -306,7 +307,7 @@ class AnOpenRequestThatWasRefusedBefore(unittest.TestCase):
 
 
 class TheResultAfterARefusal(unittest.TestCase):
-    """What a person reads when the change was refused right before it: plain words, that nothing was changed, and what they can do next."""
+    """What a person reads when the change was refused right before it: plain words, and what they can do next."""
 
     MESSAGE = RECORDED
 
@@ -324,7 +325,7 @@ class TheResultAfterARefusal(unittest.TestCase):
         self.assertEqual((reply.status, reply.headings(1)), (409, ["The change was not made"]))
         text = reply.main.text()
         self.assertIn(self.MESSAGE, text)
-        self.assertIn("Nothing was changed. The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers the change again.", text)
+        self.assertIn("The request is still open: you can decline it, decide later, or ask or tell. When what stopped the change is put right, this page offers the change again.", text)
         self.assertEqual([b[0] for b in boxes(reply)], ["warning"])
         self.assertIn(("/ok/plan0001", "Back to the request"), [(a.attrs["href"], a.text()) for a in reply.main.find_all("a") if a.text().startswith("Back to")])
 
@@ -337,13 +338,13 @@ class TheResultAfterARefusal(unittest.TestCase):
     def test_a_request_that_is_closed_says_so_and_that_a_new_one_is_made_when_the_resource_is_found_again(self):
         self.console.store.plan_put(make_plan(state="failed"))
         text = self.result().main.text()
-        self.assertIn("Nothing was changed. The request is closed. A new request is made when Meternaut finds the resource again.", text)
+        self.assertIn("A new request is made when Meternaut finds the resource again.", text)
         self.assertNotIn("still open", text)
 
     def test_a_result_with_no_request_says_where_to_look(self):
         self.console.store.plans.clear()
         text = self.result(plan=False).main.text()
-        self.assertIn("Nothing was changed. Open the request to see where it stands.", text)
+        self.assertIn("Open the request to see where it stands.", text)
 
     def test_the_page_after_the_refusal_is_followed_by_the_request_page_that_shows_it_open(self):
         self.result()

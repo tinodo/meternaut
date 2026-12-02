@@ -20,8 +20,8 @@ from test_cards import actions_of, brief_of, by_id, ctx_for, make_advice_plan, m
 
 MESSAGE, CONVERSATION = "1731331200000", "19:abc-def@unq.gbl.spaces"
 GOOD = {"v": 1, "request": cs.PLAN_ID, "to": "maya@example.com", "message": MESSAGE, "conversation": CONVERSATION}
-CLOSED_LINE = "Declined by Anna. It was decided on 5 November, 10:30 UTC. Nothing more is asked of you."
-MADE_LINE = "Approved by Anna, and made with their own Azure rights. It was decided on 5 November, 10:30 UTC. Nothing more is asked of you."
+CLOSED_LINE = "Declined by Anna. It was decided on 5 November, 10:30 UTC."
+MADE_LINE = "Approved by Anna. It was decided on 5 November, 10:30 UTC."
 
 
 def written(**changes) -> str:
@@ -74,16 +74,18 @@ class TheCardThatReplacesAnother(unittest.TestCase):
         self.assertEqual((cardcheck.check(card), actions_of(card)), ([], []), "a card that is closed has no button")
         return by_id(card)
 
-    def test_a_declined_request_says_who_and_that_nothing_more_is_asked(self):
+    def test_a_declined_request_says_who_and_when_and_no_more(self):
         plan = make_plan(state="declined")
         ids = self.closing(plan, decisions=[self.ANNA])
         self.assertEqual((ids["closed"]["text"], ids["kind"]["text"]), (CLOSED_LINE, "Closed"))
+        self.assertNotIn("Nothing more is asked", ids["closed"]["text"])
         brief = brief_of(plan=plan, may_answer=False, decisions=[self.ANNA])
         self.assertEqual(ids["headline"]["text"], by_id(cards.result_card(brief, ctx_for(brief)))["headline"]["text"], "the headline of the request, as on every card")
 
     def test_an_approval_is_worded_from_what_became_of_the_change(self):
         for state, plan_state, more, words in (("done", "consumed", {}, MADE_LINE), ("verified", "consumed", {}, MADE_LINE),
-                                               ("done", "consumed", {"verification": {"noChange": True}}, "Approved by Anna. Nothing was changed. Deleted."),
+                                               ("done", "consumed", {"verification": {"noChange": True}, "result": "The disk was already deleted. Nothing to delete."}, "Approved by Anna. The disk was already deleted."),
+                                               ("done", "consumed", {"verification": {"noChange": True}, "result": ""}, "Approved by Anna. The resource was already as asked."),
                                                ("failed", "failed", {"error": self.REASON, "result": self.REASON}, f"Anna approved this, but the change was not made. {cards.md(self.REASON)} {LOOK_IN_AZURE}")):
             with self.subTest(state=state, more=more):
                 action = dataclasses.replace(self.MADE, state=state, **more)
@@ -101,17 +103,17 @@ class TheCardThatReplacesAnother(unittest.TestCase):
         def said() -> str:
             return self.closing(make_plan(state="consumed"), action=made, decisions=[approved])["closed"]["text"]
 
-        self.assertEqual(said(), "Approved by Anna, and made with their own Azure rights. It was decided on 2 November, 09:00 UTC. Nothing more is asked of you.")
+        self.assertEqual(said(), "Approved by Anna. It was decided on 2 November, 09:00 UTC.")
         with mock.patch.object(brief_mod, "_decided", lambda outcome, decisions: dataclasses.replace(outcome, decided=outcome.at)):  # the time that the change ended, which is what it said before
             self.assertIn("It was decided on 5 November, 10:31 UTC.", said())
 
     def test_an_answer_at_23_40_utc_says_that_time_and_that_it_is_utc(self):
         late = dataclasses.replace(self.ANNA, at="2026-11-04T23:40:00Z")
-        self.assertEqual(self.closing(make_plan(state="declined"), decisions=[late])["closed"]["text"], "Declined by Anna. It was decided on 4 November, 23:40 UTC. Nothing more is asked of you.")
+        self.assertEqual(self.closing(make_plan(state="declined"), decisions=[late])["closed"]["text"], "Declined by Anna. It was decided on 4 November, 23:40 UTC.")
 
     def test_a_request_that_meternaut_took_back_says_so_on_its_closing_card(self):
         said = self.closing(make_plan(state="expired", preconditions={"takenBack": "group"}))["closed"]["text"]
-        self.assertTrue(said.startswith("Meternaut took this request back"), said)
+        self.assertEqual(said, "Withdrawn: one request for the whole group replaces the requests about single resources.")
         self.assertNotIn("Nobody answered", said)
 
     def test_a_name_cannot_start_a_link_or_a_list(self):
@@ -249,9 +251,9 @@ class TheCardClosesWhenTheRequestEnds(unittest.TestCase):
 
     def test_an_answer_to_advice_a_made_change_and_an_expiry_close_it_too(self):
         made = ActionRecord(cs.PLAN_ID, "c1", "delete-disk", "r1", "done", "2026-11-05T10:30:00Z", finished_at="2026-11-05T10:31:00Z", result="Deleted.")
-        for make, state, decision, action, words in ((cs.change_plan, "consumed", "approve", made, "Approved by Anna, and made with their own Azure rights."),
+        for make, state, decision, action, words in ((cs.change_plan, "consumed", "approve", made, MADE_LINE),
                                                      (cs.advice_plan, "consumed", "approve", None, "Anna said this is worth acting on."),
-                                                     (cs.advice_plan, "expired", None, None, "A timer closed this request")):
+                                                     (cs.advice_plan, "expired", None, None, "Closed by a timer.")):
             with self.subTest(state=state, plan=make.__name__):
                 world = cs.World()
                 plan = world.open_plan(make(expires_at="2026-12-01T00:00:00Z"))
@@ -338,7 +340,7 @@ class WhenAnApprovedChangeEnds(unittest.TestCase):
 
     def test_a_change_that_is_made_is_closed_as_approved_and_done(self):
         self.move("consumed", "done", finished_at="2026-11-05T10:40:00Z", result="Deleted.")
-        self.assertEqual(self.closing(), ["Approved by Maya, and made with their own Azure rights. It was decided on 5 November, 10:30 UTC. Nothing more is asked of you."])
+        self.assertEqual(self.closing(), ["Approved by Maya. It was decided on 5 November, 10:30 UTC."])
 
     def test_the_card_stays_while_the_change_waits_for_the_extra_check_and_closes_with_what_came_of_the_wait(self):
         waiting = self.move("approved", "queued", step_up=True, result="The change waits until the approver has completed the check.")
@@ -353,7 +355,7 @@ class WhenAnApprovedChangeEnds(unittest.TestCase):
                 self.move("consumed", state)
                 self.assertEqual(self.closing(), [])
         self.move("consumed", "done", finished_at="2026-11-05T10:40:00Z", result="Deleted.")
-        self.assertEqual(self.closing(), ["Approved by Maya, and made with their own Azure rights. It was decided on 5 November, 10:30 UTC. Nothing more is asked of you."])
+        self.assertEqual(self.closing(), ["Approved by Maya. It was decided on 5 November, 10:30 UTC."])
 
     def test_a_request_that_a_check_opened_again_has_not_lost_its_card(self):
         waiting = self.move("approved", "queued", step_up=True)
@@ -364,7 +366,7 @@ class WhenAnApprovedChangeEnds(unittest.TestCase):
 
     def test_a_card_that_was_closed_is_not_a_card_that_was_sent_when_the_request_is_open_again(self):
         self.world.store.plan_put(dataclasses.replace(self.plan, state="expired"))
-        self.assertEqual(self.closing()[0][:29], "A timer closed this request. ")
+        self.assertEqual(self.closing()[0], "Closed by a timer.")
         self.world.store.plan_put(self.plan)
         self.fake.calls.clear()
         self.world.clock.advance(minutes=1)
@@ -374,7 +376,7 @@ class WhenAnApprovedChangeEnds(unittest.TestCase):
         offers.record_posted(written(message="1731331299999"), self.world.store, self.world.people, self.world.clock)
         self.world.store.plan_put(dataclasses.replace(self.plan, state="expired"))
         self.fake.calls.clear()
-        self.assertEqual(self.closing()[0][:29], "A timer closed this request. ")
+        self.assertEqual(self.closing()[0], "Closed by a timer.")
         (update,) = self.fake.messages()
         self.assertEqual(update["message"], "1731331299999", "the new card closes in its turn, and the old one is not closed again")
 

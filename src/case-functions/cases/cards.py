@@ -328,7 +328,7 @@ def closed_card(brief: Brief, ctx: CardContext) -> dict:
     lines = outcome.lines
     moment = parse_time(outcome.decided)  # the person's own answer, in UTC and said so: a card knows no time zone
     when = f"{moment.day} {MONTH_NAMES[moment.month - 1]}, {moment:%H:%M} UTC" if moment else ""
-    kept = {"expired": lines[:2], "failed": (f"{outcome.by} approved this, but the change was not made.", *lines[:2]),
+    kept = {"expired": lines[:1], "failed": (f"{outcome.by} approved this, but the change was not made.", *lines[:2]),
             "unchanged": (lines[0], *lines[-1:])}.get(outcome.state, (*lines[:1], *([f"It was decided on {when}."] if when else [])))
     said = " ".join(md(line, 300) for line in dict.fromkeys(kept))
     return _card(brief, ctx, "closed", [_block("closed", said, weight="Bolder")], said)

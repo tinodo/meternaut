@@ -156,22 +156,21 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         self.assertIn("Another endpoint to the same service is approved.", found["reasons"])
         self.assertIn("Azure Monitor shows no traffic.", found["reasons"])
         traffic, dns = found["removal"]
-        self.assertEqual(traffic, "No traffic changes, because it cannot carry any.")
+        self.assertEqual(traffic, "No traffic changes: it cannot carry any.")
         self.assertIn("apim-demo", dns)
         self.assertIn("privatelink.azure-api.net", dns)
         self.assertIn("get no answer for those names", dns)
         rows = {row[0]: row[1:] for row in found["rows"]}
-        self.assertEqual(rows["State that the endpoint reports"], ["Disconnected: Removed by the owner; actions required: None", "Azure Resource Graph: the endpoint"])
-        self.assertEqual(rows["What the service says about it"][0], "Disconnected")
-        self.assertEqual(rows["Public access of the service"][0], "Enabled")
+        self.assertEqual(rows["Connection"], ["Disconnected: Removed by the owner", "Azure Resource Graph"])
+        self.assertEqual(rows["Service"][0], "Disconnected")
+        self.assertEqual(rows["Service public access"][0], "Enabled")
         self.assertEqual(rows["Other endpoints to the service"][0], "1 (1 approved)")
-        self.assertEqual(rows["DNS records of the endpoint"][0], "apim-demo")
-        self.assertEqual(rows["Last change"], ["No change found in the 90 days before Meternaut read it", "Activity Log"])
+        self.assertEqual(rows["DNS records"][0], "apim-demo")
+        self.assertEqual(rows["Last change"], ["No change found in the last 90 days", "Activity Log"])
         self.assertTrue(all(row[2] for row in found["rows"]), "every fact says where it was read")
-        self.assertEqual(rows["Things that mention its addresses"][0], "None", "the search found the endpoint's own network interface, so a miss of other things is a result")
+        self.assertEqual(rows["Mentions of its addresses"][0], "None", "the search found the endpoint's own network interface, so a miss of other things is a result")
         self.assertEqual(found["readAt"], "2026-11-04T12:00:00Z", "the digest says when it was read, in UTC")
-        self.assertEqual(found["unchecked"], list(impact.NEVER_SEEN), "what the reads cannot see is always said, whatever they found")
-        self.assertIn("a policy or a template makes it again", found["unchecked"][0])
+        self.assertEqual((impact.NEVER_SEEN, found["unchecked"]), ((), []), "a list of what no read can see says nothing of this resource, so it is not said: what was not read is what a read missed")
         self.assertEqual(found["undo"], impact.UNDO)
 
     def test_the_rules_turn_the_facts_into_the_verdict_and_into_nothing_else(self):
@@ -204,12 +203,12 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         found, _ = check(azure)
         self.assertEqual(found["verdict"], "check")
         self.assertIn("Something else mentions its addresses (routetables (1), networksecuritygroups (2)). Check that it does not rely on this endpoint.", found["reasons"])
-        self.assertIn("An automation changed it on 1 November 2026. That automation may manage the endpoint and change it again.", found["reasons"])
+        self.assertIn("An automation changed it on 1 November 2026 and may change it again.", found["reasons"])
         rows = {row[0]: row[1] for row in found["rows"]}
-        self.assertEqual(rows["Things that mention its addresses"], "routetables (1), networksecuritygroups (2)")
+        self.assertEqual(rows["Mentions of its addresses"], "routetables (1), networksecuritygroups (2)")
         self.assertTrue(rows["Last change"].startswith("1 November 2026, by an application; "), rows["Last change"])
         self.assertNotRegex(rows["Last change"], r"[0-9a-f]{8}-[0-9a-f]{4}-", "the id of the application is in the Details and not in this table")
-        self.assertTrue(rows["Last change"].endswith("; 1 change in the 90 days before Meternaut read it"), rows["Last change"])
+        self.assertTrue(rows["Last change"].endswith("; 1 change in the last 90 days"), rows["Last change"])
 
     def test_a_read_that_failed_is_never_none_so_the_verdict_is_never_safe_and_the_line_says_what_was_not_checked(self):
         for what, label in (("endpoint", "the endpoint itself"), ("service", "the service that it points at"), ("others", "the other endpoints to the service"),
@@ -227,8 +226,8 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
                     found, _ = check(azure)
                     self.assertEqual((found["complete"], found["verdict"] == "safe"), (False, False))
                     self.assertIn(f"{label} ({how})", found["unchecked"])
-                    self.assertIn("Not everything could be read, so this cannot be called safe.", found["reasons"])
-                    row = {"others": "Other endpoints to the service", "dns": "DNS records of the endpoint", "mentions": "Things that mention its addresses"}.get(what)
+                    self.assertIn(f"Not read: {label} ({how}).", found["reasons"])
+                    row = {"others": "Other endpoints to the service", "dns": "DNS records", "mentions": "Mentions of its addresses"}.get(what)
                     if row:
                         self.assertEqual({r[0]: r[1] for r in found["rows"]}[row], f"Not known ({how})", "a read that failed is never none or 0 in the table either")
 
@@ -240,20 +239,20 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
                 found, _ = check(azure)
                 self.assertEqual((found["verdict"], found["complete"]), ("check", False), found["reasons"])
                 self.assertIn("its changes in the Activity Log (only part of the 90 days was read)", found["unchecked"])
-                self.assertIn("the part of the 90 days that was read", {row[0]: row[1] for row in found["rows"]}["Last change"])
+                self.assertIn("the part of the last 90 days that was read", {row[0]: row[1] for row in found["rows"]}["Last change"])
         azure = Azure()
         azure.events = [written(1, "alice@example.com")]
         found, _ = check(azure)
         self.assertEqual((found["verdict"], found["complete"]), ("safe", True), "the whole log, with nobody but a person in it, is safe")
-        self.assertNotIn("Activity Log", " ".join(found["unchecked"][:-3]))
+        self.assertNotIn("Activity Log", " ".join(found["unchecked"]))
 
     def test_an_endpoint_with_no_address_that_could_be_read_is_not_searched_and_never_safe(self):
         azure = Azure()
         azure.rows[PE]["properties"]["customDnsConfigs"], azure.groups = [], []
         found, _ = check(azure)
         self.assertEqual((found["verdict"], found["complete"], "mentions" in azure.read), ("check", False, False), "nothing was searched, so nothing was found")
-        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Things that mention its addresses"], "Not searched")
-        self.assertIn("the addresses of the endpoint (none could be read, so nothing could be searched for)", found["unchecked"])
+        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Mentions of its addresses"], "Not searched: it has no address")
+        self.assertIn("the addresses of the endpoint (it has no address to search for)", found["unchecked"])
         self.assertNotIn("Nothing that Azure Resource Graph lists mentions its addresses.", found["reasons"])
         azure = Azure()
         azure.rows[PE]["properties"]["customDnsConfigs"] = [{"fqdn": "x.example.net", "ipAddresses": [f"10.20.0.{number}" for number in range(1, 9)]}]
@@ -266,8 +265,8 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         del azure.rows[SERVICE]
         found, _ = check(azure)
         self.assertEqual((found["verdict"], found["complete"], found["facts"]["service"]), ("check", False, "unseen"))
-        self.assertIn("the service that it points at (it could not be seen: it may be in a subscription that Meternaut cannot read)", found["unchecked"])
-        self.assertEqual({row[0]: row[1] for row in found["rows"]}["What the service says about it"], "The service could not be seen")
+        self.assertIn("the service that it points at (it could not be seen: it may be in a subscription that this access does not cover)", found["unchecked"])
+        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Service"], "Could not be seen")
         facts = {"state": "disconnected", "service": "unseen", "serviceSays": "unknown", "publicAccess": "unknown", "othersApproved": 1, "traffic": "zero", "changedBy": "none", "changedAt": "",
                  "complete": True, "searched": True}
         verdict, reasons = impact._judge(facts, "")
@@ -282,20 +281,20 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         self.assertEqual((found["verdict"], found["complete"]), ("check", False))
         self.assertIn("what mentions its addresses (the search did not find the endpoint's own network interface, so its answer cannot be trusted)", found["unchecked"])
         self.assertNotIn("Nothing that Azure Resource Graph lists mentions its addresses.", found["reasons"])
-        self.assertTrue({row[0]: row[1] for row in found["rows"]}["Things that mention its addresses"].startswith("Not known (the search did not find"))
+        self.assertTrue({row[0]: row[1] for row in found["rows"]}["Mentions of its addresses"].startswith("Not known (the search did not find"))
         azure.mentions = [{"type": "Microsoft.Network/networkInterfaces", "n": 2}]
         found, _ = check(azure)
         self.assertEqual((found["verdict"], found["facts"]["mentions"]), ("safe", 0), "the interfaces are the control and no mention: whatever the case of the type")
         azure.mentions = [{"type": "microsoft.network/routetables", "n": 1}]
         found, _ = check(azure)
         self.assertEqual(found["verdict"], "check")
-        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Things that mention its addresses"], "routetables (1)", "a hit is listed even when the control missed: a hit is a fact")
+        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Mentions of its addresses"], "routetables (1)", "a hit is listed even when the control missed: a hit is a fact")
 
     def test_what_a_person_reads_of_a_state_is_what_learn_says_of_it(self):
         # Learn: only an approved endpoint can send traffic, and the owner of the service can change the state later (so a rejected endpoint may have carried traffic). Learn does not settle whether a
         # rejected connection can be approved again: "Manage Azure private endpoints" says that a connection that was denied cannot be, and two troubleshooting pages say, for Rejected, to ask the
         # owner to approve it. So no sentence says either.
-        self.assertEqual(impact.STATE_SAYS["rejected"], "The owner of the service rejected it, so it cannot carry traffic now. Only an approved endpoint can.")
+        self.assertEqual(impact.STATE_SAYS["rejected"], "The service owner rejected it, so it cannot carry traffic.")
         for state, text in impact.STATE_SAYS.items():
             with self.subTest(state=state):
                 self.assertNotRegex(text, r"never|again|could approve|can't be approved|cannot be approved", "a rejected endpoint may have carried traffic, and Learn does not say whether the owner can approve it again")
@@ -303,7 +302,7 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         arrange("Rejected", events=[written(40, "alice@example.com")])(azure)
         found, _ = check(azure)
         self.assertEqual((found["verdict"], found["reasons"][0]), ("safe", impact.STATE_SAYS["rejected"]))
-        self.assertIn("Microsoft says that it can be deleted now, to clean up.", impact.STATE_SAYS["disconnected"])
+        self.assertIn("Microsoft says it can be deleted to clean up.", impact.STATE_SAYS["disconnected"])
 
     def test_traffic_in_the_window_of_a_rejected_or_disconnected_endpoint_names_its_real_state_and_may_have_come_before_the_change(self):
         for state in ("Disconnected", "Rejected"):
@@ -313,14 +312,13 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
                 found, _ = check(azure)
                 word = state.lower()
                 self.assertEqual((found["verdict"], found["complete"]), ("check", True), "traffic means that it is not safe to remove")
-                self.assertEqual(found["reasons"], [f"Azure Monitor counted traffic in the 30 days before Meternaut read it, and the endpoint is {word} now. The connection may have changed inside those 30 days, "
-                                                    "so something may have used it until then."])
+                self.assertEqual(found["reasons"], [f"Azure Monitor counted traffic in the last 30 days, and the endpoint is {word} now. Something may have used it until the connection changed."])
                 self.assertNotRegex(" ".join(found["reasons"]), r"although|disagree")
                 self.assertEqual("disconnected" in " ".join(found["reasons"]), state == "Disconnected", "a rejected endpoint is not called disconnected")
 
     def test_the_public_access_of_a_service_that_was_not_read_is_not_known_and_is_not_just_not_stated(self):
         def row(azure):
-            return {name: value for name, value, _ in check(azure)[0]["rows"]}["Public access of the service"]
+            return {name: value for name, value, _ in check(azure)[0]["rows"]}["Service public access"]
 
         failed = Azure()
         failed.fail["service"] = 503
@@ -341,7 +339,7 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         arrange(events=[written(1, "alice@example.com")])(azure)
         found, _ = check(azure)
         last = {row[0]: row[1] for row in found["rows"]}["Last change"]
-        self.assertEqual(last, "3 November 2026, by alice@example.com; 1 change in the 90 days before Meternaut read it")
+        self.assertEqual(last, "3 November 2026, by alice@example.com; 1 change in the last 90 days")
         later = impact.Reader(azure, [SUBSCRIPTION], NOW + dt.timedelta(days=5), own=[OWN])
         again = impact.analyse(later, azure.pe, ENDPOINTS)
         self.assertEqual({row[0]: row[1] for row in again["rows"]}["Last change"], last, "the same words five days later: the date of the write, not how long ago")
@@ -352,8 +350,8 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         found, _ = check(azure)
         self.assertEqual({row[0]: row[1] for row in found["rows"]}["Last change"].split(", by ")[0:1] + [found["facts"]["changedAt"]], ["3 November 2026", "2026-09-25T12:00:00Z"],
                          "the row says the newest write, and the automation's older one is named as such")
-        self.assertIn("; an automation wrote on 25 September 2026; 2 changes in the 90 days before Meternaut read it", {row[0]: row[1] for row in found["rows"]}["Last change"])
-        self.assertIn("An automation changed it on 25 September 2026. That automation may manage the endpoint and change it again.", found["reasons"])
+        self.assertIn("; an automation wrote on 25 September 2026; 2 changes in the last 90 days", {row[0]: row[1] for row in found["rows"]}["Last change"])
+        self.assertIn("An automation changed it on 25 September 2026 and may change it again.", found["reasons"])
 
     def test_no_data_for_the_traffic_is_not_zero_and_a_few_days_are_not_a_measurement(self):
         for label, points, expected in (("no data", [], "unmeasured"), ("ten days of nil", days(0, 10), "unmeasured"), ("twenty days of nil", days(0, 20), "zero"), ("a little", days(1, 3), "some")):
@@ -366,7 +364,7 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         azure.points = {"PEBytesIn": days(0), "PEBytesOut": []}
         found, _ = check(azure)
         self.assertEqual(found["facts"]["traffic"], "unmeasured", "one metric without data is not a zero of the endpoint")
-        self.assertTrue({row[0]: row[1] for row in found["rows"]}["Traffic in the 30 days before it was read"].startswith("Not measured"))
+        self.assertTrue({row[0]: row[1] for row in found["rows"]}["Traffic, last 30 days"].startswith("No data"))
 
     def test_the_row_of_the_traffic_says_on_how_many_days_it_had_a_value_only_when_that_is_not_every_day_of_the_window(self):
         # It said "0 bytes in and 0 bytes out, with a value on 30 of 30 days" next to a fact of the page that says "0 bytes in 30 days": the same rule as the facts of the page now.
@@ -376,14 +374,14 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
                 azure = Azure()
                 azure.points = {"PEBytesIn": points, "PEBytesOut": points}
                 found, _ = check(azure)
-                self.assertEqual({row[0]: row[1] for row in found["rows"]}["Traffic in the 30 days before it was read"], expected)
+                self.assertEqual({row[0]: row[1] for row in found["rows"]}["Traffic, last 30 days"], expected)
 
     def test_the_best_connection_counts_and_a_connection_that_names_no_service_that_can_be_read_is_not_checked(self):
         azure = Azure()
         azure.rows[PE]["properties"]["privateLinkServiceConnections"] = [connection("Approved")]
         found, _ = check(azure)
         self.assertEqual(found["facts"]["state"], "approved")
-        self.assertEqual({row[0]: row[1] for row in found["rows"]}["State that the endpoint reports"], "Approved at best, of 2 connections (approved, disconnected)")
+        self.assertEqual({row[0]: row[1] for row in found["rows"]}["Connection"], "Approved at best, of 2 connections (approved, disconnected)")
         azure = Azure()
         azure.rows[PE]["properties"]["manualPrivateLinkServiceConnections"][0]["properties"]["privateLinkServiceId"] = SERVICE + "'x"
         found, _ = check(azure)
@@ -394,7 +392,7 @@ class TheCheckOfAPrivateEndpoint(unittest.TestCase):
         azure = Azure()
         azure.records[ZONE] = [a_record("apim-demo", IP, OTHER_IP), a_record("another", OTHER_IP)]
         found, _ = check(azure)
-        self.assertEqual({row[0]: row[1] for row in found["rows"]}["DNS records of the endpoint"], "apim-demo; 1 also hold the addresses of others")
+        self.assertEqual({row[0]: row[1] for row in found["rows"]}["DNS records"], "apim-demo; 1 also hold the addresses of others")
         self.assertIn("a record that also holds the addresses of others keeps theirs", found["removal"][1])
 
     def test_the_budget_of_the_reads_is_one_for_the_run_and_the_checks_after_it_are_not_complete(self):
@@ -461,7 +459,7 @@ class AFigureFromTheBillNeverSwitchesOffTheCheckOfWhatDependsOnAResource(unittes
     def test_what_could_go_wrong_stays_and_the_figure_is_shown_beside_it(self):
         plain, priced = self.pair("check")
         self.assertNotIn(brief.NOT_MEASURED_USE, brief.acting_risk(priced).text, "an impact check looked (traffic, Resource Graph): its block says what, and 'nothing was measured' would be false")
-        self.assertEqual(brief.acting_risk(priced).text, 'The second AI says: "Disconnected shows how it is now, not for how long."', "what could go wrong stays: what the second AI doubts, and no sentence that the kind of resource alone would make")
+        self.assertEqual(brief.acting_risk(priced).text, 'Objection: "Disconnected shows how it is now, not for how long."', "what could go wrong stays: what the second review doubts, and no sentence that the kind of resource alone would make")
         b = brief.build_brief(priced, endpoint_plan(priced, saving_usd_month=None), now=WEB_NOW, may_answer=True)
         self.assertEqual((b.saving.monthly, b.saving.level), (80.0, "Expected"))
         self.assertEqual(b.check_first, brief.build_brief(plain, endpoint_plan(plain, saving_usd_month=None), now=WEB_NOW, may_answer=True).check_first)
@@ -492,21 +490,21 @@ class WhatAPersonReads(unittest.TestCase):
         self.assertNotIn("Check first", reply.headings(2), "the reasons say what to check, not the general list")
         self.assertEqual([h for h in reply.headings(3) if h.startswith(("If it is", "How to"))], ["If it is removed", "How to undo it"])
         self.assertIn("Safe to remove", text)
-        self.assertIn("Meternaut checked this on 4 November.", text, "the page says on which day it was checked: it may be opened days later")
-        for line in (*found["reasons"], *found["removal"], found["undo"], "Meternaut cannot see whether a policy or a template makes it again, name servers and firewall rules that Azure Resource Graph "
-                                                                         "does not list, or anything in a subscription that Meternaut cannot read."):
+        self.assertIn("Checked 4 November.", text, "the page says on which day it was checked: it may be opened days later")
+        for line in (*found["reasons"], *found["removal"], found["undo"]):
             self.assertIn(line, text)
+        self.assertNotIn("Meternaut cannot see", text)
         (table,) = [t for t in reply.main.find_all("table") if t.find("caption").attrs.get("id") == "impact"]
         rows = {row.find("th").text(): [cell.text() for cell in row.find_all("td")] for row in table.find_all("tr")[1:]}
-        self.assertEqual(rows["Traffic in the 30 days before it was read"][1], "Azure Monitor")
+        self.assertEqual(rows["Traffic, last 30 days"][1], "Azure Monitor")
         self.assertEqual(len(rows), 8)
-        self.assertEqual(reply.main.find("p", class_="chips").text(), "Medium risk if you act Low confidence Answering changes nothing in Azure")
-        self.assertIn("Meternaut found nothing that depends on it, but it could not read everything, so acting on it still has some risk.", reply.main.text())
+        self.assertEqual(reply.main.find("p", class_="chips").text(), "Medium risk if you act Low confidence")
+        self.assertIn("Not everything that depends on it could be read.", reply.main.text())
         self.assertEqual(reply.headings(1), ["Check whether the private endpoint pe-apim-demo is still used"], "a shared kind of resource is never asked to be deleted, whatever the verdict")
 
     def test_the_risk_of_acting_follows_the_verdict_and_never_the_risk_of_answering(self):
-        for verdict, level, words in (("safe", "medium", "Meternaut found nothing that depends on it, but it could not read everything, so acting on it still has some risk."),
-                                      ("keep", "high", "It is in use, so removing it would break what uses it.")):
+        for verdict, level, words in (("safe", "medium", "Not everything that depends on it could be read."),
+                                      ("keep", "high", "It is in use. Removing it breaks what uses it.")):
             with self.subTest(verdict=verdict):
                 case = case_with(digest_of(verdict))
                 b = brief.build_brief(case, endpoint_plan(case, saving_usd_month=None), now=WEB_NOW, may_answer=True)
@@ -515,7 +513,7 @@ class WhatAPersonReads(unittest.TestCase):
                 self.assertEqual((b.check_first, b.change), ((), brief.ADVICE_CHANGE))
         case = case_with(digest_of("check"))
         b = brief.build_brief(case, endpoint_plan(case, saving_usd_month=None), now=WEB_NOW, may_answer=True)
-        self.assertEqual((b.impact.verdict, b.risk.level, b.risk.text), ("check", "high", 'The second AI says: "Disconnected shows how it is now, not for how long."'))
+        self.assertEqual((b.impact.verdict, b.risk.level, b.risk.text), ("check", "high", 'Objection: "Disconnected shows how it is now, not for how long."'))
 
     def test_a_request_with_nothing_to_say_about_what_could_go_wrong_says_nothing_and_shows_no_label_over_an_empty_line(self):
         # The check of what depends on it ran, so "nothing was measured" would be false, and the second AI raised no objection: the sentence that the kind of resource alone made ("Other resources can
@@ -532,13 +530,13 @@ class WhatAPersonReads(unittest.TestCase):
         self.assertNotIn("What could go wrong", letters.approval_letter(plan, case, PERSON, BASE, WEB_NOW, CONTACTS).text)
 
     def test_the_card_and_the_letter_carry_the_verdict_and_its_first_reason_in_one_line(self):
-        for verdict, says in (("safe", "It looks safe to remove."), ("keep", "Do not remove it."), ("check", "Check what depends on it before you remove it.")):
+        for verdict, says in (("safe", "Safe to remove."), ("keep", "Do not remove it."), ("check", "Check what depends on it first.")):
             with self.subTest(verdict=verdict):
                 found = digest_of(verdict)
                 case = case_with(found)
                 plan = endpoint_plan(case, saving_usd_month=None)
                 first = found["reasons"][0].partition(". ")[0].rstrip(".") + "."
-                line = f"{says} {first} Meternaut checked this on 4 November."
+                line = f"{says} {first} Checked 4 November."
                 b = brief.build_brief(case, plan, now=WEB_NOW, may_answer=True)
                 self.assertEqual(b.impact.line, line)
                 texts = {block["id"]: block["text"] for block in walk_blocks(cards.decision_card(b, cards.CardContext(page_url=f"https://meternaut.example/ok/{plan.plan_id}")))}
@@ -555,7 +553,7 @@ class WhatAPersonReads(unittest.TestCase):
         lines = {brief.build_brief(case, plan, now=now, may_answer=True).impact.line for now in (WEB_NOW, WEB_NOW + dt.timedelta(days=9))}
         self.assertEqual(len(lines), 1, "the words do not depend on the day that the page is opened")
         shown = brief.impact_of(case)
-        self.assertEqual((shown.read, shown.line.startswith("Check what depends on it before you remove it. ")), ("Meternaut checked this on 4 November 2026.", True))
+        self.assertEqual((shown.read, shown.line.startswith("Check what depends on it first. ")), ("Checked 4 November 2026.", True))
         undated = brief.impact_of(case_with({key: value for key, value in found.items() if key != "readAt"}))
         self.assertEqual((undated.read, undated.line.endswith(" The day of this check is not known.")), ("The day of this check is not known.", True))
 
@@ -573,16 +571,15 @@ class WhatAPersonReads(unittest.TestCase):
         found, _ = check(azure)
         case = case_with(found)
         b = brief.build_brief(case, endpoint_plan(case, saving_usd_month=None), now=WEB_NOW, may_answer=True)
-        self.assertTrue(b.impact.line.endswith(" Meternaut could not read all of it."), b.impact.line)
-        self.assertEqual(b.impact.unchecked, "Meternaut could not check its traffic (the read failed). Meternaut cannot see whether a policy or a template makes it again, name servers and firewall rules "
-                                             "that Azure Resource Graph does not list, or anything in a subscription that Meternaut cannot read.")
+        self.assertTrue(b.impact.line.endswith(" Not everything could be read."), b.impact.line)
+        self.assertEqual(b.impact.unchecked, "Not checked: its traffic (the read failed).")
         longest = {**found, "reasons": ["Something else mentions its addresses (" + ", ".join(f"routetables{n} ({n})" for n in range(30)) + "). Check that it does not rely on this endpoint."]}
         case = case_with(longest)
         plan = endpoint_plan(case, saving_usd_month=None)
         b = brief.build_brief(case, plan, now=WEB_NOW, may_answer=True)
-        self.assertGreater(len(b.impact.line), 300, "the first sentence is cut at 240 characters and the line is longer than a letter once allowed")
+        self.assertGreater(len(b.impact.line), 250, "the first sentence is cut and the line is as long as it gets, and the caveat still ends it")
         texts = {block["id"]: block["text"] for block in walk_blocks(cards.decision_card(b, cards.CardContext(page_url=f"https://meternaut.example/ok/{plan.plan_id}")))}
-        self.assertTrue(texts["impact"].endswith("Meternaut could not read all of it."), "the caveat is the last thing that a card or a letter may lose")
+        self.assertTrue(texts["impact"].endswith("Not everything could be read."), "the caveat is the last thing that a card or a letter may lose")
         self.assertIn(b.impact.line, letters.approval_letter(plan, case, PERSON, BASE, WEB_NOW, CONTACTS).text)
 
     def test_a_finding_whose_kind_has_no_check_or_whose_check_was_not_made_says_that_nothing_was_analysed_and_keeps_the_general_list(self):
@@ -608,7 +605,7 @@ class WhatAPersonReads(unittest.TestCase):
                 self.assertEqual((b.impact.verdict, b.impact.line), ("", UNANALYSED))
         found = {"verdict": "keep", "complete": True, "reasons": ["a\u202eb", 5, "  "], "rows": [["x", "y\u0007", "z"], ["bad"], "no"], "removal": "text", "undo": None, "unchecked": ["q\u202e"]}
         shown = brief.impact_of(case_with(found))
-        self.assertEqual((shown.reasons, shown.rows, shown.removal, shown.undo, shown.unchecked), (("ab",), (("x", "y", "z"),), (), "", "Meternaut could not check q."))
+        self.assertEqual((shown.reasons, shown.rows, shown.removal, shown.undo, shown.unchecked), (("ab",), (("x", "y", "z"),), (), "", "Not checked: q."))
 
 
 class TheUseRowDoesNotContradictTheCheckOfWhatDependsOnTheResource(unittest.TestCase):
@@ -686,7 +683,7 @@ class TheInvestigationChecksWhatItProposesToRemove(unittest.TestCase):
         self.assertEqual((first, reads), ({"1": day(0), "2": day(0), "3": "", "4": ""}, 2), "the room is two: the first two are checked, and the others are not analysed")
         second, reads, said = run(8)
         self.assertEqual((second, reads), ({"1": day(0), "2": day(0), "3": day(8), "4": day(8)}, 2), "the ones with no digest go first, and the others keep theirs")
-        self.assertEqual(said["1"], "Meternaut checked this on 4 November 2026.", "a case that is judged again keeps what was read, with the day of the read, and is not shown as not analysed")
+        self.assertEqual(said["1"], "Checked 4 November 2026.", "a case that is judged again keeps what was read, with the day of the read, and is not shown as not analysed")
         third, reads, _ = run(16)
         self.assertEqual((third, reads), ({"1": day(16), "2": day(16), "3": day(8), "4": day(8)}, 2), "then the oldest digests are read again")
 
@@ -797,7 +794,7 @@ class AnOpenRequestToDeleteAResourceWhoseImpactNobodyCheckedIsTakenBack(unittest
         (held,) = [e for e in events if e["type"] == "case.held"]
         self.assertEqual((held["caseId"], held["reason"]), (old_case.case_id, IMPACT_NOT_CHECKED))
         shown = brief.build_brief(kept, after, now=WEB_NOW)
-        self.assertEqual(shown.outcome.lines, (brief.TAKEN_BACK["impact"], "Nothing was changed in Azure."))
+        self.assertEqual(shown.outcome.lines, (brief.TAKEN_BACK["impact"],))
         new_case, new_plan = made["ip-checked"]
         self.assertEqual(extras.store.plan_get(new_plan.plan_id).state, "open", "a request whose impact was checked to the end stays")
 
@@ -819,8 +816,8 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
         found, azure = self.checked()
         self.assertEqual((found["facts"]["service"], found["complete"], found["verdict"]), ("gone", True, "safe"))
         rows = {row[0]: row[1] for row in found["rows"]}
-        self.assertEqual((rows["What the service says about it"], rows["Public access of the service"]), (impact.GONE_SAYS, "None: the service is gone"))
-        self.assertIn("The service that it pointed at is gone.", found["reasons"])
+        self.assertEqual((rows["Service"], rows["Service public access"]), (impact.GONE_SAYS, "None: the service no longer exists"))
+        self.assertIn("The service it pointed at no longer exists.", found["reasons"])
         self.assertEqual(set(azure.existence_reads), {SUB.lower()}, "the subscription of the service is what is asked, and nothing else")
         self.assertNotIn("the service that it points at", " ".join(found["unchecked"]))
 
@@ -831,8 +828,8 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
             with self.subTest(why):
                 found, _ = self.checked(**options)
                 self.assertEqual((found["facts"]["service"], found["complete"], found["verdict"]), ("unseen", False, "check"))
-                self.assertIn("the service that it points at (it could not be seen: it may be in a subscription that Meternaut cannot read)", found["unchecked"])
-                self.assertEqual({row[0]: row[1] for row in found["rows"]}["What the service says about it"], "The service could not be seen")
+                self.assertIn("the service that it points at (it could not be seen: it may be in a subscription that this access does not cover)", found["unchecked"])
+                self.assertEqual({row[0]: row[1] for row in found["rows"]}["Service"], "Could not be seen")
                 self.assertNotIn("The service that it pointed at is gone.", found["reasons"])
 
     def test_the_resource_group_that_is_gone_too_makes_a_type_that_resource_graph_does_not_list_gone(self):
@@ -861,7 +858,7 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
         seen.events = events
         found, _ = check(seen)
         self.assertEqual(found["facts"]["service"], "seen")
-        self.assertIn("The service still exists, so an endpoint that the automation makes again may come back connected to it.", found["reasons"])
+        self.assertIn("The service still exists: an endpoint that the automation makes again may come back connected.", found["reasons"])
         gone = Azure()
         del gone.rows[SERVICE]
         gone.events = events
@@ -903,16 +900,16 @@ class WhoRewritesTheEndpoint(unittest.TestCase):
         return impact.analyse(impact.Reader(azure, (SUB,), NOW, own=[OWN]), azure.pe, ENDPOINTS)
 
     def rewrites(self, found):
-        return [row for row in found["rows"] if row[0] == "What rewrites it"]
+        return [row for row in found["rows"] if row[0] == "Rewritten by"]
 
     def test_a_policy_that_only_modifies_is_named_in_a_row_and_is_no_reason_to_doubt_and_the_verdict_can_be_safe(self):
         found = self.checked(1, 2, 3)
         self.assertEqual(found["facts"]["writer"]["policy"]["effects"], ["modify"])
         self.assertEqual(found["facts"]["changedBy"], "automation")
         self.assertEqual((found["verdict"], found["complete"]), ("safe", True))
-        self.assertEqual(self.rewrites(found), [["What rewrites it", 'Azure Policy "Add or replace a tag on resources" (it modifies what exists; assigned at a management group) wrote 3 times in the last 14 days '
-                                                 f"that the log shows, the last on {impact._day(NOW)}. It manages the tag SecurityControl.", "Activity Log"]])
-        self.assertIn('Azure Policy "Add or replace a tag on resources" rewrites it, and it only modifies what exists: it does not make a resource that was deleted.', found["reasons"])
+        self.assertEqual(self.rewrites(found), [["Rewritten by", 'Azure Policy "Add or replace a tag on resources" (modify, assigned at a management group): 3 writes in 14 days, '
+                                                 f"the last on {impact._day(NOW)}. Manages the tag SecurityControl.", "Activity Log"]])
+        self.assertIn('Azure Policy "Add or replace a tag on resources" rewrites it but only modifies what exists. It does not recreate deleted resources.', found["reasons"])
         self.assertFalse(any("An automation changed it" in reason or "come back connected" in reason for reason in found["reasons"]))
         self.assertNotIn("mg-invented-1234", json.dumps(found), "the level is said, and never the id of the scope")
 
@@ -926,7 +923,7 @@ class WhoRewritesTheEndpoint(unittest.TestCase):
         self.assertEqual(found["verdict"], "check")
         self.assertIn('Azure Policy "Add or replace a tag on resources" deploys what is missing, so it may make the endpoint, or what belongs to it, again after a delete.', found["reasons"])
         self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
-        self.assertIn("it deploys what is missing", self.rewrites(found)[0][1])
+        self.assertIn("deploys what is missing", self.rewrites(found)[0][1])
 
     def test_a_write_that_no_policy_explains_keeps_the_old_warning_and_says_that_nothing_names_its_writer(self):
         azure = Azure()
@@ -934,8 +931,8 @@ class WhoRewritesTheEndpoint(unittest.TestCase):
         found, _ = check(azure)
         self.assertEqual(found["facts"]["writer"], {"runs": 1, "direct": 1, "last": stamp(NOW)})
         self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
-        self.assertEqual(self.rewrites(found)[0][1], f"1 write by an application or a service identity in the last 14 days that the log shows, the last on {impact._day(NOW)}. "
-                                                    "No Azure Policy event explains them: it may be a template, a pipeline or a script.")
+        self.assertEqual(self.rewrites(found)[0][1], f"1 write by an application in 14 days, the last on {impact._day(NOW)}. "
+                                                    "No Azure Policy explains them (a template, pipeline or script).")
 
     def test_with_no_automation_the_fact_is_empty_and_there_is_no_row(self):
         for events in ([], [written(0, "maya@example.invalid")]):
@@ -950,7 +947,7 @@ class WhoRewritesTheEndpoint(unittest.TestCase):
         found, _ = check(azure)
         self.assertFalse(brief.modifies_only(found["facts"]["writer"]))
         self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
-        self.assertIn("1 more by something that no policy explains.", self.rewrites(found)[0][1])
+        self.assertIn("1 more that no policy explains.", self.rewrites(found)[0][1])
 
 
 def open_case(name="pe-apim-demo", resource_id=PE, **more):

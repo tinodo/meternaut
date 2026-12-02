@@ -240,7 +240,7 @@ class TheTokenClient(unittest.TestCase):
                     self.redeem(CODE, VERIFIER)
                 text = raised.exception.plain
                 self.assertIn(expected, text)
-                self.assertIn("Nothing is approved", text)
+                self.assertNotIn("Nothing is approved", text)
                 for leaked in ("someone@example.com", CLIENT, "Trace ID", "secret details"):
                     self.assertNotIn(leaked, text)
 
@@ -256,22 +256,23 @@ class TheTokenClient(unittest.TestCase):
         self.assertEqual(self.entra.calls, [], "no call is made without an assertion")
 
     def test_an_answer_that_is_not_what_was_asked_for_is_refused(self):
-        for label, body in {
-            "no tokens": {"token_type": "Bearer"},
-            "no id token": token_answer(id_token=None),
-            "a short access token": token_answer(access_token="short"),
-            "not a bearer token": token_answer(token_type="mac"),
-            "another permission": token_answer(scope="https://graph.microsoft.com/User.Read"),
-            "an id token that cannot be read": token_answer(id_token="not-a-token"),
-            "an id token that is not JSON": token_answer(id_token="a.b.c"),
-            "not an object": ["list"],
+        no_tokens, cannot_read = "Microsoft Entra gave an answer without the tokens that were asked for.", "The ID token of the sign-in cannot be read."
+        for label, (body, said) in {
+            "no tokens": ({"token_type": "Bearer"}, no_tokens),
+            "no id token": (token_answer(id_token=None), no_tokens),
+            "a short access token": (token_answer(access_token="short"), no_tokens),
+            "not a bearer token": (token_answer(token_type="mac"), "Microsoft Entra gave a token of a kind that Meternaut does not use."),
+            "another permission": (token_answer(scope="https://graph.microsoft.com/User.Read"), "The sign-in did not give the permission to use Azure on your behalf."),
+            "an id token that cannot be read": (token_answer(id_token="not-a-token"), cannot_read),
+            "an id token that is not JSON": (token_answer(id_token="a.b.c"), cannot_read),
+            "not an object": (["list"], no_tokens),
         }.items():
             with self.subTest(label):
                 self.setUp()
                 self.entra.body = body
                 with self.assertRaises(SigninError) as raised:
                     self.redeem(CODE, VERIFIER)
-                self.assertIn("Nothing is approved", raised.exception.plain)
+                self.assertEqual(raised.exception.plain, said)
 
     def test_a_scope_that_is_not_in_the_answer_is_not_an_error_by_itself(self):
         body = token_answer()
@@ -288,8 +289,8 @@ class TheTokenClient(unittest.TestCase):
 
 class TheWordsOfTheErrors(unittest.TestCase):
     def test_a_name_and_a_number_that_are_not_known_are_shown_as_they_are_and_nothing_else(self):
-        self.assertEqual(explain("weird_error", "123456"), "Microsoft Entra did not give a token (weird_error, AADSTS123456). Nothing is approved.")
-        self.assertEqual(explain("", ""), "Microsoft Entra did not give a token. Nothing is approved.")
+        self.assertEqual(explain("weird_error", "123456"), "Microsoft Entra did not give a token (weird_error, AADSTS123456).")
+        self.assertEqual(explain("", ""), "Microsoft Entra did not give a token.")
 
     def test_the_name_is_cleaned_before_it_is_shown(self):
         text = explain("<script>alert(1)</script>_x", "12<b>34")
@@ -477,7 +478,7 @@ class BeginningAnApproval(Flow):
         self.store.__class__ = Failing
         begun = self.begin()
         self.assertEqual((begun.location, begun.refusal.kind), ("", "error"))
-        self.assertIn("Nothing is approved", begun.refusal.message)
+        self.assertEqual(begun.refusal.message, "The records cannot be reached right now. Try again in a few minutes.")
 
     def test_a_note_that_is_too_long_is_cut_and_a_hint_that_is_not_an_address_is_left_out(self):
         begun = self.begin(note="x" * 1000, hint="person_example.com#EXT#@tenant.onmicrosoft.com")
@@ -598,7 +599,7 @@ class ReturningFromTheSignIn(Flow):
                 result = self.back(state, error=error, error_description=description)
                 self.assertEqual((result.ok, result.kind), (False, "signin_failed"))
                 self.assertIn(expected, result.message)
-                self.assertIn("Nothing is approved", result.message)
+                self.assertNotIn("Nothing is approved", result.message)
                 self.assertEqual(result.plan.plan_id, self.plan.plan_id)
                 self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "open")
                 self.assertEqual(self.store.decisions_of_plan(self.plan.plan_id), [])
@@ -622,7 +623,7 @@ class ReturningFromTheSignIn(Flow):
                 self.assertEqual(self.store.decisions_of_plan(self.plan.plan_id), [])
 
     def test_a_code_that_cannot_be_redeemed_leaves_the_request_open_and_says_why(self):
-        self.redeem_error = SigninError("The sign-in took too long, or its code was used already. Nothing is approved.")
+        self.redeem_error = SigninError("The sign-in took too long, or its code was used already.")
         result = self.whole()
         self.assertEqual((result.ok, result.kind), (False, "signin_failed"))
         self.assertIn("took too long", result.message)
@@ -807,7 +808,7 @@ class SteppingUp(Flow):
 
     def assert_closed_without_a_delete(self, result, why):
         self.assertEqual((result.ok, result.kind, result.location), (False, "step_up_failed", ""))
-        self.assertEqual(result.message, f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. Nothing was changed. The request is closed.")
+        self.assertEqual(result.message, f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. The request is closed.")
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "failed")
         self.assertEqual(self.store.action_get(self.plan.plan_id).state, "failed")
         self.assertEqual(self.store.case_get(self.plan.case_id).status, "failed")
@@ -999,7 +1000,7 @@ class SteppingUp(Flow):
                 step = self.asked()
                 result = self.second_leg(step, error=error, error_description=description)
                 self.assert_closed(result)
-                self.assertEqual(result.message, f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. Nothing was changed. "
+                self.assertEqual(result.message, f"The extra sign-in check that Azure asked for was not completed. {why} The change was not made. "
                                                  "The request is closed.")
                 self.assertNotIn("someone@example.com", result.message)
                 self.assertEqual(len(self.redeemed), 1, "no code was redeemed")
@@ -1019,7 +1020,7 @@ class SteppingUp(Flow):
 
     def test_a_code_that_cannot_be_redeemed_closes_the_request_and_does_not_say_that_nothing_is_approved(self):
         step = self.asked()
-        self.redeem_error = SigninError("The sign-in took too long, or its code was used already. Open the request and press the button of the change again. Nothing is approved.")
+        self.redeem_error = SigninError("The sign-in took too long, or its code was used already. Open the request and press the button of the change again.")
         result = self.second_leg(step)
         self.assert_closed(result)
         self.assertIn("Microsoft Entra did not give a token for it.", result.message)
@@ -1108,7 +1109,7 @@ class SteppingUp(Flow):
         huge = '{"a":"' + "x" * 1900 + '"}'
         self.assertGreater(len(json.dumps({**started, "stepup": "1", "claims": huge}, separators=(",", ":"))), MAX_NONCE_DATA, "the test needs a state that is too large")
         result = self.delegation._ask_again(APPROVER, self.store.plan_get(self.plan.plan_id), started, self.waiting_action(), huge, "")
-        self.assert_closed_without_a_delete(result, "Meternaut cannot keep the request for it: it is too large.")
+        self.assert_closed_without_a_delete(result, "The request for it is too large to keep.")
         self.assertEqual(self.store.nonces, {})
 
     def test_an_address_that_the_pages_would_refuse_closes_the_change_instead_of_sending_the_person_nowhere(self):
@@ -1117,7 +1118,7 @@ class SteppingUp(Flow):
         self.azure.delete_answers = [(401, challenge(long_request))]
         result = self.first_leg()
         self.assertEqual(result.kind, "step_up_failed", result.message)
-        self.assertIn("Meternaut cannot send you to Microsoft Entra for it: the request is too large.", result.message)
+        self.assertIn("The request for it is too large to send you to Microsoft Entra.", result.message)
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "failed")
         self.assertEqual(self.store.action_get(self.plan.plan_id).state, "failed")
         self.assertEqual(self.deletes(), [self.auth(ACCESS)])
@@ -1145,7 +1146,7 @@ class SteppingUp(Flow):
         self.store.__class__ = Failing
         result = self.first_leg()
         self.assertEqual(result.kind, "step_up_failed")
-        self.assertIn("Meternaut could not keep the request for it.", result.message)
+        self.assertIn("The request for it could not be kept.", result.message)
         self.assertEqual(self.store.plan_get(self.plan.plan_id).state, "failed")
         self.assertEqual(self.store.action_get(self.plan.plan_id).state, "failed")
 
@@ -1166,7 +1167,7 @@ class SteppingUp(Flow):
         result = self.first_leg()
         self.approvals.close_waiting = original
         self.assertEqual((result.ok, result.kind), (False, "error"))
-        self.assertIn("Nothing was changed", result.message)
+        self.assertEqual(result.message, "The records cannot be reached right now. The request closes by itself in a few minutes.")
         self.assertEqual((self.store.action_get(self.plan.plan_id).state, self.store.plan_get(self.plan.plan_id).state), ("queued", "approved"))
 
     def test_the_hint_of_the_second_sign_in_is_the_name_in_the_identity_token_when_that_is_an_address(self):
@@ -1213,9 +1214,11 @@ class SteppingUp(Flow):
 class TheWordsOfTheWait(unittest.TestCase):
     """The words that say what is left of a request that waits are plain: a person reads them on the page and in the letter."""
 
-    def test_the_words_of_the_wait_and_of_the_second_ask_say_whether_anything_changed(self):
-        for text in (STEP_UP_WAIT, ASKED_AGAIN, STEP_UP_SENT):
-            self.assertIn("Nothing was changed", text)
+    def test_the_words_of_the_wait_and_of_the_second_ask_say_what_is_left_of_the_request(self):
+        for text, said in ((STEP_UP_WAIT, "The change waits until the approver has completed the check."), (ASKED_AGAIN, "so the change was not made. The request is closed."),
+                           (STEP_UP_SENT, "You go to Microsoft Entra once more to complete it.")):
+            self.assertIn(said, text)
+            self.assertNotIn("Nothing was changed", text)
             self.assertNotRegex(text, r"[{}<>]")
 
 

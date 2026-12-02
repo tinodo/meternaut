@@ -115,7 +115,7 @@ def sentence(text: str) -> str:
 def skeptic_sentence(case: CaseRecord) -> str:
     """What the second AI said, as one sentence of code: how many objections it raised."""
     count = len(case.objections)
-    return f"The Skeptic role raised {count} objection{'s' if count != 1 else ''}: they are in the notebook." if count else "The Skeptic role raised no objection."
+    return f"The second review raised {count} objection{'s' if count != 1 else ''}. They are in the notebook." if count else "The second review raised no objection."
 
 
 def subscription_words(lead: object) -> str:

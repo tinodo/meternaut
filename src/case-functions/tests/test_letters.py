@@ -337,10 +337,12 @@ class FirstContact(unittest.TestCase):
         for paragraph in body:
             self.assertLessEqual(len(paragraph.split()), 30, paragraph)
 
-    def test_it_says_who_writes_what_for_what_it_does_not_do_and_where_to_pause_or_stop_the_letters(self):
+    def test_it_says_who_writes_what_for_where_the_decision_is_made_and_where_to_pause_or_stop_the_letters(self):
         text = self.letter.text
         self.assertIn("I am Meternaut, an AI that looks for Azure resources that cost money and are not used.", text)
-        self.assertIn("I never change anything on my own. You decide on a web page, and a change runs with your own Azure rights.", text, "said once, at the first request, which may be advice or a change that Meternaut makes after the approval: true of both")
+        self.assertIn("You decide on a web page.", text, "said once, at the first request, which may be advice or a change: true of both")
+        self.assertNotIn("I never change anything", text)
+        self.assertNotIn("own Azure rights", text)
         self.assertNotIn("I change nothing myself", text)
         self.assertIn("You can pause or stop my letters under Settings on that page.", text)
         self.assertIn("You are on my list of people, as approver and owner.", text)
@@ -372,40 +374,40 @@ class Approval(unittest.TestCase):
         self.assertEqual(text.splitlines()[0], "Delete the unattached disk disk-zq7-name")  # what am I asked to decide: the title of the page, with the place under it
         self.assertIn("Managed disk, resource group rg-zq7-group", text)
         self.assertIn("Medium risk, High confidence, Cannot be undone", text)  # how sure, whether it can be undone: the chips of the page as words
-        self.assertIn("Meternaut worked out that this could save about $494 a year ($41.20 a month).\nIt is based on your bill for the last 30 days.", text)  # what do I get
+        self.assertIn("Could save about $494 a year ($41.20 a month).\nBased on your bill for the last 30 days.", text)  # what do I get
         self.assertIn("Cost, last 30 days: $41.20", text)  # on what evidence
         self.assertIn("State: Not attached to any virtual machine", text)
-        self.assertIn("Whose is it: Meternaut has not looked up who owns this resource yet.", text)  # whose is it
-        self.assertIn("If you approve: Azure deletes the disk disk-zq7-name in resource group rg-zq7-group. Nothing else changes. "
-                      "It runs with your own permissions.", text)  # what happens, who does it, with whose rights
+        self.assertIn("Whose is it: Who owns this resource has not been looked up yet.", text)  # whose is it
+        self.assertIn("If you approve: Deletes the disk disk-zq7-name in resource group rg-zq7-group.", text)  # what happens
+        self.assertNotIn("Nothing else changes", text)
         self.assertNotIn("Undo:", text, "the chips already say that it cannot be undone, and the letter does not say it twice")
         self.assertIn("What could go wrong: If something still uses the disk, that use stops, and the data on it is lost for good.", text)
         self.assertIn("Review and decide: https://meternaut.example/ok/p1a2b3c4d5", text)  # what are my choices: the page
         for part in (text, self.letter().html):  # the link is a link to the page, and nothing in the letter, its link included, says that the person signs in
             self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", part), [])
-        self.assertEqual(text.count("own permissions"), 1, "who makes the change is said once")
+        self.assertNotIn("own permissions", text, "no sentence says who makes the change or with whose rights")
 
     def test_a_change_that_needs_two_people_says_so_in_words_that_stay_true_and_one_for_one_person_does_not(self):
         two = self.letter(plan=make_plan(approval_class="R3", approvers=("11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"))).text
-        self.assertIn("It runs with your own permissions. Two people approve this. One confirms the request, and then another approves it.", two)
+        self.assertIn("Needs two approvers: one confirms, then another approves.", two)
         self.assertEqual(re.findall(r"(?i)\bsign(?:s|ed|ing)?[ -]in\b", two), [], "no sign-in in the letter, whatever the number of people")
-        self.assertEqual(two.count("own permissions"), 1)
-        self.assertNotIn("Two people", self.letter().text)
+        self.assertNotIn("own permissions", two)
+        self.assertNotIn("Needs two approvers", self.letter().text)
         advice = self.letter(plan=make_plan(family="advise", approval_class="R3"), case=make_case(status="needs_human")).text
-        self.assertNotIn("Two people", advice, "advice changes nothing, so it never needs two people")
+        self.assertNotIn("Needs two approvers", advice, "advice is no change, so it never needs two people")
         self.assertNotRegex(two, r"(?i)\burgent\b|\bhurry\b|!")
 
     def test_the_order_is_the_title_the_place_the_chips_the_figure_the_facts_the_button_and_the_footer(self):
         text = self.letter().text
-        order = ["Delete the unattached disk disk-zq7-name\n", "Managed disk, resource group", "Medium risk, High confidence", "Meternaut worked out that this could save", "It is based on your bill",
+        order = ["Delete the unattached disk disk-zq7-name\n", "Managed disk, resource group", "Medium risk, High confidence", "Could save about", "Based on your bill",
                  "Cost, last 30 days", "Whose is it:", "If you approve:", "What could go wrong:", "Review and decide: https", "An AI wrote this"]
         places = [text.index(part) for part in order]
         self.assertEqual(places, sorted(places))
 
     def test_the_owner_is_said_in_the_words_of_the_facts_that_code_read(self):
         case = make_case(owner={"tagOwner": "alice@example.com", "tagName": "owner", "createdBy": "bob@example.com", "createdAt": "2026-03-01T08:00:00Z", "lookedUp": True})
-        self.assertIn("Whose is it: The tag names alice@example.com as the owner. It was created by bob@example.com on 1 March.", self.letter(case=case).text)
-        self.assertIn("Whose is it: Nobody is named as the owner in its tags.", self.letter(case=make_case(owner={"lookedUp": True})).text)
+        self.assertIn("Whose is it: The tag names alice@example.com as the owner. Created by bob@example.com on 1 March.", self.letter(case=case).text)
+        self.assertIn("Whose is it: No owner is named in its tags.", self.letter(case=make_case(owner={"lookedUp": True})).text)
 
     def test_opening_the_link_records_nothing_and_the_letter_has_no_button_that_decides(self):
         letter = self.letter()
@@ -415,21 +417,21 @@ class Approval(unittest.TestCase):
 
     def test_the_saving_is_an_estimate_that_says_what_it_rests_on_and_does_not_say_what_money_is_in(self):
         text = self.letter().text
-        self.assertIn("Meternaut worked out that this could save about $494 a year ($41.20 a month).\nIt is based on your bill for the last 30 days.", text)
+        self.assertIn("Could save about $494 a year ($41.20 a month).\nBased on your bill for the last 30 days.", text)
         self.assertNotIn("US dollars", text)
         advisor = self.letter(case=make_case(detector="advisor-cost")).text
-        self.assertIn("Azure Advisor estimates that this could save about $494 a year ($41.20 a month).\nIt is Azure Advisor's own estimate, and the bill of this resource does not back it.", advisor)
+        self.assertIn("Azure Advisor estimates a saving of about $494 a year ($41.20 a month).\nAzure Advisor's own estimate. The bill of this resource does not back it.", advisor)
 
     def test_a_year_is_twelve_times_the_month_in_whole_dollars_and_a_month_has_its_cents(self):
         for monthly, year in ((41.2, "$494"), (7.17, "$86"), (140.16, "$1,682"), (358.11, "$4,297"), (0.03, "under $1")):
             with self.subTest(monthly=monthly):
                 text = self.letter(plan=make_plan(saving_usd_month=monthly), case=make_case(saving_usd_month=monthly)).text
                 shown = f"${monthly:,.2f}" if monthly < 100 else f"${round(monthly):,}"
-                self.assertIn(f"could save {'about ' if year != 'under $1' else ''}{year} a year ({shown} a month).", text)
+                self.assertIn(f"Could save {'about ' if year != 'under $1' else ''}{year} a year ({shown} a month).", text)
 
     def test_the_figure_is_a_saving_a_cost_or_nothing_that_can_be_shown_and_each_says_what_it_is_and_why(self):
         saves = self.letter(plan=make_plan(saving_usd_month=None), case=make_case(saving_usd_month=None, cost_usd_30d=80.0, detector="orphan-managed-disk")).text
-        self.assertIn("It costs $80.00 a month, about $960 a year.\nNobody has worked out what a change would save.", saves)
+        self.assertIn("It costs $80.00 a month, about $960 a year.\nNo saving has been worked out.", saves)
         none = self.letter(plan=make_plan(saving_usd_month=None), case=make_case(saving_usd_month=None, cost_usd_30d=0.0)).text
         self.assertIn("Azure has not reported a cost for this yet.", none)
         unread = self.letter(plan=make_plan(saving_usd_month=None), case=make_case(saving_usd_month=None, cost_usd_30d=None)).text
@@ -468,7 +470,7 @@ class Approval(unittest.TestCase):
             letter = self.letter(plan=make_plan(state=state))
             with self.subTest(state=state):
                 self.assertIn("This request is closed (", letter.text)
-                self.assertIn("Nothing can be answered now.", letter.text)
+                self.assertNotIn("Nothing can be answered", letter.text)
                 self.assertIn("See the request", letter.html)
                 self.assertNotIn(">Review and decide<", letter.html)
 
@@ -489,15 +491,18 @@ class Approval(unittest.TestCase):
         self.assertLessEqual(max(len(line) for line in letter.text.splitlines() if not line.startswith("Review and decide:")), 300)
         self.assertIn("...", letter.text)
 
-    def test_advice_is_a_decision_that_changes_nothing_and_does_not_talk_of_signing_in_to_azure(self):
+    def test_advice_asks_whether_to_look_closer_and_does_not_talk_of_signing_in_to_azure(self):
         advice = make_plan(family="advise", approval_class="R1", title="Look at the disk disk-zq7-name in group rg-zq7-group", preconditions={"family": "advise", "caseStatus": "needs_human"})
         letter = self.letter(plan=advice, case=make_case(status="needs_human"))
         self.assertEqual(letter.subject, "[Meternaut] A decision waits for you")
         self.assertEqual(letter.text.splitlines()[0], "Look at the disk disk-zq7-name", "the title of the page, not the headline with its place")
         self.assertIn("Managed disk, resource group rg-zq7-group", letter.text)
-        self.assertIn("Medium risk if you act, Low confidence, Answering changes nothing in Azure", letter.text)
-        self.assertIn("What could go wrong: If you act, what depends on it can slow down or stop.", letter.text, "the risk is that of doing what the title suggests, said apart from the answer")
-        self.assertIn("If you answer: Meternaut changes nothing in Azure. Your answer is recorded with your name. If you act, you do it yourself in Azure with your own rights.", letter.text)
+        self.assertIn("Medium risk if you act, Low confidence\n", letter.text)
+        self.assertIn("You are asked whether to look closer at the disk, which is not attached to any virtual machine.", letter.text)
+        self.assertIn("What could go wrong: What depends on it may slow down or stop.", letter.text, "the risk is that of doing what the title suggests, said apart from the answer")
+        self.assertNotIn("If you answer", letter.text)
+        self.assertNotIn("Answering changes nothing", letter.text)
+        self.assertNotIn("own rights", letter.text)
         self.assertNotIn("sign in to Azure", letter.text)
         self.assertNotIn("Undo:", letter.text, "an answer to advice changes nothing, so there is nothing to say about an undo")
         self.assertNotIn("nothing to undo", letter.text)
@@ -541,9 +546,9 @@ class Digest(unittest.TestCase):
         lines = [line for line in letter.text.splitlines() if line.startswith("- ")]
         self.assertEqual(len(lines), 4)
         self.assertEqual(sorted(re.sub(r"^- [^.]*\. ", "", line) for line in lines),
-                         sorted(["It could save about $120 a year.", "It could save about $120 a year.", "It costs $4,297 a year; nobody has worked out the saving.", "Meternaut could not read what this costs."]))
+                         sorted(["It could save about $120 a year.", "It could save about $120 a year.", "It costs $4,297 a year; no saving is worked out.", "Meternaut could not read what this costs."]))
         order = [re.sub(r"^- [^.]*\. ", "", line) for line in lines]
-        self.assertEqual(order[0], "It costs $4,297 a year; nobody has worked out the saving.", "what is at stake first, as the page ranks its rows: a cost of $4,297 outranks a saving of $120")
+        self.assertEqual(order[0], "It costs $4,297 a year; no saving is worked out.", "what is at stake first, as the page ranks its rows: a cost of $4,297 outranks a saving of $120")
         self.assertEqual(order[-1], "Meternaut could not read what this costs.", "what has no figure is last")
 
     def test_the_subject_counts_what_waits_and_never_an_amount(self):
@@ -592,12 +597,13 @@ class Done(unittest.TestCase):
         text = self.letter(plan=make_plan(state="consumed")).text
         self.assertIn("Delete the unattached disk disk-zq7-name\n====", text)
         self.assertIn("Managed disk, resource group rg-zq7-group", text)
-        self.assertIn("Approved by a person, and made with their own Azure rights.", text, "without the answers, the letter names nobody")
+        self.assertIn("Approved by a person.", text, "without the answers, the letter names nobody")
         named = letters.done_letter(make_plan(state="consumed"), make_action(), make_case(), PERSON, BASE, NOW, CONTACTS, [DecisionRecord("p1a2b3c4d5", OID, "Maya", "approve", "2026-11-05T10:30:00Z", "7F3K92QD")])
-        self.assertIn("Approved by Maya, and made with their own Azure rights.", named.text)
+        self.assertIn("Approved by Maya.", named.text)
+        self.assertNotIn("own Azure rights", text + named.text)
         self.assertIn("Deleted. Azure no longer lists the resource.", text)
         self.assertEqual(text.count("Azure no longer lists the resource."), 1, "a line that the result holds is not said twice")
-        self.assertIn("Meternaut worked out that this could save about $494 a year ($41.20 a month).\nIt is based on your bill for the last 30 days. Cost Management confirms it 8 to 72 hours after the change.", text)
+        self.assertIn("Could save about $494 a year ($41.20 a month).\nBased on your bill for the last 30 days. Cost Management confirms it 8 to 72 hours after the change.", text)
         self.assertNotIn("US dollars", text)
         self.assertIn("This cannot be undone.", text)
         self.assertIn("See what happened: https://meternaut.example/ok/p1a2b3c4d5", text)
@@ -619,7 +625,7 @@ class Done(unittest.TestCase):
     def test_a_verified_saving_is_said_as_verified_and_nothing_more_is_awaited(self):
         action = make_action(state="verified", verification={"gone": True, "costAfterUsd": 0.0, "costBeforeUsd30d": 41.2, "currency": "USD"})
         text = self.letter(action=action).text
-        self.assertIn("The change saves about $494 a year ($41.20 a month).\nThe bill since the change shows no cost for this resource.", text)
+        self.assertIn("Saves about $494 a year ($41.20 a month).\nThe bill since the change shows no cost for this resource.", text)
         self.assertNotIn("8 to 72 hours", text)
         self.assertEqual(text.count("The bill since the change shows"), 1, "the bill is said once: the figure rests on it, and the lines of the check do not say it again")
 
@@ -627,8 +633,8 @@ class Done(unittest.TestCase):
         for action in (make_action(), make_action(state="done", verification={"gone": True}), make_action(state="failed", error="Refused.", verification={}),
                        make_action(state="unknown", verification={})):
             with self.subTest(state=action.state):
-                self.assertNotIn("The change saves", self.letter(action=action).text)
-        self.assertEqual(self.letter(action=make_action(state="verified", verification={"gone": True, "costAfterUsd": 0.0, "costBeforeUsd30d": 41.2, "currency": "USD"})).text.count("The change saves"), 1)
+                self.assertNotIn("Saves about", self.letter(action=action).text)
+        self.assertEqual(self.letter(action=make_action(state="verified", verification={"gone": True, "costAfterUsd": 0.0, "costBeforeUsd30d": 41.2, "currency": "USD"})).text.count("Saves about"), 1)
 
     def test_a_result_without_a_figure_for_the_saving_does_not_invent_one(self):
         text = self.letter(plan=make_plan(saving_usd_month=None), case=make_case(saving_usd_month=None, cost_usd_30d=None)).text

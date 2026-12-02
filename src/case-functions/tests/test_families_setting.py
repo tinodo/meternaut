@@ -304,7 +304,8 @@ class ThePlan(unittest.TestCase):
         self.assertEqual(plan.digest, plan_digest.digest_of(plan))
         self.assertEqual(plan.title, f"Scale down the gateway {NAME} in resource group {REAL_GROUP}: capacity units from 4 to 2")
         said = sentences(plan)
-        self.assertIn("It uses your own permissions", said)
+        self.assertIn("The gateway is sent to Azure as it was read, with this change", said)
+        self.assertNotIn("own permissions", said)
         self.assertIn("capacity units to 4", plan.undo)
         self.assertIn("--set properties.capacityUnits=4 --api-version 2024-05-01", plan.undo)
         self.assertIn("Azure Monitor shows ActiveSessions at 0 in 30 days", said)  # as the page says the measurement ("0 in 30 days"), where this said "over" and left out what the page says of the days and the unit
@@ -328,7 +329,7 @@ class ThePlan(unittest.TestCase):
         plan = world.plan(facts={proposals.KEY: {"set": [{"path": "CAPACITYunits", "from": 4, "to": 3}, {"path": "sku.capacity", "from": 2, "to": 1}]}})
         self.assertEqual(plan.target["set"], [{"path": "capacityUnits", "from": 4, "to": 3}, {"path": "sku.capacity", "from": 2, "to": 1}])
         self.assertIn("capacity units from 4 to 3 and sku capacity from 2 to 1", plan.title)
-        self.assertIn("with this change, capacity units from 4 to 3 and sku capacity from 2 to 1", plan.what_changes)
+        self.assertIn("Lowers capacity units from 4 to 3 and sku capacity from 2 to 1 on the gateway", plan.what_changes)
         self.assertIn("--set properties.capacityUnits=4 sku.capacity=2", plan.undo)
 
     def test_each_reason_that_a_plan_cannot_be_made_is_kept_by_the_request_that_asks_instead_and_has_its_words(self):
@@ -526,7 +527,7 @@ class TheChecksRightBeforeTheChange(unittest.TestCase):
         done = world.run(plan)
         self.assertEqual(done.kind, "stopped", done.action.result)
         self.assertIn(text, done.action.result)
-        self.assertTrue(done.action.result.startswith("Meternaut did not change the gateway:"), done.action.result)
+        self.assertTrue(done.action.result.startswith("The gateway was not changed:"), done.action.result)
         self.assertEqual(world.arm.writes(), [], "nothing was written")
         self.assertEqual(world.store.plan_get(plan.plan_id).state, "open", "the approval is not used: the request is open again")
         return done
@@ -835,7 +836,7 @@ class TheRequestThatAsksBecomesTheRequestOfTheChange(unittest.TestCase):
         self.assertEqual((taken.plan_id, new.family), (old.plan_id, SETTING))
         kept = world.store.plan_get(old.plan_id)
         self.assertEqual((kept.state, kept.preconditions["takenBack"]), ("expired", "upgraded"))
-        self.assertIn("it can make this change itself now", brief_words("upgraded"))
+        self.assertEqual(brief_words("upgraded"), "Replaced by a request to make the change itself.")
         fresh = world.store.plan_get(new.plan_id)
         self.assertEqual((fresh.state, fresh.waiting_since), ("open", "2026-11-03T09:00:00Z"), "the start of the wait is kept: no clock restarts a request (rule 38)")
         self.assertEqual(world.store.case_get(case.case_id).status, "awaiting_ok")
@@ -972,9 +973,9 @@ class TheRulesOfAskingApplyToAChange(unittest.TestCase):
         b = shown(world, plan)
         self.assertTrue(b.heads_up.startswith("An automation changed this"), b.heads_up)
         self.assertIn(brief_mod.AUTOMATION_ACT, b.heads_up)
-        self.assertEqual(by_id(card_of(b))["heads-up"]["text"], f"**Heads-up:** {b.heads_up}")
+        self.assertEqual(by_id(card_of(b))["heads-up"]["text"], f"**{brief_mod.HEADS_UP}:** {b.heads_up}")
         letter = letters.approval_letter(plan, world.store.case_get(plan.case_id), PERSON, BASE, NOW, CONTACTS)
-        self.assertIn(f"Heads-up: {b.heads_up}", letter.text)
+        self.assertIn(f"{brief_mod.HEADS_UP}: {b.heads_up}", letter.text)
         reply = console_of(world, plan, world.store.case_get(plan.case_id)).get(f"/ok/{plan.plan_id}")
         self.assertIn("An automation changed this", reply.main.text())
         old = Real()
@@ -987,15 +988,17 @@ class ThePromiseAfterTheWrite(unittest.TestCase):
     def test_the_plan_does_not_promise_that_nothing_else_changes_and_says_what_is_checked_and_what_is_not_seen(self):
         plan = Real().plan()
         self.assertNotIn("nothing else of the", " ".join((plan.what_changes, plan.could_go_wrong, plan.undo)).lower(), "the promise that was made before is gone")
-        self.assertIn("A property that Azure does not show when it is read is not sent, so Meternaut cannot promise that nothing else changes.", plan.what_changes)
-        self.assertIn("Afterwards it reads the gateway again and checks the number, and that every other number and flag that it sent is still what it sent. It does not compare texts, such as a tier or a name.", plan.what_changes)
+        self.assertNotIn("nothing else changes", " ".join((plan.what_changes, plan.could_go_wrong, plan.undo)).lower())
+        self.assertIn("A property that Azure does not show when it is read is not sent.", plan.what_changes)
+        self.assertIn("Afterwards the number is checked", plan.what_changes)
+        self.assertIn("Texts, such as a tier or a name, are not compared.", plan.what_changes)
         self.assertNotIn("every other property", plan.what_changes, "the old promise covered more than the check holds")
 
     def test_a_text_that_azure_rewrites_after_the_put_is_not_seen_and_the_plan_said_that_texts_are_not_compared(self):
         world = Real()
         world.arm.also = {"tier": "Free"}  # Azure rewrites a text (Lite to Free) when it carries out the update
         plan = world.plan()
-        self.assertIn("It does not compare texts, such as a tier or a name.", plan.what_changes)
+        self.assertIn("Texts, such as a tier or a name, are not compared.", plan.what_changes)
         done = world.run(plan)
         self.assertEqual((done.kind, done.action.state, done.action.verification["compared"], "differences" in done.action.verification), ("ran", "done", True, False))
         self.assertNotIn("also changed", done.action.result)
@@ -1053,13 +1056,13 @@ class ThePromiseAfterTheWrite(unittest.TestCase):
         world.arm.get(RID)["properties"]["capacityUnits"] = 2
         verdict = registry.get(SETTING).verify(Env(world.reader, world.settings.gates, world.store.do_not_touch, world.clock), plan)
         self.assertEqual((verdict.state, verdict.evidence["compared"]), ("done", False))
-        self.assertTrue(verdict.text.endswith("Meternaut could not compare the other numbers and flags with what it sent."), verdict.text)
+        self.assertTrue(verdict.text.endswith("The other numbers and flags could not be compared with what was sent."), verdict.text)
         clean = Real()
         plan = clean.plan()
         done = clean.run(plan)
         clean.store.action_put(replace(done.action, verification={**done.action.verification, "compared": False}))
         page = console_of(clean, plan, clean.store.case_get(plan.case_id)).get(f"/ok/{plan.plan_id}").main.text()
-        self.assertIn("Meternaut could not compare the other numbers and flags with what it sent.", page, "the page of the request says the same, in the same words")
+        self.assertIn("The other numbers and flags could not be compared with what was sent.", page, "the page of the request says it as well")
         self.assertNotIn("other properties", page)
 
     def test_only_numbers_and_booleans_are_kept_and_compared_so_a_rewritten_text_is_no_difference_and_a_changed_number_or_flag_is(self):
@@ -1221,7 +1224,7 @@ class TheWriteIsMadeOnlyOnWhatWasRead(unittest.TestCase):
                 world.arm.hold_after = hold_after
                 done = execute(world.services(plan), world.store.action_get(plan.plan_id), approved_digest=plan.digest)
                 self.assertEqual(done.kind, "stopped", done.action.result)
-                self.assertEqual(done.action.result, "Meternaut did not change the gateway: the gateway changed while Meternaut was about to change it. Nothing was changed.")
+                self.assertEqual(done.action.result, "The gateway was not changed: the gateway changed just before the change was made.")
                 self.assertEqual((world.arm.puts, len(world.arm.writes_of("PUT"))), ([], 1), "one try, which Azure refused, and no other")
                 self.assertEqual(world.store.plan_get(plan.plan_id).state, "open", "open again: a person approves it again, and it is read again")
 
@@ -1424,7 +1427,7 @@ class TheCountGate(unittest.TestCase):
         world = Real()
         plan = world.plan_for(facts={proposals.KEY: {"set": [{"path": "retentionDays", "from": 30, "to": 7}]}})
         self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "not-a-count"))
-        self.assertEqual(proposals.cannot(plan.preconditions), "Meternaut only lowers a count of units, and this setting is not one.")
+        self.assertEqual(proposals.cannot(plan.preconditions), "Only a count of units can be lowered, and this setting is not one.")
         self.assertEqual(world.arm.calls, [], "nothing is read for a setting that Meternaut would not lower")
         mixed = Real().plan_for(facts={proposals.KEY: {"set": [{"path": "capacityUnits", "from": 4, "to": 2}, {"path": "retentionDays", "from": 30, "to": 7}]}})
         self.assertEqual(mixed.preconditions[proposals.CANNOT_KEY], "not-a-count", "one setting that is not a count is enough")
@@ -1437,12 +1440,12 @@ class TheCountGate(unittest.TestCase):
                 old = replace(plan_digest.sealed(replace(good, target={**good.target, "set": [{"path": name, "from": 30, "to": 7}]})), code=good.code)
                 with self.assertRaises(Stop) as raised:
                     registry.get(SETTING).recheck(Env(world.reader, world.settings.gates, world.store.do_not_touch, world.clock), old)
-                self.assertEqual(str(raised.exception), "a number of the request is not a count of units, which is all that Meternaut lowers")
+                self.assertEqual(str(raised.exception), "a number of the request is not a count of units, and only counts of units are lowered")
         old = replace(plan_digest.sealed(replace(good, target={**good.target, "set": [{"path": "retentionDays", "from": 30, "to": 7}]})), code=good.code)
         world.store.plan_put(old)
         done = execute(world.services(old), world.approve(old), approved_digest=old.digest)
         self.assertEqual(done.kind, "stopped")
-        self.assertEqual(done.action.result, "Meternaut did not change the gateway: a number of the request is not a count of units, which is all that Meternaut lowers. Nothing was changed.")
+        self.assertEqual(done.action.result, "The gateway was not changed: a number of the request is not a count of units, and only counts of units are lowered.")
         self.assertEqual(world.arm.writes(), [])
 
     def test_the_undo_says_that_setting_the_number_back_does_not_bring_back_what_was_cut_off(self):
@@ -1476,10 +1479,11 @@ class TheRealChangeAsksOnceMore(unittest.TestCase):
         self.assertEqual([node.text() for node in reply.main.find_all("strong")], ["Scale down the gateway gw-one: capacity units from 4 to 2."])
         self.assertIn("This is the gateway gw-one in resource group rg-owner-real", reply.main.text())
         text = reply.main.text()
-        self.assertIn("This changes a real resource. Nothing is changed until you confirm here.", text)
+        self.assertIn("This changes a real resource.", text)
+        self.assertNotIn("Nothing is changed until you confirm here", text)
         self.assertEqual(text.count("This changes a real resource"), 1, "said once: the lead says it, and the notice under it does not say it again")
         self.assertEqual([p.text() for p in reply.main.find_all("p", class_="notice-title")], ["What could go wrong"], "the notice is titled by what it holds, the risk")
-        self.assertIn("Meternaut does not know what a lower number takes away", reply.main.find("div", class_="notice warning").text())
+        self.assertIn("It is not known what the lower number takes away", reply.main.find("div", class_="notice warning").text())
         self.assertNotIn("cannot be undone", reply.content, "the whole page, the foot included: this change can be undone")
         self.assertIn("You see this because you asked to approve a change to a real resource, and every change to a real resource asks once more.", reply.content, "the foot says what is true of this request")
         self.assertEqual((console.delegate.begins, console.delegate.finishes), ([], []))
@@ -1505,7 +1509,7 @@ class TheRealChangeAsksOnceMore(unittest.TestCase):
         self.assertNotIn("url", approve)
         self.assertEqual(decline["type"], "Action.OpenUrl")
         where = f"the {b.where.noun} {b.where.name} in resource group {b.where.group}"
-        self.assertEqual(ids["sure-text"]["text"], f"This changes a real resource: {where}. Nothing is changed until you press Yes.")
+        self.assertEqual(ids["sure-text"]["text"], f"This changes a real resource: {where}.")
         back, yes = ids["sure-actions"]["actions"]
         self.assertEqual((back["title"], yes["title"], yes["type"]), ("No, go back", "Yes, change it", "Action.OpenUrl"))
         self.assertNotIn("style", yes, "red is for what is lost for good: a change that can be undone does not show it")
@@ -1515,8 +1519,8 @@ class TheRealChangeAsksOnceMore(unittest.TestCase):
         letter = letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS)
         self.assertIn("Can be undone", letter.text)
         self.assertIn("Undo: Set capacity units to 4 again in the Azure portal. It does not bring back what the lower number cut off meanwhile. The page has the command.", letter.text)
-        self.assertIn("It uses your own permissions.", letter.text, "the words of the family say it once, and the letter does not add the sentence of the other families")
-        self.assertNotIn("It runs with your own permissions.", letter.text)
+        self.assertIn("The gateway is sent to Azure as it was read, with this change", letter.text, "the words of the family say what is sent, and the letter adds no sentence of the other families")
+        self.assertNotIn("own permissions", letter.text)
         self.assertIn("Review and decide: ", letter.text)
 
     def test_a_delete_that_cannot_be_undone_keeps_its_own_words_on_the_card_and_in_the_letter(self):
@@ -1695,18 +1699,17 @@ class TheUpgradeAsksTheSameRules(unittest.TestCase):
                     self.assertIsNone(new, "nothing was priced for the new numbers: no request is made for them")
                     self.assertEqual(world.store.plans_open(), [])
 
-    def test_a_request_that_was_closed_because_of_a_do_not_touch_mark_says_request_and_the_note_of_a_held_finding_keeps_the_words_that_say_note(self):
+    def test_a_request_that_was_closed_because_of_a_do_not_touch_mark_says_the_mark_and_the_note_of_a_held_finding_keeps_the_words_of_its_own(self):
         world = Real()
         plan = world.plan()
         world.store.note_put(NoteRecord(**DO_NOT_TOUCH))
         world.approvals.upgrade((OID,))
         closed = world.store.plan_get(plan.plan_id)
         b = shown(world, closed)
-        self.assertEqual((b.outcome.title, b.outcome.lines), ("Left alone", ("Meternaut closed this request, because a person marked the resource do-not-touch.", "Nothing was changed in Azure.")))
+        self.assertEqual((b.outcome.title, b.outcome.lines), ("Left alone", ("Closed: a person marked the resource do-not-touch.",)))
         note = replace(closed, family="advise", preconditions={**closed.preconditions, HELD: "unchecked"})  # the note of a held finding that was closed for the same reason keeps its reason that it was held
         self.assertEqual(brief_mod.taken_back_words(note, "left-alone"), brief_mod.TAKEN_BACK["left-alone"])
-        self.assertIn("closed this note", brief_mod.TAKEN_BACK["left-alone"])
-        self.assertNotIn("note", brief_mod.TAKEN_BACK["left-alone-request"])
+        self.assertEqual(brief_mod.TAKEN_BACK["left-alone"], "Closed: a person asked to leave this resource alone.")
         self.assertEqual(brief_mod.taken_back_words(closed, "changed"), brief_mod.TAKEN_BACK["changed"], "every other reason keeps its one sentence")
 
     def test_the_history_has_a_row_for_a_request_that_was_closed_for_a_mark_in_the_words_of_a_request_and_none_for_a_note_that_was_closed_the_same_way(self):
@@ -1716,11 +1719,11 @@ class TheUpgradeAsksTheSameRules(unittest.TestCase):
         world.approvals.upgrade((OID,))
         closed = world.store.plan_get(plan.plan_id)
         case = world.store.case_get(plan.case_id)
-        request_words = "Meternaut closed this request, because a person marked the resource do-not-touch."
+        request_words = "Closed: a person marked the resource do-not-touch."
         self.assertEqual(closed.preconditions["takenBack"], "left-alone")
         page = console_of(world, plan, case).get("/history").content
         self.assertIn(request_words, page, "people were asked about the request: its closing is a row, in the words of a request")
-        self.assertNotIn("closed this note", page)
+        self.assertNotIn(brief_mod.TAKEN_BACK["left-alone"], page)
         world.store.plan_put(replace(closed, family="advise", preconditions={**closed.preconditions, HELD: "unchecked"}))  # the note of a held finding, closed for the same mark
         page = console_of(world, plan, case).get("/history").content
         for words in (request_words, brief_mod.TAKEN_BACK["left-alone"], "request to look at a finding"):
@@ -1957,8 +1960,8 @@ class TheMeasurementOfAChangeIsSaidAsThePageSaysIt(unittest.TestCase):
                 b = brief_mod.build_brief(case, made, None, [], now=NOW, may_answer=True)
                 card = card_of(b)
                 self.assertEqual(cardcheck.check(card), [])
-                unknown = f"Meternaut does not know what a lower number takes away from what uses the {kind}."
-                looked = f"Azure Monitor shows {metric} at {value}, and Meternaut checked that no lock is on the {kind}."
+                unknown = f"It is not known what the lower number takes away from what uses the {kind}."
+                looked = f"Azure Monitor shows {metric} at {value}. No lock is on the {kind}."
                 self.assertEqual(b.risk.short, f"{unknown} {looked}")
                 self.assertTrue(b.risk.text.startswith(b.risk.short), "the short words are the first sentences of the whole risk: one text")
                 said_on_card = by_id(card)["risk"]["text"].replace("\\", "")
@@ -1969,25 +1972,25 @@ class TheMeasurementOfAChangeIsSaidAsThePageSaysIt(unittest.TestCase):
                 self.assertNotIn("...", said_on_card)
 
 
-class TheDoubtOfTheSecondAIIsSaidForTheChangeOfThisFamilyToo(unittest.TestCase):
-    def test_the_card_and_the_letter_say_what_the_second_ai_doubts_and_a_request_that_it_did_not_doubt_says_nothing_of_it(self):
+class TheObjectionOfTheSecondReviewIsSaidForTheChangeOfThisFamilyToo(unittest.TestCase):
+    def test_the_card_and_the_letter_say_what_the_second_review_objects_to_and_a_request_that_it_did_not_object_to_says_nothing_of_it(self):
         world = Real()
         plan = world.plan()
         doubt = "A monthly batch job may still need the larger size."
-        said = f'The second AI says: "{doubt}"'
+        said = f'Objection: "{doubt}"'
         case = world.store.case_get(plan.case_id)
         doubted, quiet = replace(case, objections=(doubt,), learned={"skeptic": "agree"}), replace(case, objections=(), learned={"skeptic": "agree"})
         b = brief_mod.build_brief(doubted, plan, None, [], now=NOW, may_answer=True)
-        self.assertEqual((b.family, b.doubt, "The second AI agreed, with a caution." in b.confidence.because), (SETTING, doubt, True))
+        self.assertEqual((b.family, b.doubt, "A second review agreed, with a caution." in b.confidence.because), (SETTING, doubt, True))
         on_card = by_id(card_of(b))["risk"]["text"].replace("\\", "")
         in_letter = next(line for line in letters.approval_letter(plan, doubted, PERSON, BASE, NOW, CONTACTS).text.splitlines() if line.startswith("What could go wrong: "))
         for where, text in (("card", on_card), ("letter", in_letter)):
             self.assertTrue(text.endswith(f" {said}"), f"{where}: {text}")
             self.assertEqual(text.count(said), 1, where)
-            self.assertIn(f"Meternaut checked that no lock is on the gateway. {said}", text, f"{where}: the doubt follows what was measured")
+            self.assertIn(f"No lock is on the gateway. {said}", text, f"{where}: the doubt follows what was measured")
         none = brief_mod.build_brief(quiet, plan, None, [], now=NOW, may_answer=True)
-        self.assertNotIn("The second AI says", by_id(card_of(none))["risk"]["text"])
-        self.assertNotIn("The second AI says", letters.approval_letter(plan, quiet, PERSON, BASE, NOW, CONTACTS).text)
+        self.assertNotIn("Objection", by_id(card_of(none))["risk"]["text"])
+        self.assertNotIn("Objection", letters.approval_letter(plan, quiet, PERSON, BASE, NOW, CONTACTS).text)
 
 
 if __name__ == "__main__":

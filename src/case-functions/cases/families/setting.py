@@ -161,7 +161,7 @@ def aim_of(plan: PlanRecord) -> tuple[list[Aim], str]:
     try:
         aims = aims_of(tuple(proposals.Setting(i.get("path"), i.get("from"), i.get("to")) for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)))
     except Cannot as error:
-        raise Stop("a number of the request is not a count of units, which is all that Meternaut lowers" if error.key == "not-a-count"
+        raise Stop("a number of the request is not a count of units, and only counts of units are lowered" if error.key == "not-a-count"
                    else "the request names a change of a number that Meternaut does not make") from error
     if len(aims) != len(items) or not isinstance(api, str) or not calls.RELEASED.fullmatch(api):
         raise Stop("the request names a change of a number that Meternaut does not make")
@@ -414,7 +414,7 @@ class ChangeSetting(Family):
             answer = env.azure.write(self.call(), located.url(), body, {"If-Match": etag} if etag else None)  # the reading and the write are one: a change in between is refused (412), and so is a resource that is gone
         except HttpError as error:
             if error.status == 412:
-                raise Stop(f"the {words.plan_kind(plan)} changed while Meternaut was about to change it") from error
+                raise Stop(f"the {words.plan_kind(plan)} changed just before the change was made") from error
             raise
         env.kept["sent"] = kept_of(body)
         return answer

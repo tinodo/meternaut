@@ -276,7 +276,7 @@ class WhatRemainsAndHowItIsChecked(unittest.TestCase):
         self.assertEqual(ratio("r1", 4, 60).rows["r1"].said, {"from": 60.0, "to": 4.0, "on": "units"}, "and is not kept")
         box.evidence["r1"]["limits"] = {"units": {"lowest": 5}}
         self.assertEqual(ratio("r1", 6, 60).rows["r1"].said, {"from": 60.0, "to": 6.0, "on": "units", "lowest": 5}, "a bound that the page does not give is not kept")
-        self.assertTrue(pricing.WHY["range"].startswith("No saving was worked out") and pricing.WHY["range"].endswith("."))
+        self.assertTrue(pricing.WHY["range"].startswith("No saving is worked out") and pricing.WHY["range"].endswith("."))
         refused = {pricing.KEY: {"action": "reduce", "missing": "range"}}
         self.assertEqual((pricing.missing(refused), pricing.refused(refused)), (pricing.WHY["range"], True))
 
@@ -557,7 +557,7 @@ class WhenTheRateIsTheBase(unittest.TestCase):
         found = pricing.saved(facts)
         self.assertEqual((pricing.point(facts), found.high, found.level), (30.0, 60.0, pricing.SCENARIO))
         self.assertEqual(found.basis, "At the rate of a typical day, this resource costs about $30.00 a month for what the change would remove. That comes from your bill. "
-                                      "The cost of this resource has changed over the days that the figure counts, so the figure is less certain. The saving could be anywhere from $30.00 to $60.00 a month, and Meternaut counts the low end.")
+                                      "The cost of this resource has changed over the days that the figure counts, so the figure is less certain. The saving is between $30.00 and $60.00 a month; $30.00 is counted.")
 
     def test_the_digest_of_a_group_is_the_sum_of_the_rates_of_its_resources_and_the_youngest_life(self):
         change = pricing.parse(block("remove", effect("r1", ("m1",)), effect("r2", ("m2",))))
@@ -608,7 +608,7 @@ class WhenTheRateIsTheBase(unittest.TestCase):
         facts, found = self.figure(row)
         self.assertEqual((pricing.point(facts), found.level), (315.0, pricing.SCENARIO), "315 is under three quarters of 510")
         self.assertEqual(found.basis, "At the lower of the rates of the last 7 days and the time since it began, this resource costs about $315 a month for what the change would remove. That comes from your bill. "
-                                      "The cost of this resource has changed over the days that the figure counts, so the figure is less certain. The saving could be anywhere from $315 to $510 a month, and Meternaut counts the low end.")
+                                      "The cost of this resource has changed over the days that the figure counts, so the figure is less certain. The saving is between $315 and $510 a month; $315 is counted.")
 
     def test_a_figure_is_expected_only_when_it_follows_from_the_bill_alone(self):
         def found(**more):
@@ -701,15 +701,15 @@ class TheQuantityOfAMeter(unittest.TestCase):
                                              self.price({"form": "quantity", "from": 1440, "to": 720}), "r1")}
         found = pricing.saved(facts)
         self.assertEqual((found.low, found.level), (100.8, pricing.SCENARIO))
-        self.assertEqual(found.basis, "At the rate of the last 7 days this resource costs about $202 a month for what the change would shrink. The bill shows 1,440 hours of it in the last 30 days, and Meternaut checked that number against the bill. "
-                                      "The AI says the change would lower that to 720 hours, which takes away 50 percent of it, and Meternaut did not check that.")
+        self.assertEqual(found.basis, "At the rate of the last 7 days this resource costs about $202 a month for what the change would shrink. The bill shows 1,440 hours of it in the last 30 days. "
+                                      "The change lowers that to 720 hours, which takes away 50 percent of it.")
         for unit in ("<b>hours</b>", "a" * 25, "hours\n"):
             with self.subTest(unit=unit):
                 price = {**facts[pricing.KEY]["price"], "unit": unit}
                 self.assertNotIn(unit.strip(), pricing.saved({pricing.KEY: {"action": "reduce", "price": price}}).basis, "a unit that is not a plain word is never put into a sentence")
         bare = {key: value for key, value in facts[pricing.KEY]["price"].items() if key != "unit"}
         self.assertTrue(pricing.saved({pricing.KEY: {"action": "reduce", "price": bare}}).basis.startswith(
-            "At the rate of the last 7 days this resource costs about $202 a month for what the change would shrink. The bill shows 1,440 of it in the last 30 days, and Meternaut checked that number against the bill. The AI says the change would lower that to 720,"))
+            "At the rate of the last 7 days this resource costs about $202 a month for what the change would shrink. The bill shows 1,440 of it in the last 30 days. The change lowers that to 720,"))
 
     def test_the_quantity_has_its_words_for_a_unit_of_one_for_many_and_for_a_meter_that_began_inside_the_window(self):
         self.assertEqual([pricing.billed(1440, "1 Hour"), pricing.billed(1, "1 Hour"), pricing.billed(0, "1 Hour"), pricing.billed(1440, "100 GB/Month"), pricing.billed(1440, None), pricing.billed(2.5, "<b>x</b>")],
@@ -756,15 +756,15 @@ class TheQuantityOfAMeter(unittest.TestCase):
         one = pricing.digest(change, self.price({"form": "quantity", "from": 1440, "to": 0}), "r1")
         six = pricing.saved({pricing.KEY: pricing.combine([one] * 6, 6)}).basis
         self.assertEqual(six, "At the rate of the last 7 days these 6 resources cost about $1,210 a month for what the change would shrink. "
-                              "The bill shows 8,640 hours of it in the last 30 days, 1,440 hours for each of them, and Meternaut checked that number against the bill. "
-                              "The AI says the change would lower that to 0 hours, which takes away all of it, and Meternaut did not check that.")
+                              "The bill shows 8,640 hours of it in the last 30 days (1,440 hours for each of them). "
+                              "The change lowers that to 0 hours, which takes away all of it.")
         three = pricing.saved({pricing.KEY: pricing.combine([one] * 3, 7)}).basis
         self.assertTrue(three.startswith("At the rate of the last 7 days, 3 of the 7 resources cost about $605 a month for what the change would shrink. "
-                                         "The bill shows 4,320 hours of it in the last 30 days, 1,440 hours for each of them, "), three)
+                                         "The bill shows 4,320 hours of it in the last 30 days (1,440 hours for each of them). "), three)
         half = {**one, "price": {**one["price"], "to": 720.0}}
         halved = pricing.saved({pricing.KEY: pricing.combine([half] * 2, 2)}).basis
-        self.assertIn("The bill shows 2,880 hours of it in the last 30 days, 1,440 hours for each of them,", halved)
-        self.assertIn("would lower that to 1,440 hours, which takes away 50 percent of it", halved)
+        self.assertIn("The bill shows 2,880 hours of it in the last 30 days (1,440 hours for each of them).", halved)
+        self.assertIn("The change lowers that to 1,440 hours, which takes away 50 percent of it", halved)
         less = {**one, "price": {**one["price"], "from": 720.0}}
         unequal = pricing.saved({pricing.KEY: pricing.combine([one, one, less], 3)}).basis
         self.assertNotIn("The bill shows", unequal)
@@ -777,11 +777,11 @@ class TheQuantityOfAMeter(unittest.TestCase):
         same = {"lowUsd": 66.67, "highUsd": 66.67, "billUsd": 100.0, "weekUsd": 100.0, "lines": 1, "resources": 1}
         ratio = {"action": "reduce", "price": {**same, "form": "ratio", "from": 12.0, "to": 4.0, "on": "units"}}
         text = pricing.saved({pricing.KEY: pricing.combine([ratio] * 6, 6)}).basis
-        self.assertIn("The tools read units as 12 on each of them, and Meternaut checked that. The AI says the change would lower it to 4 on each of them, which takes away 67 percent of it. "
-                      "Meternaut did not check that. Nor did it check that the charge falls in step with units.", text)
+        self.assertIn("Azure shows units as 12 on each of them. The change lowers it to 4 on each of them, which takes away 67 percent of it. "
+                      "The charge is assumed to fall in step with units.", text)
         days = {"action": "schedule", "price": {**same, "form": "share_of_days", "days": 5, "span": 7}}
         text = pricing.saved({pricing.KEY: pricing.combine([days] * 6, 6)}).basis
-        self.assertIn("The AI says each is needed 5 days of every 7, so the change would turn each off on 2 of every 7 days, which takes away 29 percent of it.", text)
+        self.assertIn("Assumed: each is needed 5 days of every 7, so the change turns each off on 2 of every 7 days, which takes away 29 percent of it.", text)
 
     def test_the_digest_keeps_the_days_that_the_meter_was_read_and_the_basis_says_them(self):
         box = shown(meters={"m1": billed_units(usd=94.08, quantity=672.0, days=14)}, evidence={"r1": {"properties": {"units": 4}}})
@@ -789,10 +789,10 @@ class TheQuantityOfAMeter(unittest.TestCase):
         digest = pricing.digest(change, pricing.price(change, ("r1",), box, {"r1": 94.08}, None, lambda text: text), "r1")
         self.assertEqual(digest["price"]["read"], 14)
         basis = pricing.saved({pricing.KEY: digest}).basis
-        self.assertIn("The bill shows 672 hours of it in the last 14 days, and Meternaut checked", basis)
+        self.assertIn("The bill shows 672 hours of it in the last 14 days. The change lowers that to 0 hours", basis)
         self.assertNotIn("30 days", basis)
         older = {**digest, "price": {key: value for key, value in digest["price"].items() if key != "read"}}
-        self.assertIn("The bill shows 672 hours of it, and Meternaut checked", pricing.saved({pricing.KEY: older}).basis, "a digest made before it kept the days does not guess them")
+        self.assertIn("The bill shows 672 hours of it. The change lowers that to 0 hours", pricing.saved({pricing.KEY: older}).basis, "a digest made before it kept the days does not guess them")
         (seen,) = pricing.view(change, pricing.price(change, ("r1",), box, {"r1": 94.08}, None, lambda text: text), box.meters, lambda word: word, 6, ())["effects"]
         self.assertFalse({"read", "charge"} & set(seen), "the second AI is shown what it was shown before")
 
@@ -840,7 +840,7 @@ class TheAlternative(unittest.TestCase):
             with self.subTest(retail=retail):
                 found = self.priced(box=self.box(retail=retail))
                 self.assertEqual((found.rows, found.why), ({}, {"r1": "listed"}))
-        self.assertIn("does not know the list price of the current meter", pricing.WHY["listed"])
+        self.assertIn("the list price of the current meter is unknown", pricing.WHY["listed"])
         self.assertEqual(self.priced(box=shown(meters={"m1": billed_units(usd=60.0, quantity=600.0, words=COMPUTE)}, prices=LISTED, offers={"m1": {"p1"}})).why, {"r1": "listed"}, "a toolbox with no such register")
 
     def test_a_bill_that_pays_above_list_counts_the_same_share_of_the_meter_like_for_like_and_the_low_end_is_the_dearer_of_the_two_prices(self):
@@ -955,29 +955,29 @@ class TheAlternative(unittest.TestCase):
         self.assertEqual(pricing.point(facts), 22.5)
         json.dumps(facts)
 
-    def test_the_basis_of_a_switch_says_what_the_bill_pays_now_what_the_alternative_would_cost_for_the_same_use_and_that_nobody_checked_that_it_fits(self):
+    def test_the_basis_of_a_switch_says_what_the_bill_pays_now_what_the_alternative_would_cost_for_the_same_use_and_what_is_still_to_confirm(self):
         self.assertEqual(pricing.saved(self.facts(retail=0.1)).basis,
                          "At the rate of the last 7 days this resource costs about $60.00 a month for Fixed Hours. At list prices, a switch to Small would cost about $37.50 a month for the same use, so it would save about $22.50 a month. "
-                         "Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs.", "the bill pays list prices: one figure")
+                         "Still to confirm: whether this resource can be switched to it and has what it needs.", "the bill pays list prices: one figure")
         self.assertEqual(pricing.saved(self.facts()).basis,
                          "At the rate of the last 7 days this resource costs about $60.00 a month for Fixed Hours. A switch to Small would cost about $37.50 a month for the same use, so it would save about $22.50 a month. "
-                         "Your bill pays about 80 percent of the list price of Fixed Hours. Meternaut prices Small both at its list price and at 80 percent of it. "
-                         "Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs. "
-                         "The saving could be anywhere from $22.50 to $30.00 a month, and Meternaut counts the low end.")
+                         "Your bill pays about 80 percent of the list price of Fixed Hours. Small is priced both at its list price and at 80 percent of it. "
+                         "Still to confirm: whether this resource can be switched to it and has what it needs. "
+                         "The saving is between $22.50 and $30.00 a month; $22.50 is counted.")
         good = self.facts()[pricing.KEY]
         without = {key: value for key, value in good["price"].items() if key != "ratio"}
         self.assertEqual(pricing.saved({pricing.KEY: {**good, "price": without}}).basis,
                          "At the rate of the last 7 days this resource costs about $60.00 a month for Fixed Hours. A switch to Small would cost about $37.50 a month for the same use, so it would save about $22.50 a month. "
-                         "Meternaut prices Small both at list prices and at the same share of the list prices that your bill pays. "
-                         "Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs. "
-                         "The saving could be anywhere from $22.50 to $30.00 a month, and Meternaut counts the low end.", "a digest that holds no ratio says no one share")
+                         "Small is priced both at list prices and at the same share of the list prices that your bill pays. "
+                         "Still to confirm: whether this resource can be switched to it and has what it needs. "
+                         "The saving is between $22.50 and $30.00 a month; $22.50 is counted.", "a digest that holds no ratio says no one share")
 
     def test_a_digest_made_before_the_names_says_another_price_of_the_same_service_and_never_invents_a_name_or_a_cost(self):
         good = self.facts(retail=0.1)[pricing.KEY]
         old = {**good, "price": {key: value for key, value in good["price"].items() if key not in ("to", "now", "afterUsd")}}
         self.assertEqual(pricing.saved({pricing.KEY: old}).basis,
                          "At the rate of the last 7 days this resource costs about $60.00 a month for what would be switched. At list prices, a switch to another price of the same service would save about $22.50 a month. "
-                         "Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs.")
+                         "Still to confirm: whether this resource can be switched to it and has what it needs.")
         self.assertEqual(pricing.ends({pricing.KEY: old}), ("", ""))
         self.assertEqual(pricing.ends(self.facts(retail=0.1)), ("Fixed Hours", "Small"))
         for bad in (-1.0, float("nan"), float("inf"), "37.5", None, True):
@@ -992,10 +992,10 @@ class TheAlternative(unittest.TestCase):
                 self.assertNotIn("<b>", pricing.saved({pricing.KEY: said}).basis)
         self.assertEqual(pricing.ends({pricing.KEY: {**good, "price": {**good["price"], "form": "mixed"}}}), ("", ""), "only a switch has two ends")
 
-    def test_the_sentence_that_nobody_checked_that_the_alternative_fits_reaches_the_card_and_the_letter_whole(self):
+    def test_the_sentence_that_says_what_is_still_to_confirm_of_the_alternative_reaches_the_card_and_the_letter_whole(self):
         note = pricing.saved(self.facts()).basis
         shown_to_a_person = stake.stake_of_figure(Figure("save", "Could save", 22.5, "Scenario", note))
-        said = "Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs."
+        said = "Still to confirm: whether this resource can be switched to it and has what it needs."
         self.assertIn(said, cards.md(shown_to_a_person.note, stake.NOTE_CHARS))
         self.assertIn(said, letters._data(shown_to_a_person.note, stake.LINE_CHARS))
 
@@ -1006,7 +1006,7 @@ class TheAlternative(unittest.TestCase):
                 without = {name: item for name, item in good["price"].items() if name != key}
                 basis = pricing.saved({pricing.KEY: {**good, "price": {**good["price"], key: value}}}).basis
                 self.assertEqual(basis, pricing.saved({pricing.KEY: {**good, "price": without}}).basis)
-                self.assertIn("Meternaut did not check whether this resource can be switched to it", basis)
+                self.assertIn("Still to confirm: whether this resource can be switched to it", basis)
         self.assertNotIn("ratio", pricing.saved({pricing.KEY: {**good, "price": {**good["price"], "ratio": 0.0}}}).basis)
 
     def test_the_figure_of_a_switch_is_refused_when_what_it_rests_on_is_not_as_it_should_be(self):
@@ -1054,11 +1054,11 @@ class TheAlternative(unittest.TestCase):
 
     def test_the_basis_of_a_switch_says_how_old_the_list_is_in_one_fact_and_a_figure_from_a_read_or_a_copy_of_today_says_nothing_of_it(self):
         head = "At the rate of the last 7 days this resource costs about $60.00 a month for Fixed Hours. "
-        tail = ("Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs. "
-                "The saving could be anywhere from $22.50 to $30.00 a month, and Meternaut counts the low end.")
+        tail = ("Still to confirm: whether this resource can be switched to it and has what it needs. "
+                "The saving is between $22.50 and $30.00 a month; $22.50 is counted.")
         self.assertEqual(pricing.saved(self.facts(ages={"m1": 10})).basis,
                          head + "A switch to Small would cost about $37.50 a month for the same use, so it would save about $22.50 a month. "
-                         "Your bill pays about 80 percent of the list price of Fixed Hours as it was 10 days ago. Meternaut prices Small both at its list price and at 80 percent of it. " + tail)
+                         "Your bill pays about 80 percent of the list price of Fixed Hours as it was 10 days ago. Small is priced both at its list price and at 80 percent of it. " + tail)
         self.assertEqual(pricing.saved(self.facts()).basis, pricing.saved(self.facts(ages={})).basis, "a read of the list, or a copy of today, says nothing")
         self.assertNotIn(" ago", pricing.saved(self.facts()).basis)
         self.assertIn("as it was 1 day ago.", pricing.saved(self.facts(ages={"m1": 1})).basis, "one day, in the singular")
@@ -1069,7 +1069,7 @@ class TheAlternative(unittest.TestCase):
         # A digest that holds no share says no one share, and still how old the list is.
         good = self.facts(ages={"m1": 10})[pricing.KEY]
         without = {key: value for key, value in good["price"].items() if key != "ratio"}
-        self.assertIn("Meternaut prices Small both at list prices and at the same share of the list prices that your bill pays, as they were 10 days ago. ", pricing.saved({pricing.KEY: {**good, "price": without}}).basis)
+        self.assertIn("Small is priced both at list prices and at the same share of the list prices that your bill pays, as they were 10 days ago. ", pricing.saved({pricing.KEY: {**good, "price": without}}).basis)
 
     def test_a_digest_that_holds_an_age_that_is_no_age_or_that_a_digest_made_before_it_does_not_hold_says_nothing_of_how_old_the_list_is(self):
         good = self.facts(ages={"m1": 10})[pricing.KEY]
@@ -1083,7 +1083,7 @@ class TheAlternative(unittest.TestCase):
         found, joined = self.together([self.switched(n) for n in (1, 2, 3)], (60.0, 60.24, 67.5), ages={"m1": 10, "m2": 3})
         self.assertEqual([found.rows[handle].said.get("listAge") for handle in ("r1", "r2", "r3")], [10, 3, None])
         self.assertEqual((joined["form"], joined["listAge"]), ("alternative", 10))
-        self.assertIn("Meternaut prices Small both at list prices and at the same share of the list prices that your bill pays, as they were up to 10 days ago. ", pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis)
+        self.assertIn("Small is priced both at list prices and at the same share of the list prices that your bill pays, as they were up to 10 days ago. ", pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis)
         for ages in ({}, {"m1": 0}):
             self.assertNotIn("listAge", self.together([self.switched(n) for n in (1, 2)], (60.0, 60.0), ages=ages)[1])
         _, same = self.together([self.switched(n) for n in (1, 2)], (60.0, 60.0), ages={"m1": 10, "m2": 10})
@@ -1105,7 +1105,7 @@ class TheAlternative(unittest.TestCase):
         self.assertIn(said, cards.md(shown_to_a_person.note, stake.NOTE_CHARS))
         self.assertIn(said, letters._data(shown_to_a_person.note, stake.LINE_CHARS))
 
-    def test_a_group_that_switches_to_the_same_alternative_at_bill_rates_that_differ_keeps_the_rule_and_says_no_one_rate_and_still_that_features_were_not_checked(self):
+    def test_a_group_that_switches_to_the_same_alternative_at_bill_rates_that_differ_keeps_the_rule_and_says_no_one_rate_and_what_is_still_to_confirm(self):
         found, joined = self.together([self.switched(n) for n in (1, 2, 3)], (60.0, 60.24, 67.5))
         # 600 hours at 0.0625 cost 37.50 at list prices alone, and half of the bill like for like: 60 - 37.50 = 22.50 to 30 at 0.8 of list; 60.24 - 37.50 = 22.74 to 30.12 at 0.8032; 67.50 - 37.50 = 30 to 33.75 at 0.9
         self.assertEqual([(found.rows[handle].low, found.rows[handle].high, found.rows[handle].said["ratio"]) for handle in ("r1", "r2", "r3")], [(22.5, 30.0, 0.8), (22.74, 30.12, 0.8032), (30.0, 33.75, 0.9)])
@@ -1113,9 +1113,9 @@ class TheAlternative(unittest.TestCase):
                          ("alternative", "p1", 0.0625, False, 75.24, 93.87, 3, 3))
         self.assertEqual(pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis,
                          "At the rate of the last 7 days these 3 resources cost about $188 a month for Fixed Hours. A switch to Small would save about $75.24 a month. "
-                         "Meternaut prices Small both at list prices and at the same share of the list prices that your bill pays. "
-                         "Meternaut did not check whether these resources can be switched to it, or whether it has what they need. "
-                         "The saving could be anywhere from $75.24 to $93.87 a month, and Meternaut counts the low end.")
+                         "Small is priced both at list prices and at the same share of the list prices that your bill pays. "
+                         "Still to confirm: whether these resources can be switched to it and have what they need. "
+                         "The saving is between $75.24 and $93.87 a month; $75.24 is counted.")
 
     def test_what_a_switch_would_cost_is_said_only_when_it_adds_up_so_a_credit_on_the_resource_says_the_saving_alone_and_a_resource_without_one_says_both(self):
         plain = billed_units(usd=60.0, quantity=600.0, words=COMPUTE)
@@ -1128,7 +1128,7 @@ class TheAlternative(unittest.TestCase):
                 facts = {pricing.KEY: pricing.digest(change, found, "r1")}
                 self.assertEqual((facts[pricing.KEY]["price"]["lowUsd"], facts[pricing.KEY]["price"]["afterUsd"]), (saved, 37.5), "600 hours at 0.0625 are 37.50, with or without the credit")
                 self.assertEqual(pricing.saved(facts).basis, "At the rate of the last 7 days this resource costs about $60.00 a month for Fixed Hours. At list prices, a switch to Small " + middle +
-                                 " Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs.")
+                                 " Still to confirm: whether this resource can be switched to it and has what it needs.")
 
     def test_resources_with_opposite_trends_say_the_saving_alone_because_each_has_its_own_lowest_rate_and_what_is_paid_less_what_remains_is_not_the_saving(self):
         up, down = shaped("r1", [float(n) for n in range(1, 21)]), shaped("r2", [float(n) for n in range(20, 0, -1)])
@@ -1142,7 +1142,7 @@ class TheAlternative(unittest.TestCase):
         self.assertEqual((joined["price"]["weekUsd"], joined["price"]["sinceUsd"], joined["price"]["lowUsd"], joined["price"]["afterUsd"]), (630.0, 630.0, 261.0, 174.0))
         self.assertEqual(pricing.saved({pricing.KEY: joined}).basis,
                          "At the rate of the last 7 days these 2 resources cost about $630 a month for Fixed Hours. At list prices, a switch to Light Hours would save about $261 a month. "
-                         "Meternaut did not check whether these resources can be switched to it, or whether it has what they need. The saving could be anywhere from $261 to $495 a month, and Meternaut counts the low end.")
+                         "Still to confirm: whether these resources can be switched to it and have what they need. The saving is between $261 and $495 a month; $261 is counted.")
 
     def test_what_remains_is_carried_into_the_group_only_when_every_resource_has_it_and_a_digest_made_before_it_says_the_saving_alone(self):
         found, joined = self.together([self.switched(n) for n in (1, 2)], (60.0, 60.0))
@@ -1191,7 +1191,7 @@ class TheAlternative(unittest.TestCase):
                 clauses += 1
         self.assertGreater(clauses, 2000, "what remains is said in most cases, and in none that does not add up as printed")
 
-    def test_the_sentence_that_the_alternative_has_not_been_checked_for_features_is_on_the_basis_of_every_figure_that_rests_on_one_whatever_the_form_of_the_group(self):
+    def test_the_sentence_that_says_what_is_still_to_confirm_of_the_alternative_is_on_the_basis_of_every_figure_that_rests_on_one_whatever_the_form_of_the_group(self):
         def assumed(number, low):
             return effect(f"r{number}", (f"m{number}",), {"form": "assumed", "low": low, "high": 0.9})
 
@@ -1201,7 +1201,7 @@ class TheAlternative(unittest.TestCase):
                 _, joined = self.together(effects, (60.0, 60.24))
                 self.assertEqual((joined["form"], joined.get("switched")), ("mixed", switched))
                 basis = pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis
-                self.assertEqual("Meternaut did not check whether the resources can be switched to the alternatives" in basis, switched is not None, basis)
+                self.assertEqual("Still to confirm: whether the resources can be switched to the alternatives" in basis, switched is not None, basis)
                 self.assertIn("Each part of it has its own rule for what would remain.", basis)
 
     def test_a_group_of_resources_that_are_each_a_mix_still_counts_the_bill_lines_that_rest_on_an_alternative(self):
@@ -1216,7 +1216,7 @@ class TheAlternative(unittest.TestCase):
         self.assertEqual([found.rows[handle].form for handle in ("r1", "r2")], ["mixed", "mixed"])
         joined = pricing.combine([pricing.digest(change, found, handle) for handle in ("r1", "r2")], 2)["price"]
         self.assertEqual((joined["form"], joined.get("switched"), joined["lines"]), ("mixed", 2, 4))
-        self.assertIn("Meternaut did not check whether the resources can be switched to the alternatives, or whether those have what the resources need.", pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis)
+        self.assertIn("Still to confirm: whether the resources can be switched to the alternatives and have what they need.", pricing.saved({pricing.KEY: {"action": "switch", "price": joined}}).basis)
 
     def test_one_resource_with_two_switched_meters_keeps_the_rule_when_they_go_to_the_same_alternative_and_has_the_sentence_when_they_do_not(self):
         second = ("Example Compute", "Standard Tier", "Other Hours", "OnDemand", "Usage", "1 Hour")
@@ -1232,7 +1232,7 @@ class TheAlternative(unittest.TestCase):
                 if form == "alternative":
                     self.assertEqual((row.said, row.away), ({"offer": "p1", "list": 0.0625}, (0.375, 0.5)), "no one rate and no one name for the target, and the widest range of what goes away")
                 # A figure of one resource says "this resource" and "those prices", as the figure of one alternative says "this resource" and "it" (it said "the resources" and "the alternatives" of a resource that is one).
-                said = "Meternaut did not check whether this resource can be switched to it" if form == "alternative" else "Meternaut did not check whether this resource can be switched to what those prices are for"
+                said = "Still to confirm: whether this resource can be switched to it" if form == "alternative" else "Still to confirm: whether this resource can be switched to what those prices are for"
                 self.assertIn(said, pricing.saved({pricing.KEY: digest}).basis)
 
     def test_the_skeptic_is_shown_the_alternative_by_its_words_after_the_check_of_the_tools_its_prices_and_what_remains_and_never_a_word_that_fails_the_check(self):
@@ -1273,7 +1273,7 @@ class TheAlternative(unittest.TestCase):
         box = self.box()
         self.assertEqual(pricing.price(change, ("r1",), box, {"r1": 60.0}, None, lambda word: None).why, {"r1": "alternative"}, "the check of the tools lets no word of the alternative through")
         self.assertEqual(pricing.price(change, ("r1",), box, {"r1": 60.0}, None).why, {"r1": "alternative"}, "without that check no word can be kept")
-        self.assertIn("cannot name it in plain words", pricing.WHY["alternative"])
+        self.assertIn("it has no plain name", pricing.WHY["alternative"])
 
     def test_the_target_is_named_by_the_meter_of_its_line_and_by_its_sku_when_the_bill_has_that_meter_name_already_and_the_bill_is_named_when_its_word_is_plain(self):
         change = pricing.parse(switch())
@@ -1391,7 +1391,8 @@ class TheSwitchThatDropsACharge(unittest.TestCase):
                 self.assertEqual((digest["price"]["form"], digest["price"]["away"], "gone" in digest["price"]), ("assumed", [1.0, 1.0], False))
                 saved = pricing.saved({pricing.KEY: digest})
                 self.assertEqual((saved.low, saved.high, saved.level), (410.4, 410.4, pricing.SCENARIO), "the bill does not say that the other price has no such charge: it is never Expected")
-                self.assertIn("The AI assumes that 100 percent of that would go away. That is the AI's own assumption, and Meternaut did not check it.", saved.basis)
+                self.assertIn("Assumed: 100 percent of that goes away.", saved.basis)
+                self.assertNotIn("own assumption", saved.basis)
 
     def test_none_is_what_a_removal_does_and_stays_no_form_of_a_reduction_a_schedule_or_a_commitment(self):
         for action in ("reduce", "schedule", "commit"):
@@ -1449,29 +1450,30 @@ class TheSwitchThatDropsACharge(unittest.TestCase):
         one, by = self.seen(self.BASE_TO_LITE, self.EXTRA_GONE, spare_gone, box=both, limit=2)
         self.assertEqual({meter: line.get("remains") for meter, line in by.items()}, {"m1": None, "m2": [0.0, 0.0]}, "two of the three lines are shown, and the one of them that goes away says so")
 
-    def test_a_figure_of_one_resource_that_rests_on_a_switch_and_on_a_charge_that_goes_away_says_what_each_part_rests_on_and_what_nobody_checked(self):
-        # The last sentence said "switched to that price, or whether it has what this resource needs": a price has nothing. What is checked for is what the price is for, the tier or size that it belongs to.
+    def test_a_figure_of_one_resource_that_rests_on_a_switch_and_on_a_charge_that_goes_away_says_what_each_part_rests_on_and_what_is_still_to_confirm(self):
+        # The last sentence said "switched to that price, or whether it has what this resource needs": a price has nothing. What is to be confirmed is what the price is for, the tier or size that it belongs to.
         self.assertEqual(self.basis(self.BASE_TO_LITE, self.EXTRA_GONE),
                          "At the rate of the last 7 days this resource costs about $410 a month for what the change would shrink. One of its 2 charges would be switched to another price. "
-                         "Meternaut took that price from the price list and compared it with the bill like for like. For the other charge, the AI says that it would go away in full, and Meternaut did not check that. "
-                         "Meternaut did not check whether this resource can be switched to what that price is for, or whether that has what this resource needs.")
+                         "That price comes from the price list and is compared with the bill like for like. For the other charge, it is assumed to go away in full. "
+                         "Still to confirm: whether this resource can be switched to what that price is for and has what it needs.")
         self.assertIn("this gateway costs about $410 a month", self.basis(self.BASE_TO_LITE, self.EXTRA_GONE, noun="gateway"))
-        self.assertIn("whether this gateway can be switched to what that price is for, or whether that has what this gateway needs.", self.basis(self.BASE_TO_LITE, self.EXTRA_GONE, noun="gateway"))
+        self.assertIn("whether this gateway can be switched to what that price is for and has what it needs.", self.basis(self.BASE_TO_LITE, self.EXTRA_GONE, noun="gateway"))
 
-    def test_the_words_follow_how_many_charges_are_switched_how_many_are_left_and_what_the_ai_says_of_them(self):
+    def test_the_words_follow_how_many_charges_are_switched_how_many_are_left_and_what_is_assumed_of_them(self):
         both = self.box(retail={"m1": 0.29, "m2": 0.14}, offers={"m1": {"p1"}, "m2": {"p2"}}, spare=True)
-        plural = ("Meternaut took those prices from the price list and compared each with the bill like for like.",
-                  "Meternaut did not check whether this resource can be switched to what those prices are for, or whether those have what this resource needs.")
+        plural = ("Those prices come from the price list and are compared with the bill like for like.",
+                  "Still to confirm: whether this resource can be switched to what those prices are for and has what it needs.")
         two = self.basis(self.BASE_TO_LITE, self.EXTRA_TO_LITE, box=both)
-        self.assertIn("Each of its 2 charges would be switched to another price. " + plural[0] + " " + plural[1], two, "nothing is left over, and nothing is said of the AI's word")
+        self.assertIn("Each of its 2 charges would be switched to another price. " + plural[0] + " " + plural[1], two, "nothing is left over, and nothing is said of what is assumed")
+        self.assertNotIn("assumed", two)
         self.assertNotIn("the AI", two)
         half = effect("r1", ("m3",), {"form": "assumed", "low": 0.5, "high": 0.5})
-        self.assertIn("2 of its 3 charges would be switched to another price. " + plural[0] + " For the other charge, the AI assumes how much would go away, and Meternaut did not check that. " + plural[1],
-                      self.basis(self.BASE_TO_LITE, self.EXTRA_TO_LITE, half, box=both), "a share that is not all of it is the AI's assumption, and the sentence does not say that it all goes")
+        self.assertIn("2 of its 3 charges would be switched to another price. " + plural[0] + " For the other charge, how much goes away is assumed. " + plural[1],
+                      self.basis(self.BASE_TO_LITE, self.EXTRA_TO_LITE, half, box=both), "a share that is not all of it is assumed, and the sentence does not say that it all goes")
         spare_gone = effect("r1", ("m3",), {"form": "none"})
-        self.assertIn("One of its 3 charges would be switched to another price. Meternaut took that price from the price list and compared it with the bill like for like. For the other 2 charges, the AI says that "
-                      "they would go away in full, and Meternaut did not check that.", self.basis(self.BASE_TO_LITE, self.EXTRA_GONE, spare_gone, box=both))
-        self.assertIn("For the other charge, the AI assumes how much would go away,", self.basis(self.BASE_TO_LITE, effect("r1", ("m2",), {"form": "assumed", "low": 0.0, "high": 0.4})),
+        self.assertIn("One of its 3 charges would be switched to another price. That price comes from the price list and is compared with the bill like for like. For the other 2 charges, "
+                      "they are assumed to go away in full.", self.basis(self.BASE_TO_LITE, self.EXTRA_GONE, spare_gone, box=both))
+        self.assertIn("For the other charge, how much goes away is assumed.", self.basis(self.BASE_TO_LITE, effect("r1", ("m2",), {"form": "assumed", "low": 0.0, "high": 0.4})),
                       "a share of nothing to 0.4 that remains is not all of it going away")
 
     def test_a_group_of_one_priced_resource_keeps_how_many_lines_the_ai_says_go_away_and_a_group_of_two_sums_them(self):
@@ -1479,15 +1481,15 @@ class TheSwitchThatDropsACharge(unittest.TestCase):
         digest = pricing.digest(change, found, "r1")
         alone = pricing.combine([digest], 3)  # a group of three resources, one of which has a figure
         self.assertEqual({key: alone["price"][key] for key in ("form", "resources", "members", "switched", "gone")}, {"form": "mixed", "resources": 1, "members": 3, "switched": 1, "gone": 1})
-        self.assertIn("For the other charge, the AI says that it would go away in full, and Meternaut did not check that.", pricing.saved({pricing.KEY: alone}).basis,
-                      "the group that has one figure says what its one resource says: it said that the AI assumes how much would go away")
+        self.assertIn("For the other charge, it is assumed to go away in full.", pricing.saved({pricing.KEY: alone}).basis,
+                      "the group that has one figure says what its one resource says")
         two = pricing.combine([digest, digest], 2)
         self.assertEqual((two["price"]["switched"], two["price"]["gone"]), (2, 2), "a sum, as the lines that rest on an alternative are")
         self.assertIn(" Each part of it has its own rule for what would remain.", pricing.saved({pricing.KEY: two}).basis, "the figure of many resources keeps its words")
         old = {**digest, "price": {key: value for key, value in digest["price"].items() if key != "gone"}}  # a digest made before the count
         self.assertNotIn("gone", pricing.combine([old], 3)["price"])
         self.assertEqual(pricing.combine([old, digest], 2)["price"]["gone"], 1, "the digests that hold the count are the ones that are counted")
-        self.assertIn("For the other charge, the AI assumes how much would go away,", pricing.saved({pricing.KEY: pricing.combine([old], 3)}).basis)
+        self.assertIn("For the other charge, how much goes away is assumed.", pricing.saved({pricing.KEY: pricing.combine([old], 3)}).basis)
 
     def test_a_mix_of_one_resource_with_no_switch_in_it_keeps_its_words(self):
         change = pricing.parse(block("reduce", effect("r1", ("m1",), {"form": "quantity", "from": 720, "to": 360}), effect("r1", ("m2",), {"form": "assumed", "low": 0.2, "high": 0.4})))
@@ -1495,7 +1497,7 @@ class TheSwitchThatDropsACharge(unittest.TestCase):
         digest = pricing.digest(change, found, "r1")
         self.assertEqual((found.rows["r1"].form, "switched" in digest["price"], "gone" in digest["price"]), ("mixed", False, False))
         basis = pricing.saved({pricing.KEY: digest}).basis
-        self.assertIn(" Each part of it has its own rule for what would remain. Part of it rests on the AI's own proposals, and Meternaut did not check them.", basis)
+        self.assertIn(" Each part of it has its own rule for what would remain. Part of it is assumed.", basis)
         self.assertNotIn("switched", basis)
 
 
@@ -1570,7 +1572,7 @@ class TheNetOfASwitch(unittest.TestCase):
             with self.subTest(pairs=pairs):  # charges that cost more, alone or together and whatever their order: every charge was priced, and none saves
                 found = self.go(*pairs)[1]
                 self.assertEqual((found.rows, found.why), ({}, {"r1": "dearer"}))
-        self.assertIn("would cost as much as they do now, or more", pricing.WHY["dearer"])
+        self.assertIn("would cost as much as now or more", pricing.WHY["dearer"])
 
     def test_the_low_end_takes_the_higher_rate_of_the_dearer_charge_and_the_high_end_its_lower_rate(self):
         # The data charge cost 0.10 a day for 23 days and 0.40 for the last 7: 3 a month at a typical day, 5.10 at the mean and 12 at the rate of the last 7 days. 4.0625 times it: 36.75 more at the highest rate
@@ -1594,13 +1596,13 @@ class TheNetOfASwitch(unittest.TestCase):
         # bill's rate of 0.8 of list carries over to the new line: it is unsure, and it is neither a saving nor a cost.
         found = self.go(("m4", "p8"))[1]
         self.assertEqual((found.rows, found.why), ({}, {"r1": "unsure"}))
-        self.assertTrue(pricing.WHY["unsure"].startswith("No saving was worked out, because the bill and the price list do not show whether the new prices save"))
+        self.assertTrue(pricing.WHY["unsure"].startswith("No saving is worked out: the bill and the price list do not show whether the new prices save"))
         for pairs in ((("m1", "p1"), ("m4", "p8")), (("m4", "p8"), ("m1", "p1"))):
             with self.subTest(pairs=pairs):  # beside a charge that saves it is not counted, and the figure says so: it is the saving of the charges that were counted
                 change, found, _ = self.go(*pairs)
                 row = found.rows["r1"]
                 self.assertEqual((row.low, row.high, row.skipped, row.more, row.dearer, row.form), (615.6, 615.6, 1, None, None, "alternative"))
-                self.assertTrue(pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}).basis.endswith(" Meternaut could not count 1 more thing that the AI named."))
+                self.assertTrue(pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}).basis.endswith(" Not counted: 1 more thing."))
 
     def test_the_two_ends_of_a_switch_decide_by_the_list_price_of_the_old_line_like_for_like_and_by_what_the_bill_pays(self):
         # The bill pays 1.0 an hour (m4: the list says 1.25, so it pays 0.8 of list) or 1.5 (m5: it pays 1.2 of list). Like for like the new line costs its list price over 1.25, and at list prices alone over what the
@@ -1662,8 +1664,8 @@ class TheNetOfASwitch(unittest.TestCase):
         change, found, _ = self.go(("m1", "p1"), ("m2", "p2"), ("m3", "p99"))  # the price for the rules was never shown: that charge is not counted, and the other two are
         self.assertEqual((found.rows["r1"].low, found.rows["r1"].skipped, found.rows["r1"].dearer), (606.41, 1, 1))
         basis = pricing.saved({pricing.KEY: pricing.digest(change, found, "r1")}, None, "firewall").basis
-        self.assertTrue(basis.endswith(" Meternaut could not count 1 more thing that the AI named."), basis)
-        self.assertEqual(basis.count("could not count"), 1, "the charge that costs more is counted, so it is not one of the things that could not be")
+        self.assertTrue(basis.endswith(" Not counted: 1 more thing."), basis)
+        self.assertEqual(basis.count("Not counted"), 1, "the charge that costs more is counted, so it is not one of the things that could not be")
         self.assertEqual(self.go(("m1", "p1"), ("m2", "p2"), retail={"m1": None, "m2": None})[1].why, {"r1": "listed"}, "no list price for the meter's own line: no switch is priced, and none is netted")
 
     def test_a_charge_that_costs_more_is_counted_whether_or_not_its_new_price_can_be_named_in_plain_words_and_one_that_got_cheaper_is_not_priced_when_it_cannot(self):
@@ -1719,40 +1721,40 @@ class TheNetOfASwitch(unittest.TestCase):
     def test_the_words_say_which_charge_costs_more_by_how_much_and_that_the_saving_is_what_is_left(self):
         self.assertEqual(self.basis(("m1", "p1"), ("m2", "p2")),
                          "At the rate of the last 7 days this firewall costs about $903 a month for what would be switched. Each of its 2 charges would be switched to another price. "
-                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
-                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
-                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.")
+                         "Those prices come from the price list and are compared with the bill like for like. "
+                         "Still to confirm: whether this firewall can be switched to what those prices are for and has what it needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and that is taken off the saving.")
         self.assertEqual(self.basis(("m1", "p1"), ("m2", "p2"), ("m3", "p3")),
                          "At the rate of the last 7 days this firewall costs about $1,083 a month for what would be switched. Each of its 3 charges would be switched to another price. "
-                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
-                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
-                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.")
+                         "Those prices come from the price list and are compared with the bill like for like. "
+                         "Still to confirm: whether this firewall can be switched to what those prices are for and has what it needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and that is taken off the saving.")
         self.assertEqual(self.basis(("m1", "p4"), ("m2", "p2")),
                          "At the rate of the last 7 days this firewall costs about $903 a month for what would be switched. Each of its 2 charges would be switched to another price. "
-                         "Meternaut took those prices from the price list and compared each with the bill like for like. "
-                         "Meternaut did not check whether this firewall can be switched to what those prices are for, or whether those have what this firewall needs. "
-                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", "a net of $26.81 says the same of what it is made of")
+                         "Those prices come from the price list and are compared with the bill like for like. "
+                         "Still to confirm: whether this firewall can be switched to what those prices are for and has what it needs. "
+                         "The Standard Data Processed charge would cost about $9.19 a month more on its new price, and that is taken off the saving.", "a net of $26.81 says the same of what it is made of")
 
     def test_the_words_follow_how_many_charges_cost_more_and_whether_the_amount_is_a_range_and_whether_there_is_a_name(self):
-        tail = " on their new prices, and Meternaut takes that off the saving."
+        tail = " on their new prices, and that is taken off the saving."
         self.assertIn(" 2 charges would cost about $54.19 a month more in all" + tail, self.basis(("m1", "p1"), ("m2", "p2"), ("m3", "p6")), "two charges: no name, and the amount in all")
         found = self.go(("m1", "p1"), ("m5", "p11"))
         said = pricing.saved({pricing.KEY: pricing.digest(found[0], found[1], "r1")}, None, "firewall").basis
-        self.assertIn(" The Standard Uplink charge would cost up to $108 a month more on its new price, and Meternaut takes that off the saving. "
-                      "The saving could be anywhere from $508 to $706 a month, and Meternaut counts the low end.", said, "a range: up to, and the range follows")
+        self.assertIn(" The Standard Uplink charge would cost up to $108 a month more on its new price, and that is taken off the saving. "
+                      "The saving is between $508 and $706 a month; $508 is counted.", said, "a range: up to, and the range follows")
         good = self.digest(("m1", "p1"), ("m2", "p2"))
         for name in (None, "", "x" * 41, "Data\nProcessed", "<b>x</b>", 5):
             with self.subTest(name=name):
                 digest = {**good, "price": {key: value for key, value in good["price"].items() if key != "dearName"}} if name is None else {**good, "price": {**good["price"], "dearName": name}}
                 basis = pricing.saved({pricing.KEY: digest}, None, "firewall").basis
-                self.assertIn(" One charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", basis, "a name that is not plain is no name")
+                self.assertIn(" One charge would cost about $9.19 a month more on its new price, and that is taken off the saving.", basis, "a name that is not plain is no name")
                 self.assertNotIn("<b>", basis)
         self.assertNotIn("more on its new price", pricing.saved({pricing.KEY: self.digest(("m1", "p1"))}, None, "firewall").basis)
 
     def test_a_figure_with_no_charge_that_costs_more_says_what_it_said_and_a_digest_made_before_the_net_is_read_as_it_was(self):
         old = self.basis(("m1", "p1"))
         self.assertEqual(old, "At the rate of the last 7 days this firewall costs about $900 a month for Standard Deployment. At list prices, a switch to Basic Deployment would cost about $284 a month for the same use, "
-                              "so it would save about $616 a month. Meternaut did not check whether this firewall can be switched to it, or whether it has what this firewall needs.")
+                              "so it would save about $616 a month. Still to confirm: whether this firewall can be switched to it and has what it needs.")
         good = self.digest(("m1", "p1"), ("m2", "p2"))
         without = {**good, "price": {key: value for key, value in good["price"].items() if key not in ("moreUsd", "dearer", "dearName")}}
         self.assertNotIn("more on its new", pricing.saved({pricing.KEY: without}, None, "firewall").basis)
@@ -1762,15 +1764,15 @@ class TheNetOfASwitch(unittest.TestCase):
         one = self.digest(("m1", "p1"), ("m2", "p2"))
         two = pricing.combine([one, one], 2)["price"]
         self.assertEqual((two["form"], two["lowUsd"], two["dearer"], two["moreUsd"], two["switched"], "dearName" in two), ("mixed", 1212.82, 2, 18.38, 4, False))
-        self.assertIn(" 2 charges of these 2 resources would cost about $18.38 a month more in all on their new prices, and Meternaut takes that off the saving.",
+        self.assertIn(" 2 charges of these 2 resources would cost about $18.38 a month more in all on their new prices, and that is taken off the saving.",
                       pricing.saved({pricing.KEY: pricing.combine([one, one], 2)}, None, "firewall").basis)
         plain = self.digest(("m1", "p1"))
         mixed = pricing.combine([one, plain], 2)
         self.assertEqual((mixed["price"]["dearer"], mixed["price"]["moreUsd"], mixed["price"]["form"]), (1, 9.19, "mixed"), "a resource that has none adds none")
-        self.assertIn(" One charge of these 2 resources would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", pricing.saved({pricing.KEY: mixed}, None, "firewall").basis)
+        self.assertIn(" One charge of these 2 resources would cost about $9.19 a month more on its new price, and that is taken off the saving.", pricing.saved({pricing.KEY: mixed}, None, "firewall").basis)
         self.assertNotIn("dearer", pricing.combine([plain, plain], 2)["price"])
         alone = pricing.combine([one], 3)
-        self.assertIn(" One charge would cost about $9.19 a month more on its new price, and Meternaut takes that off the saving.", pricing.saved({pricing.KEY: alone}, None, "firewall").basis)
+        self.assertIn(" One charge would cost about $9.19 a month more on its new price, and that is taken off the saving.", pricing.saved({pricing.KEY: alone}, None, "firewall").basis)
         old = {**one, "price": {key: value for key, value in one["price"].items() if key not in ("moreUsd", "dearer", "dearName")}}
         self.assertEqual(pricing.combine([old, one], 2)["price"]["dearer"], 1, "the digests that hold the count are the ones that are counted")
 
@@ -1787,8 +1789,8 @@ class TheNetOfASwitch(unittest.TestCase):
         self.assertEqual((row.form, row.low, row.high, row.more, row.dearer, row.dear_name, row.after), ("alternative", 511.2, 511.2, 104.4, 1, "Standard Rules", 568.8))
         self.assertEqual(self.basis(("m1", "p1"), ("m3", "p1")),
                          "At the rate of the last 7 days this firewall costs about $1,080 a month for what would be switched. At list prices, a switch to Basic Deployment would cost about $569 a month for the same use, "
-                         "so it would save about $511 a month. Meternaut did not check whether this firewall can be switched to it, or whether it has what this firewall needs. "
-                         "The Standard Rules charge would cost about $104 a month more on its new price, and Meternaut takes that off the saving.")
+                         "so it would save about $511 a month. Still to confirm: whether this firewall can be switched to it and has what it needs. "
+                         "The Standard Rules charge would cost about $104 a month more on its new price, and that is taken off the saving.")
 
     def test_the_figure_is_refused_when_what_it_says_of_the_charges_that_cost_more_is_not_as_it_should_be(self):
         good = self.digest(("m1", "p1"), ("m2", "p2"))
@@ -1818,7 +1820,7 @@ class TheNetOfASwitch(unittest.TestCase):
                 line = stake.stake_of_figure(Figure("save", "Could save", 123456.78, "Scenario", basis)).note
                 self.assertEqual(letters._data(line, stake.LINE_CHARS), line, "a letter shows all of the sentences under the figure")
                 lengths.append(len(line))
-        self.assertGreater(max(lengths), stake.NOTE_CHARS - 60, "the room for the longest words is the room that they need, and not much more")
+        self.assertGreater(max(lengths), stake.NOTE_CHARS - 130, "the room for the longest words is the room that they need, and not much more")
 
 
 class TheDigestAndWhatItSays(unittest.TestCase):
@@ -1849,17 +1851,16 @@ class TheDigestAndWhatItSays(unittest.TestCase):
         removed = pricing.saved(self.facts(block("remove", effect("r1", ("m1", "m2")))))
         self.assertEqual(removed.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would remove. That comes from your bill.")
         ratio = pricing.saved(self.facts(block("reduce", effect("r1", ("m1", "m2"), {"form": "ratio", "on": "units", "from": 12, "to": 4}))))
-        self.assertEqual(ratio.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. The tools read units as 12, and Meternaut checked that. "
-                                      "The AI says the change would lower it to 4, which takes away 67 percent of it. Meternaut did not check that. Nor did it check that the charge falls in step with units.")
+        self.assertEqual(ratio.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. Azure shows units as 12. "
+                                      "The change lowers it to 4, which takes away 67 percent of it. The charge is assumed to fall in step with units.")
         days = pricing.saved(self.facts(block("schedule", effect("r1", ("m1",), {"form": "share_of_days", "days": 5, "of": 7}))))
-        self.assertEqual(days.basis, "At the rate of the last 7 days this resource costs about $60.00 a month for what the change would shrink. The AI says it is needed 5 days of every 7, "
-                                     "so the change would turn it off on 2 of every 7 days, which takes away 29 percent of it. Those days are the AI's own, and Meternaut did not check them.")
+        self.assertEqual(days.basis, "At the rate of the last 7 days this resource costs about $60.00 a month for what the change would shrink. Assumed: it is needed 5 days of every 7, "
+                                     "so the change turns it off on 2 of every 7 days, which takes away 29 percent of it.")
         assumed = pricing.saved(self.facts(block("reduce", effect("r1", ("m1", "m2"), {"form": "assumed", "low": 0.4, "high": 0.7}))))
-        self.assertEqual(assumed.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. The AI assumes that 30 to 60 percent of that would go away. "
-                                        "That is the AI's own assumption, and Meternaut did not check it. The saving could be anywhere from $30.00 to $60.00 a month, and Meternaut counts the low end.")
+        self.assertEqual(assumed.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. Assumed: 30 to 60 percent of that goes away. "
+                                        "The saving is between $30.00 and $60.00 a month; $30.00 is counted.")
         one = pricing.saved(self.facts(block("reduce", effect("r1", ("m1", "m2"), {"form": "assumed", "low": 0.5, "high": 0.5}))))
-        self.assertTrue(one.basis.startswith("At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. The AI assumes that 50 percent of that would go away."))
-        self.assertTrue(one.basis.endswith("That is the AI's own assumption, and Meternaut did not check it."))
+        self.assertEqual(one.basis, "At the rate of the last 7 days this resource costs about $100 a month for what the change would shrink. Assumed: 50 percent of that goes away.")
 
     def test_a_ratio_keeps_the_name_that_a_tool_returned_and_the_page_says_what_is_scaled(self):
         found = self.digest_of(block("reduce", effect("r1", ("m1", "m2"), {"form": "ratio", "on": "units", "from": 12, "to": 4})))
@@ -1890,11 +1891,12 @@ class TheDigestAndWhatItSays(unittest.TestCase):
                 basis = pricing.saved({pricing.KEY: {"action": "reduce", "price": {**self.WORST, **more}}}).basis
                 self.assertTrue(basis.endswith("is not added."), "the note about Azure Advisor is the last part")
                 self.assertIn("40 of the 60 resources", basis, "how many of the resources are priced comes with what is counted, before the long parts")
-                self.assertEqual(cards.md(basis, stake.NOTE_CHARS), basis, "a card shows all of it, and nothing in it is a character that Markdown reads")
+                shown_on_a_card = cards.md(basis, stake.NOTE_CHARS)
+                self.assertEqual(shown_on_a_card.replace("\\(", "(").replace("\\)", ")"), basis, "a card shows all of it, and the only characters in it that Markdown reads are the round brackets of a quantity")
                 line = stake.stake_of_figure(Figure("save", "Could save", 123456.78, "Scenario", basis)).note
                 self.assertEqual(letters._data(line, stake.LINE_CHARS), line, "a letter shows all of the sentences under the figure")
                 lengths.append(len(line))
-        self.assertGreater(max(lengths), 700, "the longest basis is long enough to show that the room for it in a card and in a letter is needed")
+        self.assertGreater(max(lengths), 650, "the longest basis is long enough to show that the room for it in a card and in a letter is needed")
 
     def test_the_basis_says_which_days_it_counts_in_plain_words(self):
         def basis(**numbers):
@@ -1904,7 +1906,7 @@ class TheDigestAndWhatItSays(unittest.TestCase):
             return re.match(r"(.*?) (?:this resource|these \d+ resources) (?:costs?|paid)", basis(**numbers)).group(1)
 
         self.assertEqual(basis(weekUsd=60.0), "At the rate of the last 7 days this resource costs about $60.00 a month for what the change would remove. That comes from your bill. "
-                                              "The saving could be anywhere from $30.00 to $60.00 a month, and Meternaut counts the low end.")
+                                              "The saving is between $30.00 and $60.00 a month; $30.00 is counted.")
         self.assertEqual(days(weekUsd=60.0, sinceUsd=58.0), "At the rate of the last 7 days", "within 5 percent they are the same figure")
         self.assertEqual(days(weekUsd=60.0, sinceUsd=37.0), "At the lower of the rates of the last 7 days and the last 30 days,")
         self.assertEqual(days(weekUsd=60.0, sinceUsd=37.0, life=12), "At the lower of the rates of the last 7 days and the time since it began,")
@@ -1930,9 +1932,9 @@ class TheDigestAndWhatItSays(unittest.TestCase):
 
     def test_what_could_not_be_counted_is_said_beside_the_figure(self):
         found = pricing.saved(self.facts(block("remove", effect("r1", ("m1", "m9", "m3")))))
-        self.assertTrue(found.basis.endswith(" Meternaut could not count 2 more things that the AI named."), found.basis)
+        self.assertTrue(found.basis.endswith(" Not counted: 2 more things."), found.basis)
         found = pricing.saved(self.facts(block("remove", effect("r1", ("m1", "m9")))))
-        self.assertTrue(found.basis.endswith(" Meternaut could not count 1 more thing that the AI named."), found.basis)
+        self.assertTrue(found.basis.endswith(" Not counted: 1 more thing."), found.basis)
 
     def test_advisors_own_figure_is_kept_beside_and_never_added(self):
         found = pricing.saved(self.facts(block("remove", effect("r1", ("m1", "m2"))), advisor=12.5))
@@ -1946,7 +1948,7 @@ class TheDigestAndWhatItSays(unittest.TestCase):
         saved = pricing.saved({pricing.KEY: joined})
         self.assertEqual((saved.low, saved.level), (52.5, pricing.SCENARIO))
         self.assertEqual(saved.basis, "At the rate of the last 7 days, 2 of the 3 resources cost about $90.00 a month for what the change would shrink. Each part of it has its own rule for what would remain. "
-                                      "Part of it rests on the AI's own proposals, and Meternaut did not check them.")
+                                      "Part of it is assumed.")
 
     def test_a_group_of_the_same_rule_with_the_same_numbers_keeps_the_rule(self):
         change = pricing.parse(block("remove", effect("r1", ("m1",)), effect("r2", ("m3",))))
@@ -1998,7 +2000,7 @@ class TheDigestAndWhatItSays(unittest.TestCase):
 
     def test_the_reasons_that_there_is_no_figure_are_plain_sentences_and_a_change_that_was_stated_and_not_priced_is_told_from_one_that_was_not_stated(self):
         for word in ("lines", "remains", "currency", "nothing", "alternative", "units", "listed", "dearer", "quantity", "none"):
-            self.assertTrue(pricing.WHY[word].startswith("No saving was worked out"), word)
+            self.assertTrue(pricing.WHY[word].startswith("No saving is worked out"), word)
         none = {pricing.KEY: {"action": "none", "missing": "none"}}
         refused = {pricing.KEY: {"action": "remove", "missing": "lines"}}
         self.assertEqual((pricing.missing(none), pricing.refused(none)), (pricing.WHY["none"], False))
@@ -2006,7 +2008,7 @@ class TheDigestAndWhatItSays(unittest.TestCase):
         self.assertEqual((pricing.missing({}), pricing.refused({}), pricing.missing({pricing.KEY: {"missing": "<script>"}}), pricing.refused({pricing.KEY: {"missing": "<script>"}})), ("", False, "", False))
 
     def test_a_finding_that_names_no_charge_says_that_a_change_with_no_charge_has_nothing_to_shrink(self):
-        self.assertIn("did not say which charges", pricing.WHY["none"])
+        self.assertIn("the charges that the change would shrink are not named", pricing.WHY["none"])
 
 
 class WhatTheSkepticIsShown(unittest.TestCase):
@@ -2156,14 +2158,14 @@ class WhenAnInvestigationPricesAChange(unittest.TestCase):
                 h = self.go(block("reduce", effect("r1", ("m1",), wrong)), proposal="change", basis="oversized", handles=("r1",))
                 self.assertEqual((self.figures(h), self.facts(h)["thing-1"]["missing"]), ({"thing-1": None}, "remains"))
 
-    def test_an_assumption_is_a_range_that_is_marked_as_the_ais_and_the_case_counts_its_low_end(self):
+    def test_an_assumption_is_a_range_that_is_marked_as_assumed_and_the_case_counts_its_low_end(self):
         h = self.go(block("reduce", effect("r1", ("m1",), {"form": "assumed", "low": 0.2, "high": 0.9})), proposal="change", basis="oversized", handles=("r1",))
         self.assertEqual(self.figures(h), {"thing-1": 6.0})
         price = self.facts(h)["thing-1"]["price"]
         self.assertEqual((price["form"], price["lowUsd"], price["highUsd"]), ("assumed", 6.0, 48.0))
         found = pricing.saved({pricing.KEY: self.facts(h)["thing-1"]}, 100.0)
         self.assertEqual(found.level, pricing.SCENARIO)
-        self.assertIn("the AI's own assumption", found.basis)
+        self.assertIn("Assumed: 10 to 80 percent of that goes away.", found.basis)
 
     def test_a_share_of_days_is_the_ais_and_the_arithmetic_is_the_codes(self):
         h = self.go(block("schedule", effect("r1", ("m1",), {"form": "share_of_days", "days": 5, "of": 7})), proposal="change", basis="oversized", handles=("r1",))
@@ -2183,7 +2185,7 @@ class WhenAnInvestigationPricesAChange(unittest.TestCase):
         self.assertEqual((price["form"], price["lowUsd"], price["highUsd"], price["offer"], price["to"], price["now"]), ("alternative", 22.5, 30.0, "p1", "Small", "Fixed Hours"))
         found = pricing.saved({pricing.KEY: self.facts(h)["thing-1"]}, 60.0)
         self.assertEqual(found.level, pricing.SCENARIO)
-        self.assertIn("Meternaut did not check whether this resource can be switched to it, or whether it has what this resource needs.", found.basis)
+        self.assertIn("Still to confirm: whether this resource can be switched to it and has what it needs.", found.basis)
         (one,) = seen["findings"][0]["change"]["effects"]
         self.assertEqual((one["form"], one["alternatives"][0]["words"]), ("alternative", ["Basic Tier", "Small", "Fixed Hours"]))
         self.assertNotIn("cheaper plan", json.dumps(seen), "the words of the AI for a person are not shown to the second AI")

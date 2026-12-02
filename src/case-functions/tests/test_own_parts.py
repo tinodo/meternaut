@@ -121,7 +121,7 @@ class TheRequestThatIsOpen(World):
         ((closed, found),) = self.approvals.hold_back_empty()
         self.assertEqual((closed.plan_id, closed.state, found.case_id), (plan.plan_id, "expired", case.case_id))
         self.assertEqual((brief.taken_back(closed), closed.preconditions["takenBack"]), ("own", "own"))
-        self.assertEqual(brief.taken_back_words(closed, "own"), "Meternaut took this request back, because the resource is one of Meternaut's own parts. Meternaut does not ask about itself.")
+        self.assertEqual(brief.taken_back_words(closed, "own"), "Withdrawn: the resource is one of Meternaut's own parts.")
         self.assertEqual(self.store.plans_open(), [])
 
     def test_the_history_says_it_in_the_words_of_a_held_finding(self):

@@ -155,7 +155,7 @@ class MakingTheAdvice(Base):
         self.assertEqual(plan.expires_at, "", "nothing expires")
         self.assertEqual((plan.what_changes, plan.could_go_wrong, plan.undo), (brief.ADVICE_CHANGE, brief.acting_risk(self.case).text, brief.ADVICE_UNDO))
         self.assertTrue(brief.acting_risk(self.case).acting, "the risk of the plan is that of acting: answering changes nothing")
-        self.assertIn("Meternaut changes nothing in Azure", plan.what_changes)
+        self.assertEqual(plan.what_changes, "", "an answer to advice is recorded and no more: the plan has no words for a change")
         self.assertEqual((plan.resource_id, plan.resource_name, plan.resource_group, plan.case_id), (VM, "oversized-vm-1", "team-apps-rg", self.case.case_id))
         self.assertEqual(self.store.plan_get(plan.plan_id), plan)
         self.assertEqual(self.store.plans_open(), [plan])
@@ -186,12 +186,12 @@ class MakingTheAdvice(Base):
                 self.assertEqual(None if plan is None else (plan.saving_usd_month, plan.waiting_costs_usd_day), expected)
 
     def test_a_case_that_the_ais_agreed_on_says_so_and_one_that_needs_a_person_says_that(self):
-        self.assertTrue(self.plan.evidence_level.startswith("Judged: the AI reviewers did not settle it"))
+        self.assertTrue(self.plan.evidence_level.startswith("The reviews did not settle it"))
         store = MemoryStore(clock=self.clock)
         proposed = replace(self.case, status="proposed")
         plan = Approvals(store, SETTINGS, self.clock).advise(proposed, NAMED)
         self.assertEqual(plan.preconditions["caseStatus"], "proposed")
-        self.assertTrue(plan.evidence_level.startswith("Judged: two AI reviewers agree"))
+        self.assertTrue(plan.evidence_level.startswith("Two reviews agree that this looks wasted"))
 
     def test_only_a_case_that_a_person_has_to_look_at_gets_advice(self):
         for status in CASE_STATUSES:
@@ -585,7 +585,7 @@ class TheAnswers(Base):
     def test_worth_acting_on_closes_the_plan_acknowledges_the_case_and_changes_nothing_in_azure(self):
         result = self.answer(BOTH, "approve", note="Plan it for the next sprint.")
         self.assertEqual((result.ok, result.kind), (True, "acknowledged"))
-        self.assertIn("Nothing was changed in Azure", result.message)
+        self.assertEqual(result.message, "Recorded: worth acting on.")
         self.assertEqual((self.plan_now().state, self.case_now().status), ("consumed", "acknowledged"))
         (decision,) = self.decisions()
         self.assertEqual((decision.approver_oid, decision.approver_name, decision.decision, decision.plan_code, decision.note, decision.reason, decision.at),
@@ -611,7 +611,7 @@ class TheAnswers(Base):
     def test_this_is_not_mine_keeps_the_request_open_and_passes_it_on(self):
         result = self.answer(OWNER_ONLY, "not_mine")
         self.assertEqual((result.ok, result.kind), (True, "not_mine"))
-        self.assertIn("passes the request on", result.message)
+        self.assertEqual(result.message, "Recorded: this is not yours. The request goes on to the next person.")
         self.assertEqual((self.plan_now().state, self.case_now().status), ("open", "needs_human"), "an answer that ends nothing: the request goes to the next person")
         self.assertEqual([(d.decision, d.approver_oid) for d in self.decisions()], [("not_mine", OWNER)])
         self.assertEqual([(r.kind, r.number, r.who) for r in self.store.escalations_of(self.plan.plan_id)], [("pass", 1, (OWNER,))])
@@ -624,7 +624,7 @@ class TheAnswers(Base):
     def test_ask_or_tell_records_the_words_and_leaves_the_request_open(self):
         result = self.answer(BOTH, "ask", note="Is the monthly batch job still running on it?")
         self.assertEqual((result.ok, result.kind), (True, "asked"))
-        self.assertIn("approves nothing", result.message)
+        self.assertEqual(result.message, "Recorded. The request stays open.")
         self.assertEqual((self.plan_now().state, self.case_now().status), ("open", "needs_human"))
         self.assertEqual([(d.decision, d.note) for d in self.decisions()], [("ask", "Is the monthly batch job still running on it?")])
 
@@ -885,7 +885,7 @@ class TheWholeWay(unittest.TestCase):
         self.assertEqual(reply.status, 200)
         self.assertIn("Recorded: worth acting on", reply.headings())
         self.assertIn("What to do next", reply.headings(2), "the answer is not a dead end: the page says what the person does now")
-        self.assertIn("Meternaut changes nothing in Azure for this request, so the change is yours, or its owner's to make.", reply.main.text())
+        self.assertIn("This page says when the resource is gone from Azure (checked at every run).", reply.main.text())
         self.assertTrue(any(href.startswith("https://portal.azure.com/#resource/") for href in reply.links()), "the way to the resource")
         self.assertEqual((self.store.plan_get(self.plan.plan_id).state, self.store.case_get(self.case.case_id).status), ("consumed", "acknowledged"))
         (decision,) = self.store.decisions_of_plan(self.plan.plan_id)
@@ -894,8 +894,9 @@ class TheWholeWay(unittest.TestCase):
         again = self.console.get(self.path)
         self.assertEqual(again.status, 200)
         self.assertEqual([f for f in again.forms() if f.action == self.path], [])
-        self.assertNotIn("The change was made", again.main.text(), "advice changes nothing in Azure: the Details do not say that a change was made")
-        self.assertIn("Answered. A person said that it is worth acting on, and nothing was changed in Azure.", again.main.text())
+        self.assertNotIn("The change was made", again.main.text(), "advice is no change in Azure: the Details do not say that a change was made")
+        self.assertIn("Answered: worth acting on.", again.main.text())
+        self.assertNotIn("nothing was changed", again.main.text())
         history = self.console.get("/history")
         lines = [tuple(c.text() for c in li.children if hasattr(c, "tag") and c.tag == "span") for ul in history.main.find_all("ul", class_="recent") for li in ul.find_all("li")]
         self.assertTrue(any(line[:1] == ("Worth acting on",) and line[2:] == ("Tino said this is worth acting on.",) for line in lines), lines)

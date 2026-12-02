@@ -26,7 +26,7 @@ from .layout import SEND_SCRIPT, SIGNIN_ORIGIN, button, form, head, hidden, link
 
 REFUSED_ROLE = "You cannot answer this request."
 PAUSED = brief_page.PAUSED
-CHANGED = "This request changed. A new message brings the new request and its code."
+CHANGED = "A new message brings the new request and its code."
 CARD_WHY = "you pressed a button on a card that Meternaut sent you"
 SENDING = "Your answer is being sent. If nothing happens, press the button."
 STALE_BUTTON = ("The button was used already, ran out of time, or the request changed since the card was sent. "
@@ -234,7 +234,7 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
         return show(f"The {called} was accepted", text or f"Azure accepted the {called}.", "The resource is read again in a few minutes.")
     if kind == "running":
         return show("The change is being made", text or "Azure accepted the change and is still making it.",
-                    "The resource is read again in a few minutes. The change is not made a second time.", history)
+                    "The change is not made a second time.", history)
     if kind == "unchanged":
         return show("Nothing to change", text or "The resource was already as the request asks.", "No saving is counted for this approval.", history)
     if kind == "stopped":
@@ -245,18 +245,17 @@ def outcome(ctx: Ctx, result: DecideResult, plan_id: str | None) -> Response:
             after = ("The request is still open: you can decline it, decide later, or ask or tell. "
                      "When what stopped the change is put right, this page offers the change again.")
         else:
-            after = "The request is closed. A new request is made when Meternaut finds the resource again."
+            after = "A new request is made when Meternaut finds the resource again."
         return show("The change was not made", text or "The change was not made.", after)
     if kind == "azure_refused":
         return show("Azure refused the change", text or "Azure refused the change.",
-                    "Your account does not have the right to make this change. If you should, ask whoever manages access to this resource group.")
+                    "If you should, ask whoever manages access to this resource group.")
     if kind == "failed":
         return show("The change failed", text or "The change failed.", "Look at the resource in Azure before anything is tried again.")
     if kind == "signin_failed":
         return show("The sign-in to Azure was not completed", text or "The sign-in was not completed.", "The request stays open. Open it again to try again.")
     if kind == "step_up_failed":
-        return show("The extra sign-in check was not completed", text or "The extra sign-in check that Azure asked for was not completed. The change was not made.",
-                    "The request is closed.")
+        return show("The extra sign-in check was not completed", text or "The extra sign-in check that Azure asked for was not completed. The change was not made. The request is closed.")
     if kind == "declined":
         plan = _plan_of(ctx, result, plan_id)
         if plan is not None and plan.family == ADVISE:

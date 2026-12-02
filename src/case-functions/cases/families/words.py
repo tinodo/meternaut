@@ -166,7 +166,7 @@ def deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, str], W
         return Words(
             headline=f"{w.verb} {label}{_place(group)}",
             change=f"Deletes the {w.noun} {label} in resource group {group or 'this group'}.",
-            rechecked=f"Checked again before the delete: it is still {w.state}, in this resource group and not locked.",
+            rechecked=f"Right before the delete: it is still {w.state}, in this resource group and not locked.",
             risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
     return words
 
@@ -212,7 +212,7 @@ def real_deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, st
         return Words(
             headline=f"{w.verb} {label}{_place(group)}",
             change=f"Deletes the {w.noun} {label} in resource group {group or 'this group'}.",
-            rechecked=f"Checked again before the delete: it is still {w.state}, in this resource group, not locked and not marked do-not-touch.",
+            rechecked=f"Right before the delete: it is still {w.state}, in this resource group, not locked and not marked do-not-touch.",
             risk=w.risk, level=w.level, undo=w.brief_undo or w.undo, reversible=False)
     return words
 
@@ -222,7 +222,7 @@ def stop_vm(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Words
     return Words(
         headline=f"Stop (deallocate) the virtual machine {label}{_place(group)}",
         change=f"Stops the virtual machine {label} in resource group {group or 'this group'} and releases its compute. Its disks and any public IP address stay and keep billing.",
-        rechecked="Checked again before the stop: the machine is still running or stopped, and is not locked.",
+        rechecked="Right before the stop: the machine is still running or stopped, and is not locked.",
         risk="Whatever runs on the machine stops. Only its compute is saved. Its disks and any public IP address keep billing.", level="medium",
         undo="Start the machine again, in the Azure portal or with the Azure CLI. A dynamic address may be another one, and a start can fail when the region has no room for the size.",
         reversible=True)
@@ -236,7 +236,7 @@ def resize_vm(plan: PlanRecord | None, rtype: str, name: str, group: str) -> Wor
     return Words(
         headline=f"Resize the virtual machine {label} to {want}{_place(group)}",
         change=f"Changes the size of the virtual machine {label} in resource group {group or 'this group'} from {was} to {want}. A running machine restarts.",
-        rechecked=f"Checked again before the resize: the machine is still {was}, and {want} is still one of the sizes it can take.",
+        rechecked=f"Right before the resize: the machine is still {was}, and {want} is still one of the sizes it can take.",
         risk="A running machine restarts, and a smaller size has fewer processors and less memory, so a workload that needs them slows down or fails.", level="medium",
         undo=f"Resize the machine back to {was} in the Azure portal or with the Azure CLI. That restarts a running machine again.", reversible=True)
 
@@ -248,7 +248,7 @@ def change_disk_tier(plan: PlanRecord | None, rtype: str, name: str, group: str)
     return Words(
         headline=f"Move the disk {label} to {to}{_place(group)}",
         change=f"Changes the type of the disk {label} in resource group {group or 'this group'} from {frm} to {to}.",
-        rechecked=f"Checked again before the change: the disk is still {frm}.",
+        rechecked=f"Right before the change: the disk is still {frm}.",
         risk="A lower tier has lower limits on operations and throughput, so a workload that needs them slows down.", level="medium",
         undo=f"Change the disk back to {frm} in the Azure portal or with the Azure CLI. It keeps its data. The type can be changed twice a day.", reversible=True)
 
@@ -266,7 +266,7 @@ def scale_vpn_gateway(plan: PlanRecord | None, rtype: str, name: str, group: str
         headline=f"Scale the point-to-site gateway {label} down to {new}{_place(group)}",
         change=(f"Changes the scale units of the point-to-site gateway {label} in resource group {group or 'this group'} from {old} to {new}. Users who are connected may be disconnected "
                 "while it changes."),
-        rechecked=f"Checked again before the change: the gateway still has {old}, its last operation worked and nobody was connected recently.",
+        rechecked=f"Right before the change: the gateway still has {old}, its last operation worked and nobody was connected recently.",
         risk=("Azure says to plan for downtime when the scale units of a point-to-site gateway change. Users who are connected may be disconnected while it changes, and with fewer scale units "
               "the gateway carries fewer connections and less traffic."), level="medium",
         undo=(f"Set the scale units back to {was or 'what they were'} on the Point to site page of the virtual hub in the Azure portal, or with az network p2s-vpn-gateway update --scale-unit. "
@@ -523,7 +523,7 @@ def compared_text(check: object) -> str:
         return ""
     if isinstance(check.get("differences"), str) and check["differences"]:
         return also_changed(check["differences"])
-    return "Meternaut could not compare the other numbers and flags with what it sent." if check.get("compared") is False else ""
+    return "The other numbers and flags could not be compared with what was sent." if check.get("compared") is False else ""
 
 
 def also_changed(paths: str) -> str:
@@ -562,8 +562,8 @@ def setting_words(kind: str, thing: str, group: str, target: dict, pre: dict) ->
     return Words(
         headline=f"Scale down the {kind} {thing} in resource group {group}: {said}",
         change=(f"Lowers {said} on the {kind} {thing} in resource group {group}. The {kind} is sent to Azure as it was read, with this change. A property that Azure does not show when it is read "
-                "is not sent. Afterwards the number is checked, and every other number and flag that was sent. Texts, such as a tier or a name, are not compared."),
-        rechecked=f"Checked again before the change.{again}",
+                "is not sent. Afterwards the number is checked, and so is every other number and flag that was sent. Texts, such as a tier or a name, are not compared."),
+        rechecked=f"Right before the change: the {kind} is in this resource group, not locked, not marked do-not-touch, and its numbers are as they were read.{again}",
         risk=(f"{unknown} {looked} Azure carries out the update in the background and may need minutes."),
         short_risk=f"{unknown} {looked}",
         level=setting_level(),

@@ -216,17 +216,17 @@ class BuildPlan(unittest.TestCase):
         self.assertIn("resource group meternaut-sc-rg", plan.title)
         self.assertIn("planted-disk-1", plan.what_changes)
         self.assertIn("cannot be restored", plan.undo)
-        self.assertIn("1 objection:", plan.could_go_wrong)
+        self.assertIn("1 objection.", plan.could_go_wrong)
         self.assertEqual(plan.preconditions["resourceGroup"], GROUP)
         self.assertEqual(plan.preconditions["family"], "delete-disk")
 
-    def test_the_plan_says_that_the_person_makes_the_change_with_their_own_permissions(self):
+    def test_the_plan_says_what_is_deleted_and_that_the_resource_is_read_again_and_nothing_of_whose_rights(self):
         item = lead()
         plan = build_plan(case_for(item), item, (OID,), NOW, SETTINGS)
-        self.assertIn("When you approve, Meternaut deletes the", plan.what_changes)
-        self.assertIn("with your own permissions", plan.what_changes)
+        self.assertIn("Deletes the disk named planted-disk-1 in resource group meternaut-sc-rg (subscription bbbbbbbb).", plan.what_changes)
+        self.assertIn("The resource is read again before the delete, and the delete goes on only if the resource is still unattached or unassigned", plan.what_changes)
         self.assertNotIn("sign in", plan.what_changes.lower(), "the sign-in is not a part of what a person approves")
-        self.assertIn("your account may not delete the resource, Azure refuses", plan.could_go_wrong)
+        self.assertIn("Azure refuses if your account may not delete the resource", plan.could_go_wrong)
         self.assertNotIn("writer", (plan.what_changes + plan.could_go_wrong).lower())
 
     def test_a_resource_without_cost_lines_has_no_saving_and_one_with_them_has(self):
@@ -459,11 +459,11 @@ class Loop(unittest.TestCase):
         _, refusal = self.approvals.check_approve(APPROVER, self.plan.plan_id, self.plan.code)
         self.assertIsNone(refusal, "the runner looks at the resource again at the click: that is what keeps an old request safe")
 
-    def test_a_request_that_meternaut_took_back_cannot_be_answered_and_says_so(self):
+    def test_a_request_that_was_taken_back_cannot_be_answered_and_says_so(self):
         self.store.plan_put(replace(self.plan, state="expired"))
         result = self.form()[1]
         self.assertEqual((result.ok, result.kind), (False, "expired"))
-        self.assertIn("took this request back", result.message)
+        self.assertIn("This request was taken back, so it cannot be answered.", result.message)
 
     def test_a_closed_plan_says_what_it_is(self):
         self.decide("decline")
@@ -502,7 +502,7 @@ class Loop(unittest.TestCase):
         result = approvals.check_form(APPROVER, plan.plan_id, plan.code, store.nonce_new(OID, plan.plan_id))[1]
         self.assertEqual(result.kind, "refused_paused")
 
-    def test_a_failing_store_is_an_error_that_approves_nothing_and_the_claim_of_the_action_is_given_back(self):
+    def test_a_failing_store_is_an_error_and_the_claim_of_the_action_is_given_back(self):
         store = FailingStore(("decision_put",))
         approvals = Approvals(store, SETTINGS, self.clock)
         case = case_for(lead(name="planted-disk-d3"))
@@ -510,7 +510,7 @@ class Loop(unittest.TestCase):
         plan = approvals.create(case, lead(name="planted-disk-d3"), (OID,))
         result, action = approvals.record_approval(APPROVER, plan, "")
         self.assertEqual((result.ok, result.kind, action), (False, "error", None))
-        self.assertIn("Nothing was changed", result.message)
+        self.assertIn("The records cannot be reached right now.", result.message)
         self.assertEqual(store.plan_get(plan.plan_id).state, "open")
         self.assertIsNone(store.action_get(plan.plan_id), "the claim was given back, so that the next try is not blocked")
         store.fail_on = ()
@@ -527,12 +527,12 @@ class Loop(unittest.TestCase):
         self.assertEqual((result.ok, result.kind, action), (False, "error", None))
         self.assertEqual(store.plan_get(plan.plan_id).state, "open")
 
-    def test_a_failing_store_at_the_checks_is_an_error_that_approves_nothing(self):
+    def test_a_failing_store_at_the_checks_is_an_error(self):
         store = FailingStore(("plan_get",))
         approvals = Approvals(store, SETTINGS, self.clock)
         for result in (approvals.check_form(APPROVER, "p", "x", "y")[1], approvals.check_approve(APPROVER, "p", "x")[1]):
             self.assertEqual((result.ok, result.kind), (False, "error"))
-            self.assertIn("Nothing is approved", result.message)
+            self.assertIn("The records cannot be reached right now.", result.message)
 
     def test_nothing_of_the_old_cancel_window_is_left_in_the_approvals(self):
         self.assertFalse(hasattr(self.approvals, "withdraw"))
@@ -637,8 +637,8 @@ class TheCheckAfterTheExtraSignIn(unittest.TestCase):
                               ("the same resource in another case", {"resource": self.plan.resource_id.upper()})):
             with self.subTest(label):
                 refusal = self.refused("refused_code", **kwargs)
-                self.assertIn("This request changed", refusal.message)
-                self.assertIn("Nothing was changed", refusal.message)
+                self.assertIn("This request changed.", refusal.message)
+                self.assertIn("A new message brings the new request and its code.", refusal.message)
 
     def test_the_approval_of_this_person_for_this_exact_plan_must_be_recorded(self):
         decision = self.store.decisions_of_plan(self.plan.plan_id)[0]
@@ -660,14 +660,14 @@ class TheCheckAfterTheExtraSignIn(unittest.TestCase):
                     self.store.actions[self.plan.plan_id] = replacement
                 self.assertIn("does not wait for an extra sign-in check", self.refused("refused_state").message)
 
-    def test_a_store_that_fails_is_an_error_that_changes_nothing(self):
+    def test_a_store_that_fails_is_an_error(self):
         for name in ("plan_get", "decisions_of_plan", "action_get"):
             with self.subTest(name=name):
                 store = FailingStore((name,))
                 store.plans, store.actions, store.decisions = self.store.plans, self.store.actions, self.store.decisions
                 plan, action, refusal = self.check(approvals=Approvals(store, SETTINGS, self.clock))
                 self.assertEqual((plan, action, refusal.ok, refusal.kind), (None, None, False, "error"))
-                self.assertIn("Nothing was changed", refusal.message)
+                self.assertIn("The records cannot be reached right now.", refusal.message)
 
     def test_closing_the_waiting_change_fails_the_action_the_plan_and_the_case_with_the_words_that_were_given(self):
         text = "The extra sign-in check that Azure asked for was not completed. Nothing was changed."

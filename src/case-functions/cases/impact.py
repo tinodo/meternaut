@@ -338,7 +338,7 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
         found = reader.graph(failed, "service", ONE.format(id=service))
         seen = "seen" if found else "gone" if "service" not in failed and _gone(reader, service) else "unseen"
         if seen == "unseen":  # a service in a subscription that the app cannot read gives no row: that is not a service with nothing to say, and it is the usual shape of a shared service
-            failed.setdefault("service", "it could not be seen: it may be in a subscription that Meternaut cannot read")
+            failed.setdefault("service", "it could not be seen: it may be in a subscription that this access does not cover")
         theirs = _props(found[0]) if found else {}
         said = _theirs(theirs, endpoint)
         public = str(theirs.get("publicNetworkAccess") or "").strip().lower()

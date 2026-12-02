@@ -28,7 +28,7 @@ DAY = dt.timedelta(days=1)
 TODAY = dt.datetime(2026, 11, 20, 9, 0, 0, tzinfo=dt.timezone.utc)
 FLAT = (300.0, 300.0, 300.0, 300.0)  # what a month costs by each of the four whole weeks before the newest two days
 FELL = (300.0, 300.0, 100.0, 100.0)  # the two newest weeks cost a third of it
-SAID = "The cost of this has gone down since the request was made, as it suggested. Meternaut closed the request."
+SAID = "Closed: the cost went down after the request was made."
 
 
 def bill(weeks=FLAT, newest=None):
@@ -704,7 +704,7 @@ class TheRequestThatWasClosed(unittest.TestCase):
         (message,) = world.queue_fake.messages()
         said = " ".join(cs.texts(message["card"]))
         self.assertEqual(message["op"], "update")
-        self.assertIn(SAID + " Nothing was changed by Meternaut.", said)
+        self.assertIn(SAID, said)
         self.assertNotIn("Closed because the cost went down", said, "the card says it once, in the sentence")
         self.assertNotRegex(said, r"\$|\d{3}")
 
@@ -744,11 +744,11 @@ class ThePagesSayIt(unittest.TestCase):
         self.assertEqual((reply.status, reply.problems), (200, []))
         text = reply.main.text()
         self.assertIn("Closed because the cost went down", text)
-        self.assertIn(SAID + " Nothing was changed by Meternaut.", text)
+        self.assertIn(SAID, text)
         self.assertIn("Before the request, its cheapest week cost $300 a month. In each of the last two weeks of the bill, it cost at most $100 a month. "
                       "The newest two days are left out, because the bill is late. The request stated a saving of $120 a month.", text)
         self.assertNotIn("Nothing was changed in Azure.", text, "somebody changed it: Meternaut did not")
-        self.assertIn("Where the request stands The cost went down after the request was made, as it suggested, and Meternaut closed the request. Meternaut changed nothing.", text)
+        self.assertIn("Where the request stands The cost went down after the request was made, as it suggested. The request is closed.", text)
         self.assertIn("Where the finding stands Closed because the cost went down. The cost went down after the request was made", text)
         self.assertNotIn("Taken back", text, "the details do not call it a take-back with nothing changed")
         self.assertNotIn("A timer closed", text)
@@ -805,8 +805,8 @@ class ThePagesSayIt(unittest.TestCase):
         def refuse():
             raise RuntimeError("the store is down")
         self.world.store.plans_expired = refuse
-        self.assertIn("Meternaut cannot read the recent decisions now", self.console.get("/").content)
-        self.assertIn("Meternaut cannot read this now", self.console.get("/history").content)
+        self.assertIn("The recent decisions cannot be read now.", self.console.get("/").content)
+        self.assertIn("This cannot be read now.", self.console.get("/history").content)
 
     def test_the_history_still_counts_the_other_requests_that_were_taken_back_in_one_line_for_a_day(self):
         self.world.ask("q1")
@@ -820,7 +820,7 @@ class ThePagesSayIt(unittest.TestCase):
         saved, taken = self.row("Cost went down (seen on the bill)"), self.row("Taken back")
         self.assertEqual((saved["Findings"], saved["Saving a year"], saved["Findings with no saving figure"]),
                          ("1", "The figures are on the page of each finding. None is added up here.", "Not added up."))
-        self.assertIn("Meternaut changed nothing, and a cost can also go down for another reason.", saved["What became of it"])
+        self.assertIn("The cost of these went down after the request was made, as it suggested, and the request was closed. A cost can also go down for another reason.", saved["What became of it"])
         self.assertEqual(taken["Findings"], "0", "a finding is in one row only")
         self.assertEqual({name: tile[0] for name, tile in tiles_of(reply).items() if name != "Saving measured"}, {"Found in all": "—", "Waiting for a person": "—"}, "nothing was added up")
 
@@ -837,10 +837,11 @@ class ThePagesSayIt(unittest.TestCase):
 
     def test_the_words_of_the_closing_are_the_ones_that_the_brief_has_and_no_figure_is_made_up_when_the_plan_kept_none(self):
         shown = brief.build_brief(self.world.store.case_get("c-p1"), self.world.plan(), None, (), now=self.world.now).outcome
-        self.assertEqual((shown.state, shown.title, shown.lines[:2]), ("expired", "Closed because the cost went down", (SAID, "Nothing was changed by Meternaut.")))
+        self.assertEqual((shown.state, shown.title, shown.lines), ("expired", "Closed because the cost went down", (SAID, "Before the request, its cheapest week cost $300 a month. In each of the last two weeks of the bill, "
+                                                                                                                 "it cost at most $100 a month. The newest two days are left out, because the bill is late. The request stated a saving of $120 a month.")))
         self.assertEqual((brief.TAKEN_BACK["verified"], brief.taken_back(self.world.plan())), (SAID, "verified"))
         bare = replace(self.world.plan(), preconditions={"takenBack": "verified"})
-        self.assertEqual(len(brief.build_brief(None, bare, None, (), now=self.world.now).outcome.lines), 2)
+        self.assertEqual(brief.build_brief(None, bare, None, (), now=self.world.now).outcome.lines, (SAID,))
 
 
 class EachOfThemIsDefinedOnce(unittest.TestCase):

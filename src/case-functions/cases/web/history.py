@@ -25,7 +25,7 @@ COUNTED = ("proposed", "needs_human", "awaiting_ok", "approved", "running", "don
 # What kind of line it is, as the chip says it: the word, the colour class and the shape (the guide: a chip is a word and a shape, never a colour alone).
 KINDS = {"approved": ("Approved", "info", "square"), "confirmed": ("Confirmed", "info", "square"), "worth": ("Worth acting on", "info", "square"),
          "declined": ("Declined", "", "square"), "not-worth": ("Not worth it", "", "square"),
-         "not-mine": ("Not theirs", "", "square"), "made": ("Change made", "low", "circle"), "unchanged": ("Nothing changed", "", "square"), "failed": ("Change not made", "high", "diamond"),
+         "not-mine": ("Not theirs", "", "square"), "made": ("Change made", "low", "circle"), "unchanged": ("Nothing to change", "", "square"), "failed": ("Change not made", "high", "diamond"),
          "checked": ("Checked", "low", "circle"), "expired": ("Taken back", "", "square"), "closed": ("Cost went down", "low", "circle"), "search": ("Search", "info", "square")}
 DECISIONS = ("approved", "confirmed", "worth", "declined", "not-worth", "not-mine")
 
@@ -139,7 +139,7 @@ def _events(ctx: Ctx, since: str) -> Feed:
             events.append(Event(plan.expires_at, "closed" if why == "verified" else "expired", _headline(ctx, plan), taken_back_words(plan, why) if why else TIMER_CLOSED))
     for found in quiet.values():
                     events.append(Event(max(found), "expired", f"{len(found)} request{'' if len(found) == 1 else 's'} to look at a finding",
-                            "Meternaut took it back, and it says why." if len(found) == 1 else "Meternaut took them back, and each says why."))
+                            "Taken back. The reason is on its page." if len(found) == 1 else "Taken back. The reason of each is on its page."))
     cases, ok = read(lambda: ctx.store.cases_recent(CASES_ASKED), [])
     if not ok:
         failed.add("cases")

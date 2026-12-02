@@ -59,7 +59,7 @@ class Rendered:
 INLINE = {"a", "span", "strong", "em", "b", "i", "small", "code", "time", "abbr", "mark", "q", "sup", "sub"}
 TEXT_TAGS = {"p": "paragraph", "li": "item", "dt": "term", "dd": "value", "th": "cell", "td": "cell", "h1": "heading", "h2": "heading", "h3": "heading", "h4": "heading",
              "figcaption": "label", "summary": "label", "caption": "label", "label": "label", "button": "button", "legend": "label", "blockquote": "quote", "option": "label"}
-LABEL_CLASSES = {"chips", "notice-title", "eyebrow", "brand", "who", "skip", "k", "v", "mn-label", "meta"}  # a label is a short noun phrase: it needs no full stop
+LABEL_CLASSES = {"chips", "notice-title", "eyebrow", "brand", "who", "skip", "k", "v", "mn-label", "meta", "quote-label"}  # a label is a short noun phrase: it needs no full stop
 SPAN_BLOCKS = {"t": "label", "m": "paragraph", "quiet": "paragraph", "lab": "label", "y": "label", "mo": "label", "chips": "label"}  # the parts of a row of a list, which are lines of their own
 BUTTON_CLASSES = {"btn", "mn-button"}
 SKIPPED = {"style", "script", "title"}
@@ -583,7 +583,7 @@ OLD_MONEY = re.compile(r"\b(?:saves|could save|costs),\s+(?:scenario|expected|ve
 OLD_RISK = re.compile(r"(?:^|[.!?]\s+)risk[:,]\s+(?:low|medium|high)\b", re.IGNORECASE)  # the risk of the old pages said as a label that starts a sentence ("Risk: high.", "Risk, medium:"); the chip says "Medium risk, High confidence"
 DOUBLED = re.compile(r"\b([A-Za-z]{3,})\s+\1\b", re.IGNORECASE)
 LABEL_COLON = re.compile(r"^([^:.?!]{3,60}): (?=[A-Z][a-z])")  # "Impact not analysed: Meternaut did not look ...": a sentence after a colon starts with a capital letter
-RUN_IN = ("Heads-up", "If you answer", "If you approve", "What could go wrong", "Whose is it", "Undo", "Source")  # the bold labels of a line of a card or a letter and the source of a fact of a card, which a colon sets apart
+RUN_IN = ("Automation", "If you answer", "If you approve", "What could go wrong", "Whose is it", "Undo", "Source")  # the bold labels of a line of a card or a letter and the source of a fact of a card, which a colon sets apart
 MOST_WORDS = 40
 STOPS = ".?!"
 SENTENCES_ONLY = ("paragraph", "item")  # these end with a full stop, a question mark or an exclamation mark; a heading, a label, a term, a cell and a button need none
@@ -725,7 +725,7 @@ class TheWordsReadAsSentences(unittest.TestCase):
                    _made("value", "Mon 2 Nov 2026 08:00 UTC (09:00 CET), run 2026-11-02", details=True), _made("paragraph", "Look at the disk x, because it may be larger than its use needs."),
                    _made("label", "Medium risk, High confidence, Cannot be undone"), _made("paragraph", "A high risk, low confidence request is still a question."),
                    _made("paragraph", f"The id {GUID_OF_AN_APP} is in the Details.", details=True), _made("quote", "it  costs, ,nothing . and the AI wrote this lower case"),
-                   _made("paragraph", "Nobody has worked out what a change would save. (It is an estimate.)"), _made("item", "Heads-up: An automation changed this 2 days ago.")]
+                   _made("paragraph", "Nobody has worked out what a change would save. (It is an estimate.)"), _made("item", "Automation: An automation changed this 2 days ago.")]
         for one in allowed:
             with self.subTest(one.blocks[0].kind, text=one.blocks[0].text):
                 self.assertEqual([], problems(one))
@@ -795,7 +795,7 @@ class TheWordsReadAsSentences(unittest.TestCase):
             ("a doubled word", "The Watch's own investigation investigation found it."),
         )
         for fault, said in put_back:
-            with self.subTest(fault, said=said), mock.patch.object(brief_mod, "ADVICE_WHO", said):
+            with self.subTest(fault, said=said), mock.patch.object(brief_mod, "ADVICE_WHO", said), mock.patch.object(brief_mod, "ADVICE_CHANGE", "This is advice."):
                 account, plan = _ai_account(), _ai_plan()
                 brief = brief_mod.build_brief(account, plan, None, (), now=NOW, may_answer=True)
                 on = {"page": _page("page", account, plan),

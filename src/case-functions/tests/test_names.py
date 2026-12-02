@@ -104,46 +104,46 @@ class TheSentenceOfWhatIsAsked(unittest.TestCase):
         self.assertEqual(brief_of(*_held_finding()).asked, "", "nobody is asked about a finding that is held back")
         self.assertEqual(brief_mod.build_brief(case, None, now=NOW).asked, "", "a finding with no request")
 
-    def test_the_page_says_it_after_the_chips_and_before_the_money_and_only_to_a_person_who_may_answer(self):
+    def test_the_page_does_not_say_it_because_its_title_says_it_and_the_money_follows_the_chips(self):
         case, plan = _firewall()
         texts = [block.text for block in _page("switch", case, plan).blocks]
         chips = next(n for n, text in enumerate(texts) if text.startswith("High risk if you act"))
-        self.assertEqual(texts[chips + 1], SWITCH)
-        self.assertEqual(texts[chips + 2], "What it is worth")
+        self.assertNotIn(SWITCH, texts)
+        self.assertEqual(texts[chips + 1], "Saving")
 
     def test_the_card_and_the_letters_say_the_same_words_after_their_chips(self):
         case, plan = _firewall()
         found = brief_of(case, plan)
         card = [block.text for block in blocks_of_card(_card_of(case, plan))]
-        self.assertEqual(card[card.index(SWITCH) - 1], "High risk if you act, Low confidence, Answering changes nothing in Azure")
-        self.assertTrue(card[card.index(SWITCH) + 1].startswith("Meternaut worked out that this could save about $7,344 a year"))
+        self.assertEqual(card[card.index(SWITCH) - 1], "High risk if you act, Low confidence")
+        self.assertTrue(card[card.index(SWITCH) + 1].startswith("Could save about $7,344 a year"))
         self.assertEqual(found.asked, SWITCH)
         letter = [line for line in letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS).text.splitlines() if line.strip()]
-        self.assertEqual(letter[letter.index(SWITCH) - 1], "High risk if you act, Low confidence, Answering changes nothing in Azure")
+        self.assertEqual(letter[letter.index(SWITCH) - 1], "High risk if you act, Low confidence")
         steps = [EscalationRecord(plan.plan_id, "step", 1, "2026-11-02T09:00:00Z", "same", (TINO,), ("Maya Fabrikam",), (), "email", "held")]
         told, pending = brief_mod.told_lines(steps, 2)
         later = [line for line in letters.escalation_letter(plan, case, PERSON, BASE, NOW + dt.timedelta(days=9), CONTACTS, source="same", told=told, pending=pending).text.splitlines() if line.strip()]
         self.assertIn(SWITCH, later)
-        self.assertEqual(later[later.index(SWITCH) - 1], "High risk if you act, Low confidence, Answering changes nothing in Azure")
+        self.assertEqual(later[later.index(SWITCH) - 1], "High risk if you act, Low confidence")
 
     def test_it_is_a_statement_that_asks_nothing_because_a_page_a_card_and_a_letter_have_no_question_mark(self):
         for case, plan in (_firewall(), (_ai_account(), _ai_plan()), _group_finding()):
             self.assertNotIn("?", brief_of(case, plan).asked)
 
-    def test_every_verb_has_its_words_on_the_page_the_card_and_the_letter(self):
+    def test_every_verb_has_its_words_on_the_card_and_the_letter_and_the_page_leaves_them_to_its_title(self):
         firewall, plan = _firewall()
         for action in ("switch", "reduce", "remove", "schedule", "commit"):
             case = with_action(firewall, action)
             asked = brief_of(case, plan).asked
             with self.subTest(action=action):
                 self.assertTrue(asked.startswith("You are asked whether to ") and asked.endswith(".") and asked.count(".") == 1, asked)
-                self.assertIn(asked, [block.text for block in _page(action, case, plan).blocks])
+                self.assertNotIn(asked, [block.text for block in _page(action, case, plan).blocks], "the title says it")
                 self.assertIn(asked, [block.text for block in blocks_of_card(_card_of(case, plan))])
                 self.assertIn(asked, letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS).text)
         for case, plan in ((_ai_account(), _ai_plan()), _group_finding()):
             asked = brief_of(case, plan).asked
             with self.subTest(case.case_id):
-                self.assertIn(asked, [block.text for block in _page(case.case_id, case, plan).blocks])
+                self.assertNotIn(asked, [block.text for block in _page(case.case_id, case, plan).blocks], "the title says it")
                 self.assertIn(asked, [block.text for block in blocks_of_card(_card_of(case, plan))])
                 self.assertIn(asked, letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS).text)
 
@@ -174,13 +174,13 @@ class TheFindingOfACheckOfMeternaut(unittest.TestCase):
                     case, plan = self.request(detector, rtype, recommendation, facts=facts)
                     self.assertEqual(brief_of(case, plan).asked, f"You are asked whether to {what} the {thing}, {why}.")
 
-    def test_the_page_the_card_and_the_letter_say_it_and_the_name_of_the_resource_is_not_in_it(self):
+    def test_the_card_and_the_letter_say_it_the_page_leaves_it_to_its_title_and_the_name_of_the_resource_is_not_in_it(self):
         for detector, rtype, _, _ in self.FOUND:
             case, plan = self.request(detector, rtype, name=XSS)
             asked = brief_of(case, plan).asked
             with self.subTest(detector=detector):
                 self.assertNotIn(XSS, asked)
-                self.assertIn(asked, [block.text for block in _page(detector, case, plan).blocks])
+                self.assertNotIn(asked, [block.text for block in _page(detector, case, plan).blocks], "the title says it")
                 self.assertIn(asked, [block.text for block in blocks_of_card(_card_of(case, plan))])
                 self.assertIn(asked, letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS).text)
 
@@ -245,7 +245,7 @@ def _page_html(case, plan) -> str:
 
 class TheBasisOfASwitchOnThePageTheCardAndTheLetter(unittest.TestCase):
     BASIS = ("At the rate of the last 7 days this firewall costs about $864 a month for Standard Deployment. At list prices, a switch to Basic Deployment would cost about $252 a month for the same use, "
-             "so it would save about $612 a month. Meternaut did not check whether this firewall can be switched to it, or whether it has what this firewall needs.")
+             "so it would save about $612 a month. Still to confirm: whether this firewall can be switched to it and has what it needs.")
 
     def test_the_three_say_the_same_basis_in_plain_words(self):
         case, plan = _firewall()
@@ -255,7 +255,7 @@ class TheBasisOfASwitchOnThePageTheCardAndTheLetter(unittest.TestCase):
         letter = letters.approval_letter(plan, case, PERSON, BASE, NOW, CONTACTS).text
         self.assertIn(self.BASIS, letter)
         page = [block.text for block in _page("switch", case, plan).blocks]
-        self.assertTrue(any(text.removeprefix("How Meternaut worked it out. ").startswith(self.BASIS) for text in page), "the page puts the words of the arithmetic before it")
+        self.assertTrue(any(text.removeprefix("How it is worked out. ").startswith(self.BASIS) for text in page), "the page puts the words of the arithmetic after its heading")
 
     def test_the_amounts_of_the_sentence_add_up_to_the_dollar_and_its_saving_is_the_one_above_it_on_the_page_the_card_and_the_letter(self):
         case, plan = _firewall(usd=864.6)  # 864.60 are paid, 252.18 would remain and 612.42 would be saved: $865, $252 and $612 are what the money shows, and 865 less 612 is 253

@@ -46,7 +46,7 @@ class TheWayIn(unittest.TestCase):
         add(self.console, 4, 20.0)
         page = self.console.get("/")
         self.assertEqual(way_in(page), ("Go through the 3 requests one by one", "/ok/plan0003?walk=1"))
-        self.assertIn("Each has its own page and its own answer. After each answer the next one opens.", page.content)
+        self.assertIn("After each answer the next one opens.", page.content)
         self.assertEqual((page.forms(), page.root.find_all("button")), ([], []), "a link that opens a request, never a button that answers")
 
     def test_what_the_person_answered_and_what_is_not_theirs_is_left_out(self):

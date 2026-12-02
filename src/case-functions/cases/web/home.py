@@ -312,7 +312,7 @@ def _held(ctx: Ctx) -> Safe:
         first = f"{_count(rest, 'finding')} {'are' if many else 'is'} held back for another reason." if ruled else f"{_count(rest, 'finding')} {'are' if many else 'is'} held back."
         lines.append(paragraph(f"{first} {_why_held(counts, rest)} {'They are' if many else 'It is'} looked at again at the next search."))
     if listed:
-        lines.append(fmt('<p>These findings are held back.</p><ul class="recent">{rows}</ul>', rows=join(row for _, row in listed[:HELD_LISTED])))
+        lines.append(fmt('<ul class="recent">{rows}</ul>', rows=join(row for _, row in listed[:HELD_LISTED])))
     others = len({case_id for case_id, _ in listed} - {case.case_id for case in cases})  # held findings of the older detectors, which held_cases does not count
     return details(f"Held back: {_count(held + others, 'finding')}", *lines)
 
@@ -460,7 +460,7 @@ def home(ctx: Ctx) -> Response:
         more = paragraph(fmt('{n} more {waits}. <a href="{href}">Show all</a>.', n=rest, waits="decision waits" if rest == 1 else "decisions wait", href=ctx.url(f"/?sort={sort}&all=1"))) if rest else Safe("")
         top = join([_head(ctx, units, sort), walk_start(ctx, walk_ids(ctx, rows)), _summary(units, _measured(ctx, plans, actions)) if units else Safe(""),
                     _lane(ctx, "ready", "Ready to decide", f"Changes to Azure that wait for your approval. {order}", ready, largest, show, True),
-                    _lane(ctx, "look", "Worth a closer look", "No change is proposed for these. A saving here is an estimate. A row that shows only a cost has no saving worked out. "
+                    _lane(ctx, "look", "Worth a closer look", "Each asks whether a change is worth making, and you make it yourself in Azure. A saving here is an estimate. A row that shows only a cost has no saving worked out. "
                           f"{order}", look, largest, show, False),
                     more, _longest(ctx, rows), off_notice(ctx) if rows else Safe(""), cut_notice(ctx), _held(ctx)])
     return page(ctx, "Decisions", join([top, _recently(ctx, plans, plans_ok, actions)]), current="/", ai=True, why="you are signed in and listed as a person who may use this page", wide=True)

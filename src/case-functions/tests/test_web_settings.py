@@ -171,7 +171,7 @@ class SavingSettings(unittest.TestCase):
                     reply = self.post(**{name: value})
                     self.assertEqual(reply.status, 400)
                     self.assertIn("There is a problem", reply.headings(2))
-                    self.assertIn("Nothing was saved.", reply.content)
+                    self.assertIn("The form was not saved.", reply.content)
                     links = [a.attrs["href"] for a in reply.root.find("h2", id="problem-title").parent.find_all("a")]
                     anchor = name if name in OFFERED else "channel"
                     self.assertEqual(links, [f"#{anchor}"], "the list of problems links to the field, or to the first field for a field that the page does not offer")
@@ -239,7 +239,7 @@ class SavingSettings(unittest.TestCase):
         self.console.store.settings_put = fail
         reply = self.post()
         self.assertEqual(reply.status, 503)
-        self.assertIn("Meternaut cannot reach its records", reply.content)
+        self.assertIn("The records cannot be reached", reply.content)
         self.assertIn("Open the page again to see what was stored.", reply.content)
         self.assertEqual(self.console.store.settings, {})
 
@@ -517,7 +517,7 @@ class TheNotesPage(unittest.TestCase):
         before = snapshot(self.console.store)
         reply = self.console.post("/me/notes/n2/delete", {"nonce": token})
         self.assertEqual(reply.status, 404)
-        self.assertIn("Meternaut cannot find this note", reply.content)
+        self.assertIn("This note cannot be found", reply.content)
         self.assertEqual(snapshot(self.console.store), before)
 
     def test_the_list_shows_the_use_count_the_source_and_how_it_was_understood(self):

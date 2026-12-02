@@ -461,7 +461,9 @@ class Nonces(unittest.TestCase):
             with self.subTest(label=label):
                 reply = console.post("/me/settings", fields)
                 self.assertEqual(reply.status, 403)
-                self.assertIn("Nothing was changed", reply.content)
+                self.assertIn("This form cannot be used", reply.content)
+                self.assertIn("The form is out of date, was used already or has no token.", reply.content)
+                self.assertNotIn("Nothing was changed", reply.content)
                 self.assertEqual(snapshot(console.store), before)
         self.assertEqual(console.post("/me/settings/delete", {}).status, 403)
         self.assertEqual(console.post("/me/settings/delete", {"nonce": "nope"}).status, 403)
@@ -738,10 +740,10 @@ class Determinism(unittest.TestCase):
 
     def test_the_time_comes_from_the_clock_of_the_services(self):
         console = seeded()
-        self.assertIn("It has waited less than a day, since 5 November", console.get("/ok/plan0001").content)
+        self.assertIn("Open for less than a day, since 5 November.", console.get("/ok/plan0001").content)
         console.now = console.now.replace(day=9)
         reply = console.get("/ok/plan0001")
-        self.assertIn("It has waited 4 days, since 5 November", reply.content)
+        self.assertIn("Open for 4 days, since 5 November.", reply.content)
         self.assertNotIn("Nobody answered in time", reply.content)
         self.assertNotIn("Open until", reply.content)
 

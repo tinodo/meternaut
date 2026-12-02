@@ -27,7 +27,7 @@ from test_estate_watch import of_type
 from test_web_support import TINO, Console, make_advice_case, make_case, make_decision
 
 CHEAPER = "Take the cheaper plan."
-SECOND_AI_DID_NOT_AGREE = "the second AI did not agree that the switch can be made, or the first was not sure"
+SECOND_REVIEW_DID_NOT_AGREE = "the second review did not agree that the switch can be made, or the first was not sure"
 
 
 def toolbox(count: int = 1, **more) -> FakeToolbox:
@@ -76,7 +76,7 @@ class WhenTheSecondAiMustAgreeToASwitch(unittest.TestCase):
                     self.assertFalse(unasked(h))
                 else:
                     self.assertEqual((case.plan_id, h.of("plan.created")), (None, []))
-                    self.assertEqual(unasked(h), [f"no request was made for 1 case because {SECOND_AI_DID_NOT_AGREE}"])
+                    self.assertEqual(unasked(h), [f"no request was made for 1 case because {SECOND_REVIEW_DID_NOT_AGREE}"])
                     self.assertEqual([(row.why, row.request) for row in learning.OpenQuestions(h.store, h.clock()).rows()], [(UNCONFIRMED, "none")], "the Investigator gets it again, with the reason")
 
     def test_a_switch_that_the_second_ai_agreed_to_is_asked_about_only_when_the_first_ai_was_sure_enough_too(self):
@@ -139,12 +139,12 @@ class WhenAFindingIsNotAskedAbout(unittest.TestCase):
     def test_a_case_is_counted_only_when_no_request_is_open_for_its_own_resource(self):
         h = go([switch("r1"), switch("r2")], toolbox(2), verdicts(("agree", (), "Fine."), ("unsure", (), "Not sure.")))
         self.assertEqual([plan.resource_id.rsplit("-", 1)[1] for plan in h.store.plans_open()], ["1"], "the first is asked about")
-        self.assertEqual((h.result.not_asked, unasked(h)), ({UNCONFIRMED: 1}, [f"no request was made for 1 case because {SECOND_AI_DID_NOT_AGREE}"]), "the second is not, and a request for another resource does not hide it")
+        self.assertEqual((h.result.not_asked, unasked(h)), ({UNCONFIRMED: 1}, [f"no request was made for 1 case because {SECOND_REVIEW_DID_NOT_AGREE}"]), "the second is not, and a request for another resource does not hide it")
 
     def test_the_reasons_are_the_keys_of_the_words_and_the_words_say_why_in_plain_terms(self):
         self.assertEqual(tuple(NOT_ASKED), (UNPRICED, UNMEASURED, UNCONFIRMED, NO_FIGURE), "the order of the reasons of the investigation stays, and the one of Azure Advisor is the last")
         self.assertEqual(NOT_ASKED[UNMEASURED], "nothing was measured of {their} use")
-        self.assertEqual(NOT_ASKED[UNCONFIRMED], SECOND_AI_DID_NOT_AGREE)
+        self.assertEqual(NOT_ASKED[UNCONFIRMED], SECOND_REVIEW_DID_NOT_AGREE)
         self.assertEqual(NO_MEASUREMENT, "no measurement backs this finding; a person has to judge it", "the one flag that the rule reads")
 
     def test_the_words_of_each_reason_are_right_for_one_case_and_for_more_than_one(self):
@@ -153,7 +153,7 @@ class WhenAFindingIsNotAskedAbout(unittest.TestCase):
                 with self.subTest(count=count, why=why):
                     self.assertNotRegex(words.format(their=their), wrong)
         h = go([switch("r1"), switch("r2")], toolbox(2), verdicts(("unsure", (), "Not sure."), ("unsure", (), "Not sure.")))
-        self.assertEqual(unasked(h), [f"no request was made for 2 cases because {SECOND_AI_DID_NOT_AGREE}"])
+        self.assertEqual(unasked(h), [f"no request was made for 2 cases because {SECOND_REVIEW_DID_NOT_AGREE}"])
 
 
 class WhenTheFindingIsJudgedAgain(unittest.TestCase):
@@ -232,7 +232,8 @@ class WhenTheFindingIsJudgedAgain(unittest.TestCase):
 
 # -- Azure Advisor's own recommendations ---------------------------------------------------------------------------------------------------------------------
 
-NO_FIGURE_WORDS = "Meternaut counts no saving in dollars from Azure Advisor"
+NO_FIGURE_WORDS = "no saving in dollars is counted from Azure Advisor"  # in the History and in the end note of a run (brief.NOT_ASKED)
+NO_FIGURE_ON_THE_PAGE = "no saving in dollars is counted from Azure Advisor"  # on the start page (HELD_WHY)
 
 
 class WhenAnAdvisorRecommendationCountsNoSaving(unittest.TestCase):
@@ -316,7 +317,7 @@ class WhenAnAdvisorRecommendationCountsNoSaving(unittest.TestCase):
         self.assertEqual([e["reason"] for e in of_type(watched.events, "case.held") if e["caseId"] == alternative.case_id], [f"held back: {NO_FIGURE_WORDS}"])
         self.assertIn(f"1 finding held back: {NO_FIGURE_WORDS}", [e["note"] for e in of_type(watched.events, "run.note")], "the Watch counts it")
         page = Console(store=watched.store).get(f"/ok/{plan.plan_id}").content
-        said = "Meternaut took this request back because its rules changed. It asked about this recommendation although no saving was counted for it."
+        said = "Withdrawn: no saving was counted for this recommendation."
         self.assertEqual(brief_mod.TAKEN_BACK[NO_FIGURE], said)
         self.assertIn(said, page)
         self.assertNotIn("less evidence", page, "the request was not asked on less evidence: no saving was counted")
@@ -397,14 +398,14 @@ class WhenAnAdvisorRecommendationCountsNoSaving(unittest.TestCase):
         watched.run()
         self.assertEqual((of_type(watched.events, "case.held"), [e for e in of_type(watched.events, "run.note") if NO_FIGURE_WORDS in e["note"]]), ([], []), "it is not said again at each Watch")
 
-    def test_the_start_page_counts_them_by_cause_and_says_that_meternaut_and_not_the_ai_looks_again(self):
+    def test_the_start_page_counts_them_by_cause_and_says_that_they_are_looked_at_again(self):
         watched = advisor_fixtures.Watched().run()
         content = Console(store=watched.store).get("/").content
         self.assertIn("Held back: 2 findings", content)
-        self.assertIn(f"Nobody is asked about 2 findings yet. For both of them, {NO_FIGURE_WORDS}. Meternaut looks at them again at its next search.", content)
+        self.assertIn(f"2 findings are held back. For both of them, {NO_FIGURE_ON_THE_PAGE}. They are looked at again at the next search.", content)
         watched.store.case_put(make_advice_case(case_id="case-dear-one", resource_id="/subscriptions/x/resourceGroups/rg/providers/p/t/dear", resource_name="dear", plan_id=None, saving_usd_month=None, cost_usd_30d=848.0, objections=()))
         content = Console(store=watched.store).get("/").content
-        self.assertIn(f"Nobody is asked about 3 findings yet. For 1 of them, Meternaut could not work out from the bill what a change would save. For 2, {NO_FIGURE_WORDS}. Meternaut looks at them again at its next search.",
+        self.assertIn(f"3 findings are held back. For 1 of them, no saving could be worked out from the bill. For 2, {NO_FIGURE_ON_THE_PAGE}. They are looked at again at the next search.",
                       content)
 
     def test_a_request_for_the_same_subscription_does_not_hide_an_alternative_and_an_answer_to_it_takes_the_alternative_out_of_the_count(self):

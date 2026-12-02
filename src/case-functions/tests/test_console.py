@@ -104,13 +104,13 @@ class TheFrontDoor(unittest.TestCase):
         with self.assertLogs("meternaut.console", level=logging.ERROR) as logged:
             answer = self.handle(Req("/", headers={PRINCIPAL: OID}), env)
         self.assertEqual(answer.status_code, 500)
-        self.assertEqual(answer.body, b"Something went wrong. Nothing was changed.")
+        self.assertEqual(answer.body, b"Something went wrong.")
         self.assertNotIn(b"STORE_ACCOUNT_NAME", answer.body)
         self.assertIn("the function app failed", logged.output[0])
 
     def test_a_people_list_that_is_wrong_fails_plainly_too(self):
         answer = self.handle(Req("/", headers={PRINCIPAL: OID}), {**SIGNED_IN, "CONSOLE_PEOPLE": "not json"})
-        self.assertEqual((answer.status_code, answer.body), (500, b"Something went wrong. Nothing was changed."))
+        self.assertEqual((answer.status_code, answer.body), (500, b"Something went wrong."))
 
     def test_a_request_that_cannot_be_read_never_raises(self):
         class Broken:

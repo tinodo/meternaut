@@ -900,7 +900,7 @@ class WhatAPersonSees(unittest.TestCase):
     def test_the_page_has_the_title_the_figure_of_the_saving_the_rows_and_the_one_form(self):
         self.assertEqual(self.reply.status, 200)
         self.assertEqual(self.reply.headings(1), ["Look at 60 private endpoints in 14 resource groups"])
-        self.assertEqual(self.reply.main.find("p", class_="say save").text(), "Meternaut worked out that this could save about $21,960 a year ($1,830 a month).")
+        self.assertEqual(self.reply.main.find("p", class_="say save").text(), "Could save about $21,960 a year ($1,830 a month).")
         self.assertIn("Covers 60 private endpoints in 14 resource groups Azure Resource Graph Together they cost $1,830 in the last 30 days Azure cost lines "
                       "Charges it would shrink 60 charges, $1,830 a month Azure cost lines "
                       "Examples pe-60, pe-59, pe-58, pe-57, pe-56, pe-55 and 54 more Azure Resource Graph", self.text)
@@ -909,13 +909,13 @@ class WhatAPersonSees(unittest.TestCase):
 
     def test_the_line_under_the_title_and_the_owner_say_it_of_the_many_and_not_of_one(self):
         self.assertEqual(self.reply.main.find("p", class_="meta").text(), "They were found today.", "no kind or place of its own comes before it")
-        self.assertIn("Nobody is named as the owner in the tags of the first resource.", self.text)
-        self.assertEqual(brief.owner_of(dataclasses.replace(self.case, owner={}), None, brief.group_of(self.case)).text, "Meternaut has not looked up who owns these 60 resources yet.")
-        self.assertNotIn("who owns this resource", self.text)
+        self.assertIn("No owner is named in the tags of the first resource.", self.text)
+        self.assertEqual(brief.owner_of(dataclasses.replace(self.case, owner={}), None, brief.group_of(self.case)).text, "Who owns these 60 resources has not been looked up yet.")
+        self.assertNotIn("Who owns this resource", self.text)
         single = watch(raw_of(1), endpoints(1, cost=lambda n: 100.0))
         case = only_case(single)
-        self.assertEqual(brief.owner_of(dataclasses.replace(case, owner={})).text, "Meternaut has not looked up who owns this resource yet.")
-        self.assertIn("Nobody is named as the owner in its tags.", page_of(case, single.store.plans_open()[0])[1])
+        self.assertEqual(brief.owner_of(dataclasses.replace(case, owner={})).text, "Who owns this resource has not been looked up yet.")
+        self.assertIn("No owner is named in its tags.", page_of(case, single.store.plans_open()[0])[1])
 
     def test_nothing_else_on_the_page_changes_the_sections_are_those_of_any_request_about_one_resource(self):
         one = watch(raw_of(1), endpoints(1, cost=lambda n: 100.0))
@@ -956,13 +956,14 @@ class WhatAPersonSees(unittest.TestCase):
         self.assertNotIn("$65,880", three.text, "no total: a total belongs to the Decisions page")
         self.assertLessEqual(word_count(three), MOST_WORDS["digest"])
 
-    def test_the_decision_letter_has_the_title_the_figure_and_what_an_answer_does_and_stays_within_the_words_of_a_letter(self):
+    def test_the_decision_letter_has_the_title_the_question_the_figure_and_stays_within_the_words_of_a_letter(self):
         letter = letters.approval_letter(self.plan, self.case, PERSON, BASE, WEB_NOW, CONTACTS)
-        self.assertIn("If you answer: Meternaut changes nothing in Azure. Your answer is recorded with your name. If you act, you do it yourself in Azure with your own rights.", letter.text)
+        self.assertIn("You are asked whether to look closer at these 60 private endpoints.", letter.text)
+        self.assertNotIn("If you answer", letter.text, "the buttons say what an answer does")
         for repeated in ("Covers", "Together they cost", "Charges it would shrink", "Whose is it"):
             self.assertNotIn(repeated, letter.text, "the title counts the resources and their groups, the figure says what they cost or save, and nobody is named as the owner of the first of them")
         self.assertEqual(letter.text.splitlines()[0], "Look at 60 private endpoints in 14 resource groups", "the title of the page: it counts the resources and their groups")
-        self.assertIn("Meternaut worked out that this could save about $21,960 a year ($1,830 a month).", letter.text)
+        self.assertIn("Could save about $21,960 a year ($1,830 a month).", letter.text)
         self.assertNotIn("No figure", letter.text)
         self.assertNotIn("resource group rg", letter.text, "a request for many resources has no place of its own: the title counts the groups")
         self.assertLessEqual(word_count(letter), MOST_WORDS["approval"])
@@ -978,7 +979,7 @@ class WhatAPersonSees(unittest.TestCase):
         found = {block["id"]: block["text"] for block in walk_blocks(card)}
         self.assertEqual(found["headline"], "Look at 60 private endpoints in 14 resource groups")
         self.assertNotIn("place", found, "a request for many resources has no place of its own")
-        self.assertEqual(found["value"], "Meternaut worked out that this could save about $21,960 a year \\($1,830 a month\\).")
+        self.assertEqual(found["value"], "Could save about $21,960 a year \\($1,830 a month\\).")
         for row in ("Traffic", "40 in 30 days", "Covers", "60 private endpoints in 14 resource groups", "Together they cost", "$1,830 in the last 30 days"):
             self.assertIn(row, text)
         self.assertNotIn("No figure", text)

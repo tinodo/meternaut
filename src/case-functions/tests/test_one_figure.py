@@ -190,8 +190,8 @@ class ThePageTheLetterAndTheCardShowOneFigure(unittest.TestCase):
                 self.assertEqual(page_lead, said.lead)
                 for text in (letter_words(fixture.letter()), card_words(fixture.card())):
                     self.assertIn(said.lead, text)
-                    self.assertEqual("The change saves" in text, fixture.verified)
-                self.assertEqual(page_lead.startswith("The change saves"), fixture.verified)
+                    self.assertEqual("Saves about" in text, fixture.verified)
+                self.assertEqual(page_lead.startswith("Saves about"), fixture.verified)
 
     def test_the_title_the_chips_and_the_place_are_those_of_the_page(self):
         for fixture in decision_cases():
@@ -242,15 +242,15 @@ class TheFigureInWords(unittest.TestCase):
     def test_a_saving_says_who_made_it_the_year_the_month_and_what_it_rests_on(self):
         found = self.of()
         self.assertEqual((found.state, found.level, found.monthly), ("save", "Scenario", 30.0))
-        self.assertEqual(found.lead, "Azure Advisor estimates that this could save about $360 a year ($30.00 a month).")
-        self.assertTrue(found.note.startswith("It is Azure Advisor's own estimate, and the bill of this resource does not back it."), found.note)
+        self.assertEqual(found.lead, "Azure Advisor estimates a saving of about $360 a year ($30.00 a month).")
+        self.assertTrue(found.note.startswith("Azure Advisor's own estimate. The bill of this resource does not back it."), found.note)
         self.assertEqual(found.short, "It could save about $360 a year.")
 
     def test_a_cost_says_what_it_costs_and_that_nobody_has_worked_out_the_saving(self):
         found = self.of(saving=None, cost=358.11)
         self.assertEqual((found.state, found.level, found.monthly), ("cost", "", 358.11))
-        self.assertEqual((found.lead, found.note), ("It costs $358 a month, about $4,297 a year.", "Nobody has worked out what a change would save."))
-        self.assertEqual(found.short, "It costs $4,297 a year; nobody has worked out the saving.")
+        self.assertEqual((found.lead, found.note), ("It costs $358 a month, about $4,297 a year.", "No saving has been worked out."))
+        self.assertEqual(found.short, "It costs $4,297 a year; no saving is worked out.")
 
     def test_nothing_that_can_be_shown_says_why_and_shows_no_year_and_no_month(self):
         for cost, why in ((0.0, "Azure has not reported a cost for this yet."), (None, "Meternaut could not read what this costs.")):
@@ -272,7 +272,7 @@ class TheFigureInWords(unittest.TestCase):
         reversible = dataclasses.replace(change, undo=dataclasses.replace(change.undo, reversible=True), risk=dataclasses.replace(change.risk, level="low"))
         self.assertEqual(stake.chips_of(reversible), ("Low risk", "High confidence", "Can be undone"))
         advice = brief_mod.build_brief(make_advice_case(), make_advice(), now=WEB_NOW)
-        self.assertEqual(stake.chips_of(advice), ("Medium risk if you act", "Low confidence", "Answering changes nothing in Azure"), "the risk is of acting; answering changes nothing")
+        self.assertEqual(stake.chips_of(advice), ("Medium risk if you act", "Low confidence"), "the risk is of acting, and no chip says what an answer does")
         odd = dataclasses.replace(change, risk=dataclasses.replace(change.risk, level="weird"))
         self.assertEqual(stake.chips_of(odd)[0], "Medium risk", "a risk that is not a risk is read as the middle one, as on the page")
         self.assertEqual(len(stake.chips_of(brief_mod.build_brief(make_case(), None, now=WEB_NOW))), 2, "a case without a request says nothing of an answer")

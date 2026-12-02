@@ -15,10 +15,10 @@ AMOUNTS = {"proposed": 10.0, "needs_human": 20.0, "awaiting_ok": 30.0, "approved
            "declined": 91.0, "expired": 101.0, "dropped": 111.0, "error": 121.0, "failed": 131.0}
 SCENARIO = ("needs_human", "acknowledged")  # the findings whose figure is Azure Advisor's own estimate: the level Scenario
 ROWS = ("Waiting for a person", "Being made", "Made, not yet confirmed", "Confirmed by Cost Management", "Worth acting on", "Declined", "Taken back", "Dropped", "Could not be finished")
-EXPECTED_BASIS = "It is based on your bill for the last 30 days."
-SCENARIO_BASIS = "It is Azure Advisor's own estimate, and the bill of this resource does not back it."
+EXPECTED_BASIS = "Based on your bill for the last 30 days."
+SCENARIO_BASIS = "Azure Advisor's own estimate. The bill of this resource does not back it."
 VERIFIED_BASIS = "The bill since the change shows no cost for this resource."
-NOTHING_CHANGED = "Nothing was changed, so no saving is claimed for this approval."
+NOTHING_CHANGED = "The resource was already as asked, so no saving is counted."
 LOOK = "They wait for a person to answer or look at them."
 LOOK_ONE = "It waits for a person to answer or look at it."
 TILE_AND_ROW = '"Saving measured" counts every change that Cost Management confirmed, so it can be larger than the row "Confirmed by Cost Management".'
@@ -95,7 +95,7 @@ class TheSavingsPage(unittest.TestCase):
         self.assertEqual(reply.status, 200)
         self.assertEqual(reply.problems, [])
         self.assertEqual(reply.headings(1), ["Savings found"])
-        self.assertEqual(reply.main.find("div", class_="head").find("p").text(), "This page counts every saving that Meternaut found, each finding once, by what became of it. "
+        self.assertEqual(reply.main.find("div", class_="head").find("p").text(), "Every saving found, each finding once, by what became of it. "
                          "A saving is an estimate until Cost Management confirms it.")
         self.assertEqual(list(tiles_of(reply)), ["Found in all", "Waiting for a person", "Saving measured"], "the guide allows at most three tiles")
         self.assertEqual(len(reply.main.find("ul", class_="kpis").find_all("li")), 3)
@@ -127,13 +127,13 @@ class TheSavingsPage(unittest.TestCase):
         self.assertEqual(rows["Worth acting on"]["Saving a year"], f"Could save about $960 a year ($80.00 a month) {SCENARIO_BASIS}")
         for name in ("Declined", "Taken back", "Dropped", "Could not be finished"):
             with self.subTest(name=name):
-                self.assertEqual((rows[name]["Saving a year"], rows[name]["Findings with no saving figure"]), ("No saving is claimed.", "Not added up."))
+                self.assertEqual((rows[name]["Saving a year"], rows[name]["Findings with no saving figure"]), ("No saving is added up.", "Not added up."))
                 self.assertNotRegex(rows[name]["What became of it"] + rows[name]["Saving a year"], r"\$")
-        self.assertIn("A person said no. Nothing changed.", rows["Declined"]["What became of it"])
-        self.assertIn("Meternaut took the request back, and the request says why.", rows["Taken back"]["What became of it"])
+        self.assertIn("A person said no.", rows["Declined"]["What became of it"])
+        self.assertIn("The request was taken back, and it says why.", rows["Taken back"]["What became of it"])
         self.assertNotIn("nobody answered in time", self.reply.content, "nothing ends by the clock")
         self.assertIn("Cost Management reports a cost 8 to 72 hours after it happens.", rows["Made, not yet confirmed"]["What became of it"])
-        self.assertIn("A person has to answer or look at it before anything changes. Nothing closes it by time. If nobody answers, it goes on to the next person.", rows["Waiting for a person"]["What became of it"])
+        self.assertIn("A person has to answer or look at it. If nobody answers, it goes on to the next person.", rows["Waiting for a person"]["What became of it"])
         text = self.reply.content
         for amount in ("$1,092", "$1,212", "$1,332", "$1,452", "$1,572", "$6,660", "$10,440"):
             self.assertNotIn(amount, text, "what was declined, expired, dropped or not finished is added up nowhere")
@@ -215,7 +215,7 @@ class TheSavingsPage(unittest.TestCase):
         reply = self.console.get(PATH)
         row = rows_of(reply)["Waiting for a person"]
         self.assertEqual(row["Findings"], "5")
-        self.assertEqual(row["Findings with no saving figure"], "1 finding. Meternaut could not read what this costs. 1 finding. Nobody has worked out what a change would save.")
+        self.assertEqual(row["Findings with no saving figure"], "1 finding. Meternaut could not read what this costs. 1 finding. No saving has been worked out.")
         self.assertEqual(row["Saving a year"], rows_of(self.reply)["Waiting for a person"]["Saving a year"], "what has no saving figure adds nothing")
         self.assertEqual(rows_of(self.reply)["Waiting for a person"]["Findings with no saving figure"], "None.")
         self.assertNotRegex(reply.content, r"(?i)no figure")
@@ -251,8 +251,10 @@ class TheSavingsPage(unittest.TestCase):
         console.store.case_put(finding("proposed", case_id="c-assumption", saving_usd_month=30.0, cost_usd_30d=100.0, facts={"change": assumption}))
         row = rows_of(console.get(PATH))["Waiting for a person"]
         self.assertEqual(row["Findings"], "2")
-        self.assertIn("Could save about $360 a year ($30.00 a month) Over the last 30 days this disk paid about $100 for what the change would shrink. The AI assumes that 30 to 60 percent of that would go away.", row["Saving a year"])
-        self.assertIn("That is the AI's own assumption, and Meternaut did not check it.", row["Saving a year"])
+        self.assertIn("Could save about $360 a year ($30.00 a month) Over the last 30 days this disk paid about $100 for what the change would shrink. "
+                      "Assumed: 30 to 60 percent of that goes away. The saving is between $30.00 and $60.00 a month; $30.00 is counted.", row["Saving a year"])
+        self.assertNotIn("own assumption", row["Saving a year"])
+        self.assertNotIn("did not check", row["Saving a year"])
         self.assertIn("Could save about $1,200 a year ($100 a month) Over the last 30 days this disk paid about $100 for what the change would remove. That comes from your bill.", row["Saving a year"])
         self.assertEqual(row["Findings with no saving figure"], "None.")
 
@@ -274,7 +276,7 @@ class TheSavingsPage(unittest.TestCase):
             console.store.case_put(finding("verified", case_id=case_id))
             change(console, case_id, plan_id, at(days=-1), **check)
         row = rows_of(console.get(PATH))["Confirmed by Cost Management"]
-        self.assertEqual((row["Findings"], row["Saving a year"]), ("2", "Saves about $450 a year ($37.50 a month) It adds up the figure of each finding."))
+        self.assertEqual((row["Findings"], row["Saving a year"]), ("2", "Saves about $450 a year ($37.50 a month) Sum of the figure of each finding."))
 
     def test_the_link_to_every_run_and_every_finding_is_for_the_role_ops_whose_page_it_opens(self):
         for who, shown in ((TINO, True), (OPS, True), (OWNER, False)):
@@ -329,7 +331,7 @@ class TheWindowsAndTheFailures(unittest.TestCase):
                 reply = console.get(PATH)
                 self.assertEqual(reply.status, 200)
                 self.assertIn("Part of the findings cannot be read", reply.content)
-                self.assertIn("Nothing has changed.", reply.content)
+                self.assertIn("Some counts and figures are missing, and some may be higher than shown.", reply.content)
                 self.assertEqual(rows_of(reply)[name]["Findings"], "Cannot be read now.")
                 self.assertEqual(rows_of(reply)["Being made"]["Findings"], "2", "the other groups are read")
                 found = tiles_of(reply)["Found in all"]
@@ -514,8 +516,8 @@ class TheSavingsOfAzureAdvisor(unittest.TestCase):
         row = self.row(console)
         self.assertEqual(row["Findings"], "2")
         self.assertIn("Could save about $1,800 a year", row["Saving a year"], "1,200 and 600 a year, each once")
-        self.assertIn("It adds up Azure Advisor's own estimate of each finding.", row["Saving a year"].replace("&#x27;", "'"), "two findings: the note of one of them is not said beside their sum")
-        self.assertNotIn("It is based on your bill", row["Saving a year"], "no other level is mixed in")
+        self.assertIn("Sum of Azure Advisor's own estimate of each finding.", row["Saving a year"].replace("&#x27;", "'"), "two findings: the note of one of them is not said beside their sum")
+        self.assertNotIn("Based on your bill", row["Saving a year"], "no other level is mixed in")
         self.assertNotIn("of this resource", row["Saving a year"].replace("&#x27;", "'"))
 
     def test_a_finding_that_advisor_also_names_is_counted_with_its_own_figure_and_advisors_is_not_added_to_it(self):
@@ -526,7 +528,7 @@ class TheSavingsOfAzureAdvisor(unittest.TestCase):
         self.assertEqual(row["Findings"], "2")
         self.assertIn(EXPECTED_BASIS, row["Saving a year"])
         self.assertIn("$240", row["Saving a year"], "its own figure, 20 a month")
-        self.assertIn("It is Azure Advisor's own estimate for the smallest of its options.", row["Saving a year"].replace("&#x27;", "'"))
+        self.assertIn("Azure Advisor's own estimate for the smallest of its options.", row["Saving a year"].replace("&#x27;", "'"))
         self.assertIn("$120", row["Saving a year"], "Advisor's figure for the finding that has none of its own: 10 a month")
         self.assertNotIn("$480", row["Saving a year"])
         self.assertNotIn("$840", row["Saving a year"])
@@ -537,12 +539,12 @@ class TheBasisOfACell(unittest.TestCase):
         from cases import brief
         from cases.web import savings
 
-        note = "Over the last 7 days this resource paid about $288 a month for what the change would shrink. The AI assumes that 30 to 60 percent of that would go away. The saving could be anywhere from $144 to $288 a month, and Meternaut counts the low end."
+        note = "Over the last 7 days this resource paid about $288 a month for what the change would shrink. Assumed: 30 to 60 percent of that goes away. The saving is between $144 and $288 a month; $144 is counted."
         self.assertEqual(savings._basis_of([144.0, {note}, 1]), note)
-        self.assertEqual(savings._basis_of([288.0, {note}, 2]), "It adds up the figure of each finding.")
-        self.assertEqual(savings._basis_of([240.0, {brief.BILL_BASIS}, 2]), "It is based on your bill for the last 30 days.")
-        self.assertEqual(savings._basis_of([240.0, {note, brief.BILL_BASIS}, 3]), "It adds up the figure of each finding.")
-        self.assertEqual(savings._basis_of([240.0, {brief.ADVISOR_BASIS, brief.ADVISOR_BASIS_MANY}, 2]), "It adds up Azure Advisor's own estimate of each finding.")
+        self.assertEqual(savings._basis_of([288.0, {note}, 2]), "Sum of the figure of each finding.")
+        self.assertEqual(savings._basis_of([240.0, {brief.BILL_BASIS}, 2]), "Based on your bill for the last 30 days.")
+        self.assertEqual(savings._basis_of([240.0, {note, brief.BILL_BASIS}, 3]), "Sum of the figure of each finding.")
+        self.assertEqual(savings._basis_of([240.0, {brief.ADVISOR_BASIS, brief.ADVISOR_BASIS_MANY}, 2]), "Sum of Azure Advisor's own estimate of each finding.")
 
 
 if __name__ == "__main__":

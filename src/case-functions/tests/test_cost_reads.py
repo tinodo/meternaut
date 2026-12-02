@@ -294,7 +294,7 @@ class WhenCostManagementSaysTooManyRequests(unittest.TestCase):
         made = brief_mod.build_brief(case, None, now=dt.datetime(2026, 11, 13, tzinfo=dt.timezone.utc))
         figure = figures.figure_for([made], [figures.cost_of(made, case)])
         self.assertEqual((figure.state, figure.monthly, figure.note), ("none", None, "Meternaut could not read what this costs just now."))
-        self.assertEqual(figures.series_reason(made, case), "Meternaut reads the cost again at its next search.")
+        self.assertEqual(figures.series_reason(made, case), "The cost is read again at the next search.")
 
 
 class SimpleEstate:

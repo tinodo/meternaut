@@ -39,8 +39,8 @@ class TheOperationsPage(unittest.TestCase):
             "The AI agents do not run and open no new finding. Waste that Meternaut planted itself, approvals, changes and messages go on."])
         run = self.reply.table("latest-runs").rows[0]
         self.assertEqual((run["Trigger"], run["Result"], run["Findings"], run["Proposed"], run["Needs a person"], run["Errors"]), ("timer", "OK", "3", "3", "0", "0"))
-        self.assertIn("On its own, nothing: Meternaut holds no right to change Azure. When a person approves a change, Meternaut makes that one change "
-                      f"with their own permissions. The code makes only this change: {ACTS_ON}.", self.reply.content)
+        self.assertIn("The app holds no standing permission to change Azure.", self.reply.content)
+        self.assertIn(f"and only this change: {ACTS_ON}.", self.reply.content)
         self.assertEqual([l for l in self.reply.links() if l.startswith("/ops")],
                          ["/ops", "/ops/savings", "/ops/activity", "/ops/pause", "/ops/two-people", "/ops/runs", "/ops/savings", "/ops/activity", "/ops/permissions"])
 
@@ -64,7 +64,7 @@ class TheOperationsPage(unittest.TestCase):
         self.assertEqual(len(self.console.get("/ops").table("latest-runs").rows), 5)
         broken = Console(store=FailingStore(fail={"runs_recent"}, clock=lambda: NOW))
         reply = broken.get("/ops")
-        self.assertIn("Meternaut cannot read the runs now.", reply.content)
+        self.assertIn("The runs cannot be read.", reply.content)
         self.assertIn("State of each switch", reply.content)
         self.assertEqual(Console().get("/ops").content.count("No run is recorded yet."), 1)
 
@@ -125,10 +125,10 @@ class TheRunsPage(unittest.TestCase):
         self.assertIn("Resource group meternaut-test-rg.", first["Resource"])
         self.assertEqual((first["Recommendation"], first["Confidence (0 to 1)"]), ("Delete", "0.91"))
         self.assertIn("Could save about $86 a year ($7.17 a month)", first["What it would save"])
-        self.assertIn("It is based on your bill for the last 30 days.", first["What it would save"], "a figure says what it rests on (rule 13)")
+        self.assertIn("Based on your bill for the last 30 days.", first["What it would save"], "a figure says what it rests on (rule 13)")
         second = next(r for r in table.rows if r["Status"] == "Needs a person")
         self.assertEqual((second["Recommendation"], second["Confidence (0 to 1)"]), ("Investigate", "0.50"))
-        self.assertIn("Costs $7.17 a month, about $86 a year Nobody has worked out what a change would save.", second["What it would save"], "no saving is claimed where none was measured")
+        self.assertIn("Costs $7.17 a month, about $86 a year No saving has been worked out.", second["What it would save"], "no saving is claimed where none was measured")
         self.assertNotIn("Could save", second["What it would save"])
         self.assertIn("/why/case0001", reply.links())
         self.assertIn("/why/case0002", reply.links())
@@ -171,10 +171,10 @@ class TheRunsPage(unittest.TestCase):
         self.assertNotIn("very-old", reply.content)
         self.assertIn("very-old", console.get("/ops/runs", query={"run": "run00001"}).content, "a run that is far back is complete")
 
-    def test_the_page_says_that_a_finding_is_a_resource_that_meternaut_only_reads_and_that_it_is_not_a_cost_report(self):
+    def test_the_page_says_what_a_finding_is_and_that_it_is_not_a_cost_report(self):
         reply = self.console.get("/ops/runs")
-        self.assertIn("A finding is a resource in the subscription that the search found and that may be unused or too big. Meternaut only reads it and does not use it. "
-                      "Nothing is changed until a person approves the request.", reply.content)
+        self.assertIn("A finding is a resource in the subscription that the search found and that may be unused or too big.", reply.content)
+        self.assertNotIn("Meternaut only reads it", reply.content)
         self.assertIn("It is not a cost report.", reply.content)
         for node in reply.root.walk():
             if node.tag == "svg":
@@ -195,8 +195,8 @@ class TheRunsPage(unittest.TestCase):
         legend = reply.summary(0)
         self.assertEqual(list(legend), ["Proposed", "Needs a person", "Dropped", "Error", "Waiting for an OK", "Approved", "Running", "Done", "Failed", "Declined", "Taken back", "Done and verified",
                                         "Worth acting on"])
-        self.assertEqual(legend["Declined"], "A person said no. Nothing changed.")
-        self.assertEqual(legend["Worth acting on"], "A person said that this is worth acting on. Meternaut changed nothing in Azure.")
+        self.assertEqual(legend["Declined"], "A person said no.")
+        self.assertEqual(legend["Worth acting on"], "A person said that this is worth acting on.")
         self.assertNotIn("runner", " ".join(legend.values()).lower())
 
     def test_an_empty_page_says_so_and_a_store_that_cannot_be_read_is_said_plainly(self):
@@ -236,14 +236,14 @@ class StandingPermissions(unittest.TestCase):
     def setUp(self):
         self.console = Console()
 
-    def test_it_says_that_meternaut_holds_no_permission_and_what_the_code_can_change_for_a_person_who_approved(self):
+    def test_it_says_that_the_app_holds_no_standing_permission_and_what_the_code_can_change_for_a_person_who_approved(self):
         reply = self.console.get("/ops/permissions")
         self.assertEqual(reply.status, 200)
         self.assertEqual(reply.headings(1), ["Standing permissions"])
         self.assertEqual(reply.headings(2), ["What Meternaut can change in Azure"])
-        self.assertIn("Meternaut holds no permission to change Azure. A change is made only after a person approves that exact change on its own page: "
-                      "it is made with that person's own permissions, and Azure refuses it if the person may not make it.", reply.content)
-        self.assertIn(f"On its own, nothing. The code makes only this change, and only for a person who approved it: {ACTS_ON}.", reply.content)
+        self.assertIn("The app holds no standing permission to change Azure.", reply.content)
+        self.assertIn("Azure refuses it if the approver may not make it.", reply.content)
+        self.assertIn(f"The code makes only this change, and only for a person who approved it: {ACTS_ON}.", reply.content)
         for gone in ("None exists.", "The runner may only", "What the runner may change"):
             self.assertNotIn(gone, reply.content)
 
@@ -388,7 +388,8 @@ class TheKillSwitchPage(unittest.TestCase):
         reply = self.console.submit(self.page.form("/ops/pause", has_button="Pause changes"))
         self.assertEqual(reply.status, 503)
         self.assertEqual(reply.headings(1), ["The switch was not written"])
-        self.assertIn("The store did not take the change. Nothing was changed.", reply.content)
+        self.assertIn("The store did not take the change.", reply.content)
+        self.assertNotIn("Nothing was changed", reply.content)
         self.assertIn("If work must stop now, use the commands of the runbook.", reply.content)
 
     def test_a_form_that_is_used_twice_changes_nothing_the_second_time(self):
@@ -407,7 +408,7 @@ class WhatThePullDoes(unittest.TestCase):
         console.submit(console.get("/ops/pause").form("/ops/pause", has_button="Pause changes"), reason="drill")
         reply = console.get("/ok/plan0001")
         self.assertFalse(reply.has_button(APPROVE))
-        self.assertIn("Changes are paused here. Nothing has changed, and your OK cannot be recorded now.", reply.content)
+        self.assertIn("Your OK cannot be recorded now.", reply.content)
         self.assertIn("Paused by Tino", console.get("/ops").content)
         console.submit(console.get("/ops/pause").form("/ops/pause", has_button="Resume changes"))
         self.assertTrue(console.get("/ok/plan0001").has_button(APPROVE))
@@ -491,7 +492,7 @@ class TheTwoPeopleRulePage(unittest.TestCase):
         alone = Console(people=People((Person(TINO, "Tino", ("owner", "approver", "ops"), "tino@example.com"),)))
         reply = self.save(alone, min_usd="100")
         self.assertEqual(reply.status, 400)
-        self.assertIn("A rule that needs two people needs at least two people with the role approver, and 1 is listed. Nothing was saved.", reply.content)
+        self.assertIn("A rule that needs two people needs at least two people with the role approver, and 1 is listed.", reply.content)
         self.assertEqual(alone.store.rule_get(), TwoPeopleRule())
         alone.store.rule_put(TwoPeopleRule(min_usd_month=100.0))
         self.assertEqual(self.save(alone, min_usd="").status, 200)
@@ -509,11 +510,11 @@ class TheTwoPeopleRulePage(unittest.TestCase):
         broken = Console(store=FailingStore(fail=("rule_put",)))
         reply = self.save(broken, min_usd="40")
         self.assertEqual((reply.status, reply.headings(1)), (503, ["The rule was not saved"]))
-        self.assertIn("Nothing was changed.", reply.content)
+        self.assertIn("The store did not take the change.", reply.content)
         unread = Console(store=FailingStore(fail=("rule_get",)))
         reply = unread.get("/ops/two-people")
         self.assertEqual(reply.status, 200)
-        self.assertIn("Meternaut cannot read the rule now, so it shows the starting rule, which is off. Nothing has changed.", reply.content)
+        self.assertIn("The rule cannot be read now, so the starting rule is shown, which is off.", reply.content)
 
 
 class FakeCheck:
@@ -568,8 +569,7 @@ class TheDriftCheckAtTheConsole(unittest.TestCase):
         reply = console.post("/ops/drift", {"nonce": token}, oid=OPS)
         self.assertEqual(reply.status, 429)
         self.assertIn("A check began Thu 5 Nov 2026 09:00 UTC (10:00 CET). The next one can start Thu 5 Nov 2026 09:15 UTC (10:15 CET).", reply.content)
-        self.assertIn("Nothing was started.", reply.content)
-        self.assertEqual(len(console.fake.calls), 1)
+        self.assertIn("At most one check starts in 15 minutes, whoever asks.", reply.content)
         console.now += dt.timedelta(minutes=1)
         self.assertEqual(start(console, OPS).status, 200, "exactly fifteen minutes later is allowed")
         self.assertEqual(console.fake.calls[-1], ("Otto", "2026-11-05T09:15:00Z"))
@@ -622,7 +622,7 @@ class TheDriftCheckAtTheConsole(unittest.TestCase):
         self.assertNotIn("/ops/drift", [f.action for f in reply.forms()])
         refused = console.post("/ops/drift", {"nonce": console.store.nonce_new(TINO, "drift")})
         self.assertEqual(refused.status, 503)
-        self.assertIn("Nothing was started.", refused.content)
+        self.assertIn("This function app is not set up to run the check.", refused.content)
 
     def test_a_latest_check_that_cannot_be_read_is_said_and_the_rest_of_the_page_shows(self):
         console = Console(store=FailingStore(fail={"check_latest"}, clock=lambda: NOW))

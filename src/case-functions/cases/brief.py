@@ -160,7 +160,7 @@ TAKEN_BACK = {"rules": "Withdrawn: it was asked on less evidence than the rules 
               "released": "Closed: nothing holds this finding back any more.",
               "left-alone": "Closed: a person asked to leave this resource alone.",
               "left-alone-request": "Closed: a person marked the resource do-not-touch."}  # why Meternaut took a request back (cases/approvals.py hold_back_empty, cases/advisor.py), or closed the note of a held finding, in a sentence; `left-alone` is stored for both, and taken_back_words says the sentence that is true for the one that it was
-TIMER_CLOSED = "Closed by a timer. Requests no longer close by time."  # a request that the clock of before rule 38 closed: the page and the History say it the same way
+TIMER_CLOSED = "Closed by a timer."  # a request that the clock of before rule 38 closed: the page and the History say it the same way
 LOOK_IN_AZURE = "Check the resource in Azure before doing anything else with it."  # what a change that did not complete asks of a person: the page, the card and the letter say it the same way
 # What a step of the ladder is, in words for "with whom it is now" (cases/escalation.py).
 WITH_WHOM = {"same": "the people it was sent to", "manager": "the manager of the person first asked", "tag": "the person named in the escalation tag",
@@ -226,7 +226,7 @@ ONLY_COUNT_VERBS = (VERBS["delete"], CHANGE_VERBS["remove"], CHANGE_VERBS["switc
 # What a person who is asked about advice is asked, in one sentence that the page, the card and the letters all say as it is (asked_of): whether to do what the title names, with what changes from what
 # to what when the finding states it. It says it as a statement: a page, a letter and a card ask the reader nothing (no question mark, which the tests of each pin).
 ASKED = "You are asked whether to {what}."
-ASKED_CHANGE = "You are asked whether to let Meternaut {what}."  # what a person who may approve a change that Meternaut would make is asked: what Meternaut would do, in the words of the title
+ASKED_CHANGE = "You are asked whether to {what}."  # what a person who may approve a change is asked: what would be done, in the words of the title
 ASKED_CONFIRM = "You are asked whether to confirm that Meternaut may {what}."  # what the first of two people is asked: that person can only confirm, and the lines under it say that a second person approves
 # What the person who reads a change that needs two people is asked, by where the request stands for that person (cases/twopeople.py): the first, and a person whose confirmation went stale, can only
 # confirm; the second approves (ASKED_CHANGE); and a person who confirmed already, or a request that has no second approver, asks nothing, because nobody can act: the lines of the stage say what is true.
@@ -886,7 +886,7 @@ def made_under_old_rules(case: CaseRecord | None, plan: PlanRecord) -> bool:
 UNPRICED, UNMEASURED, UNCONFIRMED, NO_FIGURE = "unpriced", "unmeasured", "unconfirmed", "no-figure"
 NOT_ASKED = {UNPRICED: "no saving was priced from the bill", UNMEASURED: "nothing was measured of {their} use",
              UNCONFIRMED: "the second review did not agree that the switch can be made, or the first was not sure",  # {their}: "its" for one case and "their" for more, so that the words agree with the number
-             NO_FIGURE: "Meternaut counts no saving in dollars from Azure Advisor"}  # an alternative of a purchase that saves more has a figure of its own that is not counted, so this is not "Advisor gave none"
+             NO_FIGURE: "no saving in dollars is counted from Azure Advisor"}  # an alternative of a purchase that saves more has a figure of its own that is not counted, so this is not "Advisor gave none"
 NO_MEASUREMENT = "no measurement backs this finding; a person has to judge it"  # what a case says when no measurement that code confirmed backs it (cases/decide.py): it is never proposed
 
 
@@ -1369,7 +1369,7 @@ def _held_by_history(case: CaseRecord | None) -> bool:
 def _numbers_checked(metrics: dict, cited: int | None) -> str:
     """The sentence about the numbers that the AI quoted and that Meternaut checked against what the tools showed in the same run: how many were quoted and how many are right."""
     if not metrics and not cited:
-        return "No figure could be checked against Azure."
+        return "It cited no number that could be checked against Azure."
     total, right = cited or len(metrics), len(metrics)
     if total == 1:
         return "The figure it cited matches Azure." if right else "The figure it cited does not match Azure."
@@ -1558,7 +1558,7 @@ ADVISOR_SURE = "This is Azure Advisor's own estimate. No review looked at it."
 ADVISOR_FIRST = ("Clean up first: delete what is idle and resize what is too big, then commit. A commitment locks in what runs today, "
                  "and a discount lowers the rate but does not remove waste.")
 ADVISOR_FIRST_RISK = "It is not checked whether what these cover is the right size or will keep running."
-ADVISOR_BUY = "Then buy the one that fits, in the Azure portal under Reservations or Savings plans. Meternaut does not buy commitments."
+ADVISOR_BUY = "Then buy the one that fits, in the Azure portal under Reservations or Savings plans."
 ADVISOR_BUY_RISK = "A commitment is hard to undo. A refund counts against a yearly cap, and an exchange is limited."
 ADVISOR_RISK = "A commitment of one or three years locks in what runs today, and a refund or an exchange is limited."
 ADVISOR_SHORT = "Remove what is idle and resize what is too big first, then commit."
@@ -1670,14 +1670,14 @@ def advisor_of(case: CaseRecord | None) -> Advisor | None:
     elif count == 1:
         money = f"Its figure is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
     elif commit:
-        money = (f"You buy only one of them, so they are alternatives. Meternaut counts the smallest, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}. "
+        money = (f"You buy only one of them, so they are alternatives. The smallest is counted, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}. "
                  f"The largest is {usd_text(high)} a year{f' with a term of {top}' if top else ''}.")
     else:
-        money = f"They overlap, so Meternaut counts the largest, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
+        money = f"They overlap, so the largest is counted, which is {usd_text(usd)} a year ({usd_text(usd / 12)} a month){rates}."
     skipped = _whole(found.get("skipped"))
     kinds = [text_of(item, 3) for item in found.get("currencies", []) if isinstance(item, str)] if isinstance(found.get("currencies"), list) else []
     note = (f"Advisor gave no figure in dollars for {number_text(skipped)} of the {number_text(count)}{' (' + ', '.join(kinds) + ')' if kinds else ''}. "
-            f"Meternaut does not change other money into dollars, so {'that one is' if skipped == 1 else 'those are'} not added up.") if skipped else ""
+            f"Other money is not changed into dollars, so {'that one is' if skipped == 1 else 'those are'} not added up.") if skipped else ""
     line = (f"{many}, none counted, because another purchase saves more" if alt else many if usd <= 0 else f"{many}, {usd_text(usd)} a year" + (f", counting the {'smallest' if commit else 'largest'}" if count > 1 else ""))
     who = "Azure Advisor lists" if case.detector == "advisor-cost" else "Azure Advisor also says so, with"
     return Advisor(f"{who} {what}. {money}", line, columns, rows, f"and {number_text(left)} more options" if left else "", note)
@@ -2253,7 +2253,8 @@ def advice_words(case: CaseRecord | None, plan: PlanRecord | None) -> tuple[str,
     price = _price(case)
     on = price.get("on") if price.get("form") == "ratio" else None  # the property that the change states a ratio on: a setting that code dropped as no count leaves this behind
     if isinstance(on, str) and pricing.NAME.fullmatch(on) and not proposals.countlike(on):
-        return ADVICE_NOT_COUNT.format(what=proposals.label(on)), ADVICE_WHO
+        named = proposals.label(on)
+        return ADVICE_NOT_COUNT.format(what=f"{named[:1].upper()}{named[1:]}"), ADVICE_WHO
     return ADVICE_NONE, ADVICE_WHO
 
 
@@ -2314,8 +2315,8 @@ def ways_said(others: Sequence[proposals.Other]) -> str:
     if many in (bill, guess, none):
         every = "both" if many == 2 else f"all {_count_word(many)}"
         return f"{every} are worked out from the bill" if bill else f"{every} are estimates" if guess else "neither is priced" if many == 2 else "none of them is priced"
-    return and_list([f"{_count_word(count)} {'is' if count == 1 else 'are'} {what}{'s' if count > 1 and what.endswith('estimate') else ''}"
-                     for count, what in ((bill, "worked out from the bill"), (guess, "an estimate"), (none, "not priced")) if count])
+    return and_list([f"{_count_word(count)} {'is' if count == 1 else 'are'} {one if count == 1 else several}"
+                     for count, one, several in ((bill, "worked out from the bill", "worked out from the bill"), (guess, "an estimate", "estimates"), (none, "not priced", "not priced")) if count])
 
 
 def ways_sentences(others: Sequence[proposals.Other], on: str, page: bool = True) -> str:

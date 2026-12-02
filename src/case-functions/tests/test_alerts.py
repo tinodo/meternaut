@@ -109,8 +109,10 @@ class TheLetter(unittest.TestCase):
     def test_the_letter_says_what_is_stopped_what_is_not_and_what_to_do(self):
         text = alerts.letter("refusals", "", BASE, TUESDAY).text
         for sentence in ("it opens no new case until a person releases the switch called Investigation", "Waste that Meternaut planted itself, the approval of a change, the letters and the pages go on.",
-                         "Meternaut holds no right to change Azure.", "resume the switch called Investigation"):
+                         "Approvals and changes go on as before.", "resume the switch called Investigation"):
             self.assertIn(sentence, text)
+        self.assertNotIn("holds no right", text)
+        self.assertNotIn("own permissions", text)
         self.assertNotIn("Detail:", text, "no detail, no line about it")
 
     def test_a_detail_is_made_plain_and_cut(self):
