@@ -2116,9 +2116,16 @@ def waiting_cost(monthly: float | None, level: str, days: int, before: float = 0
     if not before:
         if days < 1:
             return f"Waiting has cost less than {usd_text(monthly / 30)} so far."
-        return f"Waiting {waited_text(days)} at {usd_text(monthly)} a month has cost about ${round(monthly / 30 * days):,}."
-    return (f"Waiting {waited_text(days)} has cost about ${round(before + monthly / 30 * (days if own is None else own)):,}. ${round(before):,} of that is what the requests that this one "
-            "replaced cost for the days that each of them waited.")
+        return f"Waiting {waited_text(days)} at {usd_text(monthly)} a month has cost {_spent(monthly / 30 * days)}."
+    lead = f"Waiting {waited_text(days)} has cost {_spent(before + monthly / 30 * (days if own is None else own))}."
+    if round(before) < 1:
+        return lead
+    return f"{lead} ${round(before):,} of that is what the requests that this one replaced cost for the days that each of them waited."
+
+
+def _spent(amount: float) -> str:
+    """Money spent while waiting: whole dollars, always "about". Under fifty cents it is "less than $1", because "about $0" reads as if waiting cost nothing."""
+    return f"about ${round(amount):,}" if round(amount) >= 1 else "less than $1"
 
 
 def and_list(names: Sequence[str], word: str = "and") -> str:

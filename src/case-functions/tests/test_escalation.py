@@ -328,6 +328,11 @@ class TheCostOfWaiting(unittest.TestCase):
         for monthly, level in ((None, "Expected"), (0.0, "Expected"), (120.0, "")):
             self.assertEqual(brief_mod.waiting_cost(monthly, level, 9), "")
 
+    def test_a_cost_under_fifty_cents_is_less_than_a_dollar_and_is_never_about_zero(self):
+        self.assertEqual(brief_mod.waiting_cost(14.66, "Expected", 1), "Waiting 1 day at $14.66 a month has cost less than $1.")
+        self.assertEqual(brief_mod.waiting_cost(120.0, "Expected", 13, 0.3, 0), "Waiting 13 days has cost less than $1.", "a group whose requests cost cents says no share of it")
+        self.assertEqual(brief_mod.waiting_cost(120.0, "Expected", 13, 0.3, 3), "Waiting 13 days has cost about $12.", "$0 of that is not said")
+
     def test_the_letter_says_how_long_what_waiting_has_cost_and_who_was_told_and_holds_no_resource_name_or_amount_in_its_subject(self):
         world = World()
         world.clock.advance(days=3)

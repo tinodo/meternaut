@@ -104,7 +104,7 @@ class TheFigure(unittest.TestCase):
         one = figures.figure_of([self.saving(30.0)], [215.1])
         self.assertEqual((one.state, one.label, one.monthly, one.level, one.note), ("save", "Could save", 30.0, "Expected", "Based on your bill for the last 30 days."))
         many = figures.figure_of([self.saving(30.0), self.saving(10.0, "Scenario", "It is Azure Advisor's own estimate.")], [None, None], figures.ADDED)
-        self.assertEqual((many.label, many.monthly, many.note, many.level), ("Could save", 40.0, "Sum of the figure of each request.", "Scenario"), "the weakest level of them")
+        self.assertEqual((many.label, many.monthly, many.note, many.level), ("Could save", 40.0, "Total of the requests in this row.", "Scenario"), "the weakest level of them")
         verified = figures.figure_of([self.saving(30.0, "Verified"), self.saving(1.0)], [None, None], figures.ADDED)
         self.assertEqual(verified.level, "Expected")
         self.assertEqual(figures.figure_of([self.saving(30.0, "Verified")], [None]).label, "Saves", "what Cost Management confirmed is a saving, not one that could be")
