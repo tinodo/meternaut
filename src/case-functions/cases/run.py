@@ -914,9 +914,11 @@ def execute(s: Services, trigger: str) -> Summary:
     if s.extras is not None:
         _finish_lookups(s, ranked, lookups, held_ids, say, deadline)  # the findings that wait for a person and were held back for want of who changed the resource: looked up again, and asked about
         _finish_rhythms(s, ranked, lookups, say, deadline)  # the open requests with the warning of an automation that were made before its rhythm was kept: they get it, with no new judgment
-        made = advisor.make(s, ranked, contexts, say, held_ids, [sub for sub, found in estate.collected.items() if found.advisor_read])  # every recommendation of Azure Advisor is a case that a person is asked about, and none is judged by a model
+        read_lists = [sub for sub, found in estate.collected.items() if found.advisor_read]
+        made = advisor.make(s, ranked, contexts, say, held_ids, read_lists)  # every recommendation of Azure Advisor is a case that a person is asked about, and none is judged by a model
         summary.cases += made
         summary.needs_human += made
+        advisor.compare(s, ranked, read_lists, say)  # whether Advisor's list names the resource of each finding of Meternaut's own: nobody is asked, and nothing is changed in Azure
     held = Counter(held_ids)  # the words of the History for each finding that was held back by a case of this Watch
     held[NOTHING_TO_SAY] += investigation.said_nothing
     held.update({HELD_BACK[why]: count for why, count in investigation.held_back.items()})

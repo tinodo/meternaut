@@ -13,7 +13,7 @@ from ..models import ADVISOR, HELD, PlanRecord, started
 from . import words
 from .common import MORE, brief_of, counted, figure_cell, measured_tile, off_notice, read, saving_cell, verified_brief
 from .core import Ctx, Response, Safe, fmt, join, link_part, number
-from .figures import ADDED_ADVISOR, ADDED_FINDINGS, NO_LINES, WEAKEST_FIRST, Figure, a_year, cost_of, figure_for, title_of
+from .figures import ADDED_ADVISOR, ADDED_FINDINGS, NO_LINES, WEAKEST_FIRST, Figure, a_year, a_year_text, cost_of, figure_for, title_of
 from .layout import head, kpi, kpis, link, notice, page, paragraph, table
 
 PER = 1000  # the most that one read of the store gives
@@ -43,6 +43,14 @@ HELD_HEADERS = ["Finding", "Saving or cost", "How sure", "Why no request was mad
 SEEN_NAME = "Cost went down (seen on the bill)"
 SEEN_MEANING = ("The cost of these went down after the request was made, as it suggested, and Meternaut closed the request. Meternaut changed nothing, and a cost can also go down for another reason.")
 SEEN_CLAIM = "The figures are on the page of each finding. None is added up here."
+VIEW_LEAD = ("Azure Advisor is Microsoft's own list of savings. This sets the findings that Meternaut made itself against that list, resource by resource, by what the Watches read of it. "
+             "Advisor's own recommendations are not counted here.")
+VIEW_ROWS = (
+    ("none", "Advisor's list names nothing about the resource", "Meternaut found it, and Advisor's list does not show it."),
+    ("named", "Advisor's list also names the resource", "That is not always the same change: nobody has compared the two."),
+    ("", "Not compared", "Advisor's list was not read for it, or it is about no one resource."),
+)
+VIEW_NOTE = "This says what Advisor's list does not show. It does not say that Meternaut is better than Advisor: that needs the two compared change by change."
 
 
 @dataclass
@@ -88,7 +96,7 @@ def _changes(ctx: Ctx) -> tuple[list, dict, bool, bool, set]:
     return confirmed, newest, not (ok and ok_actions), max(len(plans), len(actions)) >= PER, {plan.case_id for plan in plans if taken_back(plan) == "verified"}
 
 
-def _add(ctx: Ctx, group: Group, confirmed: dict, newest: dict) -> None:
+def _add(ctx: Ctx, group: Group, confirmed: dict, newest: dict, tally: dict | None = None) -> None:
     for case in group.cases:
         action, plan = newest.get(case.case_id, (None, None))
         if case.status == "done" and action is not None and action.no_change:
@@ -104,6 +112,11 @@ def _add(ctx: Ctx, group: Group, confirmed: dict, newest: dict) -> None:
         else:
             why = brief.saving.why_none if brief.saving.specific else (COST_ONLY if figure.state == "cost" and not figure.whole else figure.note)
             group.none[why] = group.none.get(why, 0) + 1
+        if tally is not None and case.detector != ADVISOR:  # a finding of Meternaut's own, by what Advisor's list said of its resource (the last Watch that read it)
+            seen = case.advisor_view.get("state") if isinstance(case.advisor_view, dict) else None
+            line = tally.setdefault(seen if seen in ("none", "named") else "", [0, 0.0])
+            line[0] += 1
+            line[1] += (figure.monthly or 0.0) if figure.state == "save" else 0.0
 
 
 def _tile(label: str, groups: list, value: str, unit: str, note: str, good: bool = False) -> Safe:
@@ -230,6 +243,18 @@ def _held_section(ctx: Ctx, group: Group, held: dict[str, PlanRecord]) -> Safe:
     return join(parts)
 
 
+def _compared(tally: dict) -> Safe:
+    """The findings that Meternaut made itself, by what Azure Advisor's list said of their resource when a Watch first read it so (cases/advisor.py compare): how many, and what each kind could save. It
+    claims no more than that: a resource that Advisor names is not always the same change, and nobody has compared the two. Nothing when no finding of its own is counted."""
+    rows = [[fmt('{name}<br><span class="muted">{meaning}</span>', name=name, meaning=meaning), f"{tally[state][0]:,}",
+             f"Could save {a_year_text(tally[state][1])}" if tally[state][1] > 0 else "No saving figure."] for state, name, meaning in VIEW_ROWS if state in tally]
+    if not rows:
+        return Safe("")
+    return join([Safe("<h2>Compared with Azure Advisor</h2>"), paragraph(VIEW_LEAD),
+                 table("advisor", "Meternaut's own findings, by what Azure Advisor's list says of their resource", ["Meternaut's own findings", "Findings", "Saving a year"], rows,
+                       row_header=True, quiet_caption=True), paragraph(VIEW_NOTE)])
+
+
 def savings_page(ctx: Ctx) -> Response:
     groups = [_read(ctx, *spec) for spec in GROUPS]
     held_group, held = _held_out(ctx, groups[0])
@@ -240,16 +265,17 @@ def savings_page(ctx: Ctx) -> Response:
     if saved is not None:
         groups.insert(next(n for n, group in enumerate(groups) if group.name == "Confirmed by Cost Management") + 1, saved)
     confirmed = dict(reversed(changes))  # the newest change of a finding wins
+    tally: dict = {}
     for group in groups:
         if group.added:
-            _add(ctx, group, confirmed, newest)
+            _add(ctx, group, confirmed, newest, tally)
     counted_held = sum(line[2] for line in held_group.levels.values()) if held_group is not None else 0
     parts = [head("Savings found", LEAD), _tiles(groups, [brief.saving.monthly for _, brief in changes], failed, cut, counted_held)]
     if failed or any(group.failed for group in groups):
         title = "The findings cannot be read" if all(group.dead for group in groups) else "Part of the findings cannot be read"
         parts.append(notice("error", title, "Meternaut cannot read all of the findings now. Some counts and figures are missing, and some may be higher than shown. Nothing has changed."))
     headers = ["What became of it", "Findings", "Saving a year", "Findings with no saving figure"]
-    parts += [table("savings", "Savings found, by what became of each finding", headers, [_row(group) for group in groups], row_header=True), _longest_wait(ctx), paragraph(NOTE)]
+    parts += [table("savings", "Savings found, by what became of each finding", headers, [_row(group) for group in groups], row_header=True), _compared(tally), _longest_wait(ctx), paragraph(NOTE)]
     if held_group is not None:
         parts.append(_held_section(ctx, held_group, held))
     if ctx.principal.has("ops"):  # the page of every run is for that role alone

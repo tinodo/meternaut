@@ -19,10 +19,11 @@ from .brief import ADVISOR_ROWS as ROWS
 from .brief import advisor_says, says_nothing, why_not_ask
 from .detectors import ADVISOR, DETECTORS, Context, Lead, ident
 from .memory_store import parse, stamp
-from .models import ADVICE_QUIET_DAYS, INVESTIGATION, CaseRecord, StoreError
+from .models import ADVICE_QUIET_DAYS, GROUP_FACT, INVESTIGATION, CaseRecord, StoreError
 from .roles import clean_text
 
 CASES_READ = 200
+VIEWS_READ = 1000  # the findings that one Watch sets Advisor's view of: as many as a page of the savings reads for each status
 ASKS = ("needs_human", "error", "dropped", "proposed")  # no person has answered the case: a Watch asks about it again (an earlier version let the two AIs judge Advisor's leads)
 ADVICE_NONE = {"problem": "Azure Advisor has a cost recommendation", "solution": "Azure Advisor gave no words for it: its figures and details are listed here"}
 
@@ -42,6 +43,43 @@ def group_key(lead: Lead) -> str:
 def resources(leads: list[Lead]) -> set[str]:
     """The resources that Advisor has a recommendation of their own about: the older checks leave their lead for such a resource to its case, which holds what Advisor says."""
     return {lead.resource_id.lower() for lead in leads if lead.detector == ADVISOR and group_key(lead) == lead.resource_id.lower()}
+
+
+def view_of(case: CaseRecord, named: Collection[str]) -> str:
+    """Whether Azure Advisor's list names what a finding of Meternaut's own is about: "named" when it names the resource (or any resource of a finding about several), "none" when it names none of
+    them, and "" when the finding cannot say: it is about no one Azure resource (a whole subscription or resource group), or about more resources than its case kept the ids of. The match is the
+    whole id, in lower case: a resource that Advisor names a part of, or one that is near it, is not named. "Named" is not "the same change": nobody has compared what the two suggest."""
+    group = case.facts.get(GROUP_FACT) if isinstance(case.facts, dict) else None
+    if isinstance(group, dict):
+        listed = group.get("resourceIds")
+        ids = [str(found).lower() for found in listed] if isinstance(listed, (list, tuple)) else []
+        whole = isinstance(group.get("count"), int) and len(ids) >= group["count"]
+    else:
+        ids, whole = [case.resource_id.lower()], True
+    if not ids or any(cost_words.scope_of(found).kind != "resource" for found in ids):
+        return ""
+    if any(found in named for found in ids):
+        return "named"
+    return "none" if whole else ""
+
+
+def compare(s, ranked: list[Lead], read: Collection[str], say) -> int:
+    """The step of a Watch that sets, for each finding of Meternaut's own in a subscription whose Advisor list was read in this Watch (`read`), whether that list names the resource (view_of). A record is
+    written when the list says something other than the case holds (the first time, or when Advisor adds or drops the resource), with the day; a Watch that reads the same writes nothing, so a case that
+    nobody judged again does not change from one Watch to the next. A finding in another subscription keeps what an earlier Watch saw: a list that was not read says nothing, and does not count as "none".
+    The finding keeps its status and its time: only `advisor_view` changes. Returns how many findings it set or changed. A store that fails is a note."""
+    named, day, listed, changed = resources(ranked), s.clock().strftime("%Y-%m-%d"), set(read), 0
+    try:
+        for case in s.extras.store.cases_recent(VIEWS_READ):
+            if case.detector == ADVISOR or case.subscription_id not in listed or case.status in ("dropped", "error"):
+                continue
+            state = view_of(case, named)
+            held = case.advisor_view.get("state") if isinstance(case.advisor_view, dict) else None
+            if state and held != state:
+                changed += s.extras.store.case_update(case.case_id, lambda kept, view={"state": state, "on": day}: replace(kept, advisor_view=view))
+    except StoreError as error:
+        say(f"the findings could not be compared with Azure Advisor's lists: {clean_text(s.redact(error), 200)}")
+    return changed
 
 
 def digest(leads: list[Lead], dollars: bool) -> dict:

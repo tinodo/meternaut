@@ -23,6 +23,7 @@ The page "What the AI looked at" added InvestigationRecord (its own table) and n
 The escalation of a request that waits (docs/proposals/30-escalation.md) added EscalationRecord (its own table) and the role `escalation`. A request no longer expires: `PlanRecord.expires_at` stays,
 because the digest of a plan covers every field, and is empty in a request made now; a plan of before keeps its value, which nothing reads as a deadline.
 The price book (docs/proposals/28-alternative-prices.md) added PriceBookRecord (its own table, in the Table store only) and no field of an older record.
+The comparison with Azure Advisor (cases/advisor.py compare) added `CaseRecord.advisor_view` (empty: not compared) and no other field.
 """
 from __future__ import annotations
 
@@ -238,6 +239,11 @@ class CaseRecord(Record):
     # Azure Advisor's own words for a finding that is an Advisor recommendation ({"problem", "solution"}: its short description, cut to one line). Text that Advisor wrote and never text for a model;
     # the title of the request and the line that says what to look at are made from it. Empty for every other finding.
     advice: dict = field(default_factory=dict)
+    # Whether Azure Advisor's list names the resource of a finding that Meternaut made itself, as the Watches that read the list of its subscription saw it ({"state": "named" or "none", "on": the day that
+    # the list first said so, YYYY-MM-DD, UTC}: cases/advisor.py compare writes it when the list says something other than the record holds, and never when it says the same). "named" does not say that
+    # Advisor suggests the same change: nobody has compared the two. A list that was not read says nothing, and does not count as "none". Empty: not compared (the finding is Advisor's own, is about
+    # no one resource, or the list of its subscription was never read). Text for a person to read and never for a model.
+    advisor_view: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
