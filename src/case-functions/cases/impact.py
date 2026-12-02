@@ -21,12 +21,12 @@ from typing import Callable, Collection, Sequence, TypeVar
 
 from .arm import DNS_ZONE_ID, SCOPE_ID, Arm
 from .brief import IMPACT as KEY
-from .brief import MEASURED_DAYS, NEVER_SEEN, day_text, plain, quantity, who_text
+from .brief import AUTOMATION_DAYS, MEASURED_DAYS, NEVER_SEEN, day_text, may_deploy, modifies_only, plain, policy_fields, policy_phrase, quantity, who_text
 from .costs import scope_of
 from .escalation import existence
 from .http import HttpError, Refused
 from .identity import IdentityError
-from .ownership import NOT_VISIBLE, UNAVAILABLE, OwnerReader
+from .ownership import NOT_VISIBLE, UNAVAILABLE, OwnerReader, writer_of
 
 T = TypeVar("T")
 READ_ERRORS = (HttpError, Refused, IdentityError)
@@ -199,6 +199,25 @@ def _day(value: dt.datetime | str) -> str:
     return day_text(moment.date().isoformat())
 
 
+EFFECT_SAYS = {"modify": "it modifies what exists", "append": "it adds to what exists", "deployIfNotExists": "it deploys what is missing"}
+
+
+def _writer_row(writer: dict) -> str:
+    """The row "What rewrites it": the writes of the last AUTOMATION_DAYS days by something that is no person, and by whom the Activity Log says they were made (Azure Policy, with its effect and what it
+    manages), as far as the log was read. Without a policy the log does not say: it may be a template, a pipeline or a script. Only what the log shows, in Azure's words cleaned and cut."""
+    runs, direct, last = writer["runs"], writer["direct"], _day(writer["last"])
+    policy = writer.get("policy") if isinstance(writer.get("policy"), dict) else None
+    span = f"in the last {AUTOMATION_DAYS} days that the log shows"
+    if policy is None:
+        return f"{runs} write{'s' if runs != 1 else ''} by an application or a service identity {span}, the last on {last}. No Azure Policy event explains them: it may be a template, a pipeline or a script."
+    effects = " and ".join(EFFECT_SAYS[effect] for effect in policy.get("effects") or [] if effect in EFFECT_SAYS)
+    where = f"assigned at a {policy['level']}" if policy.get("level") else ""
+    inside = "; ".join(part for part in (effects, where) if part)
+    manages = f" It manages {policy_fields(policy.get('fields'))}." if policy_fields(policy.get("fields")) else ""
+    others = f" {direct} more by something that no policy explains." if direct else ""
+    return f"{policy_phrase(writer)}{f' ({inside})' if inside else ''} wrote {policy['runs']} time{'s' if policy['runs'] != 1 else ''} {span}, the last on {last}.{manages}{others}"
+
+
 def _change(reader: Reader, failed: dict[str, str], endpoint: str) -> tuple[str, str, str]:
     """Who changed the endpoint, as ("none" | "person" | "meternaut" | "automation", the time of the write that says so, the words for a person), from every write of its Activity Log: an
     automation if any write of the 90 days is by an identity that is no person and not Meternaut's own (its caller is an id, which names no person), else the newest write. The log is read in
@@ -257,9 +276,15 @@ def _judge(f: dict, things: str) -> tuple[str, list[str]]:
     elif state in ("rejected", "disconnected") and f["searched"]:
         good.append("Nothing that Azure Resource Graph lists mentions its addresses.")
     if f["changedBy"] == "automation":
-        check.append(f"An automation changed it on {_day(f['changedAt'])}. That automation may manage the endpoint and change it again.")
-        if f["service"] == "seen":
-            check.append("The service still exists, so an endpoint that the automation makes again may come back connected to it.")
+        writer = f.get("writer")
+        if modifies_only(writer):
+            good.append(f"{policy_phrase(writer)} rewrites it, and it only modifies what exists: it does not make a resource that was deleted.")
+        else:
+            check.append(f"An automation changed it on {_day(f['changedAt'])}. That automation may manage the endpoint and change it again.")
+            if f["service"] == "seen":
+                check.append("The service still exists, so an endpoint that the automation makes again may come back connected to it.")
+            if may_deploy(writer):
+                check.append(f"{policy_phrase(writer)} deploys what is missing, so it may make the endpoint, or what belongs to it, again after a delete.")
     if not f["complete"]:
         check.append("Not everything could be read, so this cannot be called safe.")
     if keep:
@@ -330,11 +355,12 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
     found_types = [item for item in found_types if item["type"].lower() != NIC]
     things = ", ".join(f"{item['type'].rsplit('/', 1)[-1]} ({item['n']})" for item in found_types)
     by, changed_at, changed = _change(reader, failed, endpoint)
+    writer = writer_of(reader.owners.log(endpoint)[0] or [], reader.own, reader.now, AUTOMATION_DAYS)  # who rewrites it, from the events that were read already: nothing more is read
     use, traffic = _traffic(reader, failed, endpoint)
     states = Counter(other for _, other in rivals)
     f = {"state": state, "service": seen, "serviceSays": said, "publicAccess": public if public in ("enabled", "disabled") else "unknown", "others": len(rivals),
          "othersApproved": states["approved"], "dnsNames": len(names), "dnsShared": len(sharing), "mentions": sum(item["n"] for item in found_types), "searched": not {"addresses", "mentions"} & failed.keys(),
-         "traffic": use, "changedBy": by, "changedAt": changed_at, "complete": not failed}
+         "traffic": use, "changedBy": by, "changedAt": changed_at, "writer": writer, "complete": not failed}
 
     def gap(what: str, value: str) -> str:
         """A read that failed, or that was not made, is never "none": the row says so."""
@@ -354,10 +380,11 @@ def _private_endpoint(reader: Reader, endpoint: str) -> dict:
             ["DNS records of the endpoint", gap("dns", (", ".join(sorted(names)[:MAX_NAMES]) + (f"; {len(sharing)} also hold the addresses of others" if sharing else "")) if names else "None found"),
              "Azure Resource Manager: its DNS zone groups and their zones"],
             ["Things that mention its addresses", things or ("None" if f["searched"] else "Not searched" if not mine else f"Not known ({WORDS.get(why, why)})"), "Azure Resource Graph"],
-            ["Last change", changed, "Activity Log"], ["Traffic in the 30 days before it was read", traffic, "Azure Monitor"]]
+            ["Last change", changed, "Activity Log"], *([["What rewrites it", _writer_row(writer), "Activity Log"]] if writer else []), ["Traffic in the 30 days before it was read", traffic, "Azure Monitor"]]
     verdict, reasons = _judge(f, things)
     unchecked = [*(f"{LABELS[what]} ({WORDS.get(word, word)})" for what, word in failed.items()), *NEVER_SEEN]
-    return {"verdict": verdict, "complete": f["complete"], "reasons": reasons[:6], "rows": [[plain(cell, 240) for cell in row] for row in rows], "removal": _removal(f, sorted(names), zones),
+    return {"verdict": verdict, "complete": f["complete"], "reasons": reasons[:6], "rows": [[plain(cell, 360 if row[0] == "What rewrites it" else 240) for cell in row] for row in rows],
+            "removal": _removal(f, sorted(names), zones),
             "undo": UNDO, "unchecked": unchecked, "facts": f}
 
 
@@ -380,4 +407,4 @@ def analyse(reader: Reader, resource_id: str, rtype: object) -> dict | None:
         return {**check(reader, resource_id), "readAt": at}
     except Exception:  # noqa: BLE001 (a check never stops an investigation)
         return {"verdict": "check", "complete": False, "readAt": at, "reasons": ["The check could not be made."], "rows": [], "removal": [], "undo": "", "unchecked": list(NEVER_SEEN),
-                "facts": {"complete": False}}
+                "facts": {"complete": False, "writer": {}}}

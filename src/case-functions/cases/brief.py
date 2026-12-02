@@ -754,18 +754,75 @@ def every_text(minutes: int) -> str:
     return f"{round(minutes / 60)} hours" if minutes < 36 * 60 else f"{round(minutes / 1440)} days"
 
 
-def automation_words(since: object, now: dt.datetime, every: object = 0) -> str:
+def automation_by(case: CaseRecord | None) -> dict:
+    """What the Activity Log says rewrites the resource, as the owner record keeps it (`automatedBy`, ownership.writer_of); {} when it says nothing or the record is from before it."""
+    owner = case.owner if case is not None and isinstance(case.owner, dict) else {}
+    found = owner.get("automatedBy")
+    return found if isinstance(found, dict) else {}
+
+
+def policy_fields(fields: object) -> str:
+    """The fields that an Azure Policy manages, as a person reads them: a tag as "the tag Name", any other as its path; at most three. "" when none is named."""
+    parts: list[str] = []
+    for name in (fields[:3] if isinstance(fields, list) else []):
+        found = re.fullmatch(r"tags\[(.+)\]", name.strip()) if isinstance(name, str) else None
+        text = f"the tag {plain(found.group(1), 60)}" if found and plain(found.group(1), 60) else plain(name, 60) if isinstance(name, str) and not found else ""
+        if text:
+            parts.append(text)
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}" if parts else ""
+
+
+def policy_phrase(writer: object) -> str:
+    """The policy that rewrites a resource, as one noun phrase: `Azure Policy "its display name"` (the newest), or "An Azure Policy" when Azure gave no name. Azure's words, cleaned and cut."""
+    policy = writer.get("policy") if isinstance(writer, dict) else None
+    names = [plain(name, 80) for name in (policy.get("names") if isinstance(policy, dict) and isinstance(policy.get("names"), list) else []) if isinstance(name, str)]
+    first = next((name for name in names if name), "")
+    return f'Azure Policy "{first}"' if first else "An Azure Policy"
+
+
+def modifies_only(writer: object) -> bool:
+    """Whether everything that rewrites the resource is Azure Policy with an effect that only changes what exists (modify, append), as ownership.writer_of says: nothing that rewrites it can make it again
+    once it is deleted."""
+    policy = writer.get("policy") if isinstance(writer, dict) else None
+    return isinstance(policy, dict) and writer.get("direct") == 0 and bool(policy.get("effects")) and set(policy["effects"]) <= {"modify", "append"}
+
+
+def may_deploy(writer: object) -> bool:
+    """Whether Azure Policy with the effect deployIfNotExists rewrote the resource: it deploys what is missing, so it may make a deleted resource again."""
+    policy = writer.get("policy") if isinstance(writer, dict) else None
+    return isinstance(policy, dict) and "deployIfNotExists" in (policy.get("effects") or ())
+
+
+def policy_words(writer: object, ago: str, again: str) -> str:
+    """The warning of a request about a resource that only Azure Policy rewrites (ownership.writer_of), or "" when something else does too or nothing says so. A policy that modifies or appends changes
+    what exists and never makes a resource that was deleted, so it does not undo a delete and a change by hand to anything it does not manage stays; one that deploys what is missing can make a deleted
+    resource again. `ago` is how long ago it last wrote, and `again` says how often (", and keeps doing so, about every 83 minutes") or nothing."""
+    if not isinstance(writer, dict) or not isinstance(writer.get("policy"), dict) or writer.get("direct") != 0 or not ago:
+        return ""
+    if modifies_only(writer):
+        what = policy_fields(writer["policy"].get("fields")) or "what it lists"
+        return f"{policy_phrase(writer)} changed this {ago}{again}. It only modifies {what}, so a change by hand to anything else stays, and a delete is not undone by it."
+    if may_deploy(writer):
+        return f"{policy_phrase(writer)} changed this {ago}{again}. It deploys what is missing, so a change by hand may be made again, and so may a resource that is deleted. Change it in the policy."
+    return ""
+
+
+def automation_words(since: object, now: dt.datetime, every: object = 0, writer: object = None) -> str:
     """The warning for a request about a resource that something that runs by itself changed at `since` (a stamp): the guard's sentence of HOLD_WORDS with how long ago, that it keeps doing so and how
-    far apart its runs are when it has a rhythm (`every`, in minutes), and where to change it. Code's words, with no name and no id; "" without a time that can be read."""
+    far apart its runs are when it has a rhythm (`every`, in minutes), and where to change it. When the Activity Log shows that only Azure Policy rewrites it (`writer`), the words are the policy's
+    (policy_words): what it changes, and whether a delete lasts. Code's words, with no name and no id; "" without a time that can be read."""
     _, ago = ago_text(now, since) if isinstance(since, str) else (None, "")
-    keeps = f" It keeps doing so, about every {every_text(every)}." if isinstance(every, int) and not isinstance(every, bool) and every > 0 else ""
+    rhythm = isinstance(every, int) and not isinstance(every, bool) and every > 0
+    keeps = f" It keeps doing so, about every {every_text(every)}." if rhythm else ""
+    if (said := policy_words(writer, ago, f", and keeps doing so, about every {every_text(every)}" if rhythm else "")):
+        return said
     return f"{HOLD_WORDS['automation'][1].format(when=ago)}{keeps} {AUTOMATION_ACT}" if ago else ""
 
 
 def automation_note(case: CaseRecord | None, now: dt.datetime) -> str:
     """The warning that goes with a request about this finding, or "" when nothing that runs by itself changed the resource within AUTOMATION_DAYS days. It holds nothing back: nothing changes in
     Azure when a person answers, and a change by hand on a resource that something rewrites would be undone, so the advice is to change it where it is defined. The caller exempts what Meternaut planted."""
-    return automation_words(automation_since(case, now), now, automation_every(case))
+    return automation_words(automation_since(case, now), now, automation_every(case), automation_by(case))
 
 
 def heads_up_of(plan: PlanRecord | None, now: dt.datetime, *, answered: bool = False, case: CaseRecord | None = None) -> str:
@@ -775,7 +832,7 @@ def heads_up_of(plan: PlanRecord | None, now: dt.datetime, *, answered: bool = F
     found = shown(plan.family) if plan is not None else None
     pre = plan.preconditions if plan is not None and (plan.family == ADVISE or found is not None and found.real) and (plan.state == "open" or answered) and isinstance(plan.preconditions, dict) else {}
     every = pre.get(AUTOMATED_EVERY) or automation_every(case)
-    return plain(automation_words(pre.get(AUTOMATED), now, every), 300)
+    return plain(automation_words(pre.get(AUTOMATED), now, every, automation_by(case)), 300)
 
 
 def held_reason(case: CaseRecord | None, now: dt.datetime) -> str:
@@ -908,6 +965,13 @@ def impact_read_at(facts: object) -> str:
 
 
 IMPACT_FRESH_DAYS = 14  # a request to delete a resource that has a check of what depends on it is made only while the digest of that check is not older: the Watch reads it again after IMPACT_AGE_DAYS (cases/run.py)
+
+
+def impact_names_writer(facts: object) -> bool:
+    """Whether the digest of the check of what depends on a resource says who rewrites it (`writer` in its facts, even when that is nobody): a digest from before the Activity Log was read for it is read again."""
+    found = _impact_digest(facts)
+    inner = found.get("facts") if found is not None else None
+    return isinstance(inner, dict) and isinstance(inner.get("writer"), dict)
 
 
 def impact_known(facts: object, now: dt.datetime) -> str:
@@ -1859,7 +1923,7 @@ def facts_of(case: CaseRecord | None, now: dt.datetime | None = None) -> tuple[F
     typed = _typed_facts(case)
     tail: list[Fact] = []
     owner = case.owner if isinstance(case.owner, dict) else {}
-    changed, changed_by = _date(owner.get("changedAt"), now), who_text(owner.get("changedBy"), 60)
+    changed, changed_by = _date(owner.get("changedAt"), now), _written_by(owner, who_text(owner.get("changedBy"), 60))
     if changed:
         tail.append(Fact("Last change", changed + (f", by {changed_by}" if changed_by else ""), "Azure Activity Log"))
     if not guards and case.status != "error":
@@ -1878,11 +1942,20 @@ OWNER_ROLES = {"owner": "owner", "contact": "contact", "team": "team", "manager"
 
 
 def _did(past: str, by: str, day: str, last: bool = False) -> str:
-    """One sentence of who made or changed the resource and when: "An application changed it on 11 November.", "It was last changed by carol@example.com on 1 October.", "It was created on 1 March."."""
+    """One sentence of who made or changed the resource and when: "An application changed it on 11 November.", "It was last changed by carol@example.com on 1 October.", "It was created on 1 March.",
+    and for a policy that the Activity Log names (policy_phrase) "Azure Policy "x" changed it on 2 December."."""
     when = f" on {day}" if day else ""
     if by == "an application":
         return f"An application {past} it{when}."
+    if by.startswith("Azure Policy ") or by == "An Azure Policy":
+        return f"{by} {past} it{when}."
     return f"It was {'last ' if last else ''}{past}{f' by {by}' if by else ''}{when}."
+
+
+def _written_by(owner: dict, who: str) -> str:
+    """Who last changed a resource, as a person reads it: "an application" becomes the Azure Policy that the Activity Log names when only a policy rewrites the resource (ownership.writer_of)."""
+    writer = owner.get("automatedBy")
+    return policy_phrase(writer) if who == "an application" and isinstance(writer, dict) and isinstance(writer.get("policy"), dict) and writer.get("direct") == 0 else who
 
 
 def owner_of(case: CaseRecord | None, now: dt.datetime | None = None, group: Group | None = None) -> OwnerLine:
@@ -1898,7 +1971,7 @@ def owner_of(case: CaseRecord | None, now: dt.datetime | None = None, group: Gro
     made_by, made_at = who_text(owner.get("createdBy"), 80), _date(owner.get("createdAt"), now)
     if made_by or made_at:
         parts.append(_did("created", made_by, made_at))
-    last_by, last_at = who_text(owner.get("changedBy"), 80), _date(owner.get("changedAt"), now)
+    last_by, last_at = _written_by(owner, who_text(owner.get("changedBy"), 80)), _date(owner.get("changedAt"), now)
     if last_by or last_at:
         parts.append(_did("changed", last_by, last_at, True))
     if parts:
