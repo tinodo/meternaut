@@ -79,6 +79,7 @@ SETTING = ChangeSetting.name  # the family that lowers a number of a resource in
 UNUSED = DeleteUnusedResource.name  # the family that deletes what nothing uses in a group that the owner listed (cases/families/real_delete.py)
 REOFFER_LOOK = 400  # the latest plans that `reoffer` looks through for advice that a person answered "worth acting on"
 REOFFER_MAX = 10  # the most requests of a change that one Watch makes for advice that was answered (Approvals.reoffer): the rest wait for the next one
+REOFFER_RECOMMENDATIONS = ("delete", "investigate")  # what the finding asked: a delete, or a look closer (which a finding of a kind that others share is held to, and which a doubt of the second AI leads to)
 PAUSED_MESSAGE = brief.PAUSED_CHANGES
 PAUSED_ADVICE = brief.PAUSED_ADVICE
 
@@ -941,12 +942,12 @@ class Approvals:
                 if case is None or case.status not in ("proposed", "awaiting_ok") or not approvers:
                     continue
                 numbers = case.recommendation == "change" and plan.family != UNUSED and bool(proposals.settings(case.facts))  # a finding that proposes a number to lower
-                removal = (case.recommendation == "delete" and plan.family != SETTING and not proposals.settings(case.facts)
-                           and any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, case.recommendation)))  # or asks to delete a kind of resource that a family deletes in a real group
+                removal = ((case.recommendation == "delete" or plan.family == UNUSED) and plan.family != SETTING and not proposals.settings(case.facts)
+                           and any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, "delete")))  # or asks to delete a kind of resource that a family deletes in a real group (a delete that a person asked for after "worth acting on" is one: Approvals.reoffer)
                 if not (numbers or removal):
                     continue
                 real = plan.family in (SETTING, UNUSED)  # the plan of a change of a real resource: asked once, and kept or taken back by what Azure shows
-                view = _with(case, status="proposed")  # the case of an open request of a change waits for an OK, and the rules of making a plan ask for a proposal
+                view = _with(case, status="proposed", **({"recommendation": "delete"} if plan.family == UNUSED else {}))  # the case of an open request of a change waits for an OK, and the rules of making a plan ask for a proposal
                 lead = _lead_of(case)
                 closed = self._closed(view, lead, plan) if real else ""  # a closed gate needs no read, and takes the request back whatever `_make` finds
                 made, cannot = (None, closed) if closed else self._make(view, lead, approvers, replacing=plan.plan_id, asked=real)
@@ -979,11 +980,12 @@ class Approvals:
 
     def reoffer(self, approvers: tuple[str, ...]) -> list[tuple[PlanRecord, PlanRecord, CaseRecord]]:
         """Asks for the change that a person already called worth making. A request of advice that a person answered "worth acting on" (state `consumed`, its case `acknowledged`) is their word that the
-        finding is right, and the button said "show me what to do": when the finding asks to delete a kind of resource that a family deletes in a real group, and the plan of that delete can be made now (the
-        owner's line is on, the group is listed, the resource is there and nothing uses it, no lock, no do-not-touch note), a request to approve the delete is made for the case, new, with a start of its own
-        (this is the next question: the exact change). It is made once: the advice keeps `REOFFERED` with the id of the new request. Nothing is made while a gate is closed, Azure cannot be read, the resource is
-        in use or another request is open for it, and nothing is kept, so the next Watch tries again. It never touches the answer. The rules of asking do not hold it back (the person asked already), the
-        advice has to be of the last FOLLOW_DAYS days, and at most REOFFER_MAX are made in a Watch. Returns (the advice, the new request, its case) for each."""
+        finding is worth acting on, and the button said "show me what to do". When the finding asked to delete a kind of resource that a family deletes in a real group, or to look closer at one (a finding of a
+        kind that others share is held to that, and so is one that the second AI doubted: the person's word is the human's answer to the doubt), and the plan of the delete can be made now (the owner's line is on,
+        the group is listed, the resource is there and nothing uses it by what its reader finds in Azure, no lock, no do-not-touch note), a request to approve the delete is made for the case, new, with a start of
+        its own (this is the next question: the exact change). The case keeps what the AI recommended. It is made once: the advice keeps `REOFFERED` with the id of the new request. Nothing is made while a gate
+        is closed, Azure cannot be read, the resource is in use or another request is open for it, and nothing is kept, so the next Watch tries again. It never touches the answer. The rules of asking do not
+        hold it back (the person asked already), the advice has to be of the last FOLLOW_DAYS days, and at most REOFFER_MAX are made in a Watch. Returns (the advice, the new request, its case) for each."""
         done: list[tuple[PlanRecord, PlanRecord, CaseRecord]] = []
         if not approvers:
             return done
@@ -995,12 +997,12 @@ class Approvals:
                 if advice.family != ADVISE or advice.state != "consumed" or REOFFERED in (advice.preconditions or {}):
                     continue
                 case = self.store.case_get(advice.case_id)
-                if case is None or case.status != "acknowledged" or case.plan_id != advice.plan_id or case.recommendation != "delete" or proposals.settings(case.facts):
+                if case is None or case.status != "acknowledged" or case.plan_id != advice.plan_id or case.recommendation not in REOFFER_RECOMMENDATIONS or proposals.settings(case.facts):
                     continue
                 answered = answered_at(self.store.decisions_of_plan(advice.plan_id))
-                if answered is None or answered < oldest or not any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, case.recommendation)):
+                if answered is None or answered < oldest or not any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, "delete")):
                     continue
-                made, _ = self._make(_with(case, status="proposed"), _lead_of(case), approvers, asked=True)
+                made, _ = self._make(_with(case, status="proposed", recommendation="delete"), _lead_of(case), approvers, asked=True)  # the plan is made as for a finding that asks to delete
                 fresh = self.store.plan_get(advice.plan_id)  # read again: nothing else keeps this answer
                 if made is None or fresh is None or fresh.state != "consumed" or REOFFERED in (fresh.preconditions or {}):
                     continue

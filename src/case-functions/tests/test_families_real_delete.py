@@ -528,6 +528,27 @@ class WhenAPersonAnsweredWorthActingOnBeforeTheChangeCouldBeMade(OnlyWhenTheLine
         del gone.arm.resources[found["id"].lower()]
         self.assertEqual(gone.approvals.reoffer((OID,)), [], "the resource is not in Azure any more")
 
+    def test_advice_that_asked_for_a_look_closer_gets_the_request_of_the_delete_too_and_what_the_ai_recommended_stays(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        lead = world.lead(resource, "pe")
+        case = world.case(lead, recommendation="investigate")
+        asked = world.approvals.plan_for(case, lead, (OID,))
+        self.assertEqual(asked.family, "advise")
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a look closer is not turned into a delete under a person's hands: nobody has answered yet")
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "nobody has answered yet")
+        answer = world.approvals.decide(APPROVER, asked.plan_id, "approve", asked.code, world.store.nonce_new(OID, asked.plan_id))
+        self.assertEqual(answer.kind, "acknowledged", answer.message)
+        [(old, change, _)] = world.approvals.reoffer((OID,))
+        self.assertEqual((old.plan_id, change.family, change.state), (asked.plan_id, UNUSED, "open"))
+        self.assertEqual(world.store.case_get(case.case_id).recommendation, "investigate", "what the AI recommended stays as it was")
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "the request of the change that still holds is left alone")
+        shown = brief_mod.build_brief(world.store.case_get(case.case_id), change, None, [], now=NOW, may_answer=True)
+        self.assertEqual((shown.act, shown.destroys, shown.undo.reversible), ("Delete the private endpoint", True, False))
+        resource["properties"] = dict(IN_USE["pe"][0])
+        [(back, _, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.plan_id, back.preconditions["takenBack"]), (change.plan_id, "changed"), "something uses it by now: the request of the delete is taken back")
+
     def test_the_page_of_the_answer_says_that_the_request_of_the_change_was_made_and_the_old_words_stay_otherwise(self):
         world = Owned()
         _, asked = self.answered(world)
