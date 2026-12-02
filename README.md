@@ -8,19 +8,21 @@
 
 ## Where it stands (2 December 2026)
 
-**Dollars saved so far: $0.** Meternaut itself cost about $100 in November. This table is the state: everything below it is the history of what was built and when, and where the two disagree, the table is right. A saving counts only when an action that Meternaut made after a person approved it is confirmed by the bill; a resource that a person deleted by hand is seen gone and never counted.
+**Dollars saved so far: $0.** Meternaut itself cost about $100 in November. This table is the state: everything below it is the history of what was built and when, and where the two disagree, the table is right. A saving counts only when an action that Meternaut made after a person approved it is confirmed by the bill and the resource is still gone on the day that the bill is read; a resource that a person deleted by hand is seen gone and never counted.
 
 | What | Built | Deployed | Run on the real estate | A person acted on it | Dollars saved |
 | --- | --- | --- | --- | --- | --- |
 | The Watch reads every subscription that its identity can see | yes | yes | yes (10 subscriptions) | n/a | n/a |
-| The AI finds waste by itself (the Investigator and the Skeptic, through the AI Gateway, with no hint of what to look for) | yes | yes | yes (it found disconnected private endpoints on its own) | the owner answered "Worth acting on" on their requests | $0 |
+| The AI finds waste by itself (the Investigator and the Skeptic, through the AI Gateway, with no hint of what to look for) | yes | yes | yes (it found disconnected private endpoints on its own: six, which are requests to delete since 2026-12-02) | the owner answered "Worth acting on" on their requests | $0 |
+| The AI's findings against Azure Advisor's list (the comparison is made by code) | yes | yes | yes (2026-12-02: of 46 findings of its own, 43 are on resources that Advisor says nothing about, about $5,610 a year, and 3 are named, about $55 a year) | n/a | n/a |
 | The research run: a bill census and questions that software chooses, in shadow (it sends and changes nothing) | yes | yes | yes (10 of 10 subscriptions, 40 of 40 grouped bill views) | an operator page only | n/a |
 | One request in the page, the letter and the Teams card | yes | yes | yes (Teams cards reached the owner's chat on 2026-11-11) | yes | n/a |
 | A change made as the approver, with that person's own rights, on waste that Meternaut planted | yes | yes | yes (three approvals on 2026-11-05) | yes | $0 (planted waste) |
 | Lower a number of a real resource (`change-setting`) | yes | yes | no: it has never changed a real resource (a rehearsal on a trial plan is scheduled for 2026-12-07) | no | $0 |
-| Delete a real resource that nothing uses, a disk and a snapshot included (`delete-unused-resource`) | yes | yes (the owner's line is on since 2026-12-02) | no: it has never deleted a real resource | no | $0 |
+| Delete a real resource that nothing uses, a disk and a snapshot included (`delete-unused-resource`) | yes | yes (the owner's line is on since 2026-12-02) | no: it has never deleted a real resource; six requests to delete a disconnected private endpoint wait for the owner's click | no | $0 |
+| What depends on a private endpoint, checked before a delete is asked (what its service says, the other endpoints, its DNS records, what mentions its addresses, its traffic, who last changed it and who rewrites it) | yes | yes | yes (2026-12-02: four of the six disconnected endpoints point at a service that no longer exists; one Azure Policy that only modifies a tag rewrites all six every one to two hours, and no deployment is in their logs) | n/a | n/a |
 | A look after "Worth acting on": the resource is still there, gone, or back | yes | yes | yes (a disk was found gone, two endpoints still there) | n/a | not measured |
-| The bill read-back of a saving ("Saving measured") | yes (the check two days after a change) | yes | on planted waste only | n/a | $0 |
+| The bill read-back of a saving ("Saving measured") | yes (the check from the third day after a change, after a read that the resource is still gone) | yes | on planted waste only | n/a | $0 |
 | Learning from answers | built | deployed | yes, and it showed no lesson yet at the last reading (2026-11-09) | not proved that it improves decisions (the changelog of 2026-11-09 says why) | $0 |
 | Who gets a request (owner lookup) | the tags and the Activity Log are read as facts | yes | yes | every request goes to the owner | n/a |
 | The two examples that the owner gave when he started (the ideation names them) | one has a family that is locked, the other is not built | no | no: no real case was found for either | no | $0 |
