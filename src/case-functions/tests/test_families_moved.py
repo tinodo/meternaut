@@ -94,11 +94,12 @@ class TheFirstTwoFamiliesSayWhatTheySaid(unittest.TestCase):
                 self.assertEqual((shown.saving.monthly, shown.saving.level, shown.saving.basis, shown.saving.waiting_per_day),
                                  (3.65, "Expected", brief.BILL_BASIS, 0.12))
 
-    def test_the_older_detectors_lead_to_these_two_and_to_nothing_else(self):
+    def test_the_older_detectors_lead_to_these_two_and_otherwise_only_to_the_family_of_real_deletes(self):
         self.assertEqual({detector: family for detector, family in registry.DETECTOR_FAMILY.items()},
                          {"orphan-managed-disk": "delete-disk", "orphan-public-ip": "delete-public-ip", "stopped-vm": "stop-vm"})
         for detector in ("orphan-private-endpoint", "load-balancer-without-backends", "empty-app-service-plan", "advisor-cost"):
-            self.assertEqual(registry.candidates(detector, "microsoft.compute/disks", "delete"), [], detector)
+            self.assertEqual([family.name for family in registry.candidates(detector, "microsoft.compute/disks", "delete")], ["delete-unused-resource"], detector)
+            self.assertEqual(registry.candidates(detector, "microsoft.web/serverfarms", "delete"), [], detector)
 
     def test_their_calls_are_the_two_deletes_with_the_api_versions_that_were_tested_in_a_real_estate(self):
         for name, path, version in (("delete-disk", "/providers/Microsoft.Compute/disks/planted-disk-1", "2024-03-02"),

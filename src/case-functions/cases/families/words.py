@@ -172,10 +172,12 @@ def deletes(default_type: str) -> Callable[[PlanRecord | None, str, str, str], W
     return words
 
 
-def _real_wording(kind: str, observed: str, still: str) -> Wording:
+def _real_wording(kind: str, observed: str, still: str, undo: str = "") -> Wording:
     """The words of a delete of a resource that Meternaut did not plant (the family `delete-unused-resource`): those of the same kind that was planted, with no word of the planting. What was read says
-    what Azure shows; the re-check says what is read again right before the delete (the resource is still unused, still in its group, not locked and not marked do-not-touch by a person)."""
-    return replace(DELETE_WORDING[kind], observed=observed, recheck=f"{still}, it is still in this resource group, it has no management lock and nobody marked it do-not-touch")
+    what Azure shows; the re-check says what is read again right before the delete (the resource is still unused, still in its group, not locked and not marked do-not-touch by a person). A kind that holds
+    data says in `undo` that no copy is made first."""
+    found = replace(DELETE_WORDING[kind], observed=observed, recheck=f"{still}, it is still in this resource group, it has no management lock and nobody marked it do-not-touch")
+    return replace(found, undo=undo, brief_undo=undo) if undo else found
 
 
 # Learn, "What is a private endpoint?" (read on 2026-12-01): a connection that is Disconnected "was removed by the private-link resource owner. The private endpoint becomes informative and should be
@@ -192,6 +194,12 @@ REAL_DELETE_WORDING = {
     "microsoft.network/privateendpoints": _real_wording(
         "microsoft.network/privateendpoints", "Azure shows every connection of the private endpoint as Disconnected: the owner of the service removed the connection, and Azure says that such an endpoint "
         "should be deleted for cleanup.", "every connection of the private endpoint is still Disconnected"),
+    "microsoft.compute/disks": _real_wording(
+        "microsoft.compute/disks", "Azure shows the disk as unattached: no machine uses it.", "the disk is still unattached",
+        "Meternaut makes no copy first. A deleted disk cannot be restored and its data is lost for good. A new, empty disk can be made."),
+    "microsoft.compute/snapshots": _real_wording(
+        "microsoft.compute/snapshots", "Azure shows the snapshot as finished and not in use.", "the snapshot is still finished and not in use",
+        "Meternaut makes no copy first. A deleted snapshot cannot be restored and its data is lost for good. A new snapshot can be taken of the disk, if the disk still exists."),
 }
 
 
@@ -625,8 +633,8 @@ SHOWN: dict[str, Shown] = {
         change_setting, "change", summary="lower a number of a resource, in a group that the owner listed, to a smaller one that a finding proposes", real=True,
         act="Lower the setting of the {noun}", short="Lower the setting"),
     "delete-unused-resource": Shown(
-        real_deletes(""), "delete", cost_ends=True, real=True, summary="delete a public IP address, a network interface, a NAT gateway, a load balancer or a private endpoint that nothing uses, "
-        "in a group that the owner listed", act="Delete the {noun}", short="Delete it", destroys=True),
+        real_deletes(""), "delete", cost_ends=True, real=True, summary="delete a public IP address, a network interface, a NAT gateway, a load balancer, a private endpoint, a disk or a snapshot that "
+        "nothing uses, in a group that the owner listed", act="Delete the {noun}", short="Delete it", destroys=True),
 }
 
 

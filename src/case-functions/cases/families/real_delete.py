@@ -1,14 +1,15 @@
 """The family `delete-unused-resource`: delete a resource that Meternaut did not plant, in a group that the owner listed, when nothing uses it.
 
 The other families that delete (an unattached disk, an unassigned address, the closed list of idle resources) are held to what Meternaut planted itself. This one is the same recipe for the owner's real
-resources, behind two gates that only the owner opens (gates.py): his line for deletes, which is False, and the list of groups `REAL_CHANGE_SCOPES`, which the family `change-setting` uses as well
+resources, behind two gates that only the owner opens (gates.py): his line for deletes and the list of groups `REAL_CHANGE_SCOPES`, which the family `change-setting` uses as well
 (proposal 33, docs/proposals/33-real-deletes.md). A change is made by the person who approved it, with that person's own token and rights (AGENTS.md rule 29), by a client built for that one request
 (`calls.one_delete`) whose one write is the DELETE of the plan's own resource.
 
-It deletes the kinds that hold no data (`calls.DELETED_KINDS`: an address, a network interface, a NAT gateway, a load balancer and a private endpoint), each with the reader of what "nothing uses it" means
-for that kind (the address in public_ip.py, the others in idle.py), read from Azure itself: at the plan, and again right before the delete with the approver's token. The re-check also stops it on a lock of
-the resource or its group, on a note of a person that the resource is do-not-touch, and on a resource that is not in a group of the list while the line is on. It knows no resource by name and no group: the
-finding names the resource, and the owner's list says where.
+It deletes the kinds of a closed list (`calls.DELETED_KINDS`: an address, a network interface, a NAT gateway, a load balancer, a private endpoint, a disk and a snapshot), each with the reader of what
+"nothing uses it" means for that kind (the address in public_ip.py, the disk in disk.py, the others in idle.py), read from Azure itself: at the plan, and again right before the delete with the approver's
+token. A disk and a snapshot hold data that a delete loses for good: the request says so, asks twice, and no copy is made first (the owner, 2026-12-02: "Delete is an option"). The re-check also stops it
+on a lock of the resource or its group, on a note of a person that the resource is do-not-touch, and on a resource that is not in a group of the list while the line is on. It knows no resource by name
+and no group: the finding names the resource, and the owner's list says where.
 """
 from __future__ import annotations
 
@@ -19,13 +20,14 @@ from ..models import CaseRecord, PlanRecord
 from . import calls, words
 from .base import Env, Located, Planned, Stop, Unreadable
 from .delete import DeleteFamily
+from .disk import disk_in_use
 from .gates import Gates
 from .idle import BY_TYPE
 from .public_ip import public_ip_in_use
 from .setting import Cannot
 
-# What "nothing uses it" means for each kind that this family deletes, by the type of the resource: the address has a check of its own, and the other kinds have their readers (idle.py).
-READERS = {calls.PUBLIC_IP.type: public_ip_in_use, **{kind.type: BY_TYPE[kind.type].in_use for kind in calls.DELETED_KINDS if kind.type in BY_TYPE}}
+# What "nothing uses it" means for each kind that this family deletes, by the type of the resource: the address and the disk have a check of their own, and the other kinds have their readers (idle.py).
+READERS = {calls.PUBLIC_IP.type: public_ip_in_use, calls.DISK.type: disk_in_use, **{kind.type: BY_TYPE[kind.type].in_use for kind in calls.DELETED_KINDS if kind.type in BY_TYPE}}
 # The words of a refusal right before the delete, as the end of "Meternaut did not change the <kind>: ...", for the two gates of the owner.
 GATES = {"outside": "the resource is not in a resource group on the owner's list of places where a real change may be made", "delete-off": "the owner has not allowed Meternaut to delete real resources"}
 

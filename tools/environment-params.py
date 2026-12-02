@@ -656,8 +656,8 @@ def escalate_to(env: dict) -> str:
 
 
 def real_change_scopes(env: dict, subscription: str, group: str) -> str:
-    """The secret REAL_CHANGE_SCOPES of the environment hub: the groups of the owner's real resources in which the family `change-setting` may lower a number once the owner's line in the app is on
-    (docs/proposals/32-real-changes.md), each as <subscription id>/<resource group>, separated by commas. Not set (or empty): nothing is written, and the parameter file is what it was. A value that is
+    """The secret REAL_CHANGE_SCOPES of the environment hub: the groups of the owner's real resources in which the family `change-setting` may lower a number and the family `delete-unused-resource` may delete what
+    nothing uses, each once the owner's line for it in the app is on (docs/proposals/32-real-changes.md, docs/proposals/33-real-deletes.md), each as <subscription id>/<resource group>, separated by commas. Not set (or empty): nothing is written, and the parameter file is what it was. A value that is
     wrong, repeats a group, or names the project's own group, which is Meternaut's own planted-waste group and never a real one, is refused and never echoed: the log is public."""
     raw = (env.get("REAL_CHANGE_SCOPES") or "").strip()
     if not raw:

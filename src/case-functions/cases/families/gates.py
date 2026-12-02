@@ -42,12 +42,13 @@ CHANGE_REQUIRES_PLANTED_TAG = True
 REAL_CHANGES_ALLOWED = True
 
 # Whether a resource that Meternaut did not plant may be DELETED, by the family `delete-unused-resource` (real_delete.py), in a group of REAL_CHANGE_SCOPES, after a person approved it with their own
-# sign-in and only while the resource is one of a closed list of kinds that nothing uses (an address that is not assigned, a network interface, a NAT gateway, a load balancer and a private endpoint,
-# each read from Azure itself, at the plan and again right before the delete); never a disk or a snapshot, which hold data that a delete loses for good. It is False, and it stays False until the owner turns it on in writing:
-# ONLY THE OWNER MAY CHANGE THIS LINE, in a pull request that he reviews himself. It is not a setting and no environment variable reaches it, so no deployment, no agent and no person at the console can
-# turn it on or off. While it is False no real resource can be deleted, whatever the list of groups holds, and while the list of groups is empty none can be, whatever this line says; it does not
-# touch the line above, which only lowers numbers. A test pins it False, and pins this comment.
-REAL_DELETES_ALLOWED = False
+# sign-in and only while the resource is one of a closed list of kinds that nothing uses (an address that is not assigned, a network interface, a NAT gateway, a load balancer, a private endpoint, a disk
+# and a snapshot, each read from Azure itself, at the plan and again right before the delete); a disk and a snapshot hold data that a delete loses for good, so the request says so and no copy is made first.
+# It was False until 2026-12-02. ONLY THE OWNER MAY CHANGE THIS LINE, in a pull request that he reviews himself: on 2026-12-02 he told the agent in writing to merge the one that turned it on ("You need to
+# merge. I don't do that."), as he did for the line above. It is not a setting and no environment variable reaches it, so no deployment, no agent and no person at the console can turn it on or off.
+# While it is False no real resource can be deleted, whatever the list of groups holds, and while the list of groups is empty none can be, whatever this line says; it does not touch the line above,
+# which only lowers numbers. A test pins it True, and pins this comment.
+REAL_DELETES_ALLOWED = True
 
 # The planted list: the resource types that environment/cases/planted.bicep makes, with the shape of the name that the template gives each (`planted-<kind>-<id>`, the id being the word
 # of the planting, 1 to 12 lower-case letters or digits). A type that is not here has no planted resource, so no family changes it. tools/tests/test_environment_template.py holds this list

@@ -116,14 +116,12 @@ WRITES = (
     Call(PUT, P2S_GATEWAY),  # Learn: P 2 s Vpn Gateways - Create Or Update. The one PUT: the body is the gateway as it was read, with one number changed (gateway.py). 200, or 201 with Azure-AsyncOperation.
 )
 DELETES = tuple(call for call in WRITES if call.method == DELETE)
-# The kinds that hold data which a delete loses for good: Meternaut never deletes a real one of them. The design says that a deletion gets a snapshot first (docs/05-recommend-act-verify.md), and that copy is a
-# write that nothing here makes, so a real disk or snapshot is left to the person who owns it (the planted ones, which hold nothing of value, are deleted by their own families).
-HOLDS_DATA = frozenset({DISK.type, SNAPSHOT.type})
-# The kinds of a real resource that the family `delete-unused-resource` may delete: a closed list of its own, each of them a DELETE of WRITES (the import fails when one is not) and none of them a kind that holds data.
+# The kinds of a real resource that the family `delete-unused-resource` may delete: a closed list of its own, each of them a DELETE of WRITES (the import fails when one is not). A disk and a snapshot are on it
+# since 2026-12-02, when the owner ordered it ("Delete is an option"): they hold data that a delete loses for good, so the request says so, asks twice, and Meternaut makes no copy first.
 # A delete that is added to WRITES for another family is no kind of this list until it is written here, with its reader (families/real_delete.py) and its words (families/words.py).
-DELETED_KINDS = (PUBLIC_IP, NETWORK_INTERFACE, NAT_GATEWAY, LOAD_BALANCER, PRIVATE_ENDPOINT)
-if any(kind not in {call.kind for call in DELETES} or kind.type in HOLDS_DATA for kind in DELETED_KINDS):
-    raise RuntimeError("every kind of DELETED_KINDS has to be a DELETE of WRITES and has to hold no data")
+DELETED_KINDS = (PUBLIC_IP, NETWORK_INTERFACE, NAT_GATEWAY, LOAD_BALANCER, PRIVATE_ENDPOINT, DISK, SNAPSHOT)
+if any(kind not in {call.kind for call in DELETES} for kind in DELETED_KINDS):
+    raise RuntimeError("every kind of DELETED_KINDS has to be a DELETE of WRITES")
 
 # The one write that no list of kinds holds: Learn, "Resources - Create Or Update By Id" (the PUT of one resource, in the api-version that its provider lists). The body is the resource as it was read with
 # the numbers of an approved plan changed (setting.py). It is made only through `one_write` below.
