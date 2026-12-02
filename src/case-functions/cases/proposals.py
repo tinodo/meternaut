@@ -52,6 +52,8 @@ CANNOT = {
     "delete-off": "The owner has not yet allowed Meternaut to delete real resources.",
     "outside": "This resource group is not on the list of places where Meternaut may make a change.",
     "in-use": "Azure does not show that nothing uses this resource, so Meternaut would not delete it.",
+    "impact": "Meternaut has not checked what depends on this resource yet, so it would not delete it. It checks at its next search.",
+    "impact-keep": "Meternaut's check of what depends on this resource shows that something uses it, so it would not delete it.",
     "locked": "A lock on the resource or on its resource group stops changes.",
     "do-not-touch": "A person marked this resource do-not-touch.",
     "unreadable": "Meternaut could not read the resource in Azure just now, so it could not check the change.",

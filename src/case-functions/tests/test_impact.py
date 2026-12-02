@@ -19,12 +19,14 @@ from test_investigate import FakeArm, FakeFoundry, FakeToolbox, Harness, answer,
 from test_letters import BASE, CONTACTS, PERSON
 from test_missing_data import ABSENT, DISK, ENDPOINTS, PE, endpoint_case, endpoint_plan
 from test_run_loop import Moving, loop_for
-from test_web_support import NOW as WEB_NOW, SUB, Console, make_advice, make_advice_case, page_of, walk_blocks
+from test_web_support import NOW as WEB_NOW, SUB, Console, make_advice, make_advice_case, make_plan, page_of, walk_blocks
 
-from cases import brief, cards, evidence, impact, investigate, learning, letters, proposals, stake
+from cases import brief, cards, evidence, impact, investigate, learning, letters, proposals, run, stake
 from cases.approvals import IMPACT_NOT_CHECKED, ApprovalSettings, Approvals
 from cases.arm import MetricPoint
 from cases.http import HttpError
+from cases.memory_store import stamp
+from cases.models import GROUP_FACT
 
 SERVICE = f"/subscriptions/{SUB}/resourceGroups/rg-apim/providers/Microsoft.ApiManagement/service/apim-demo"
 ZONE = f"/subscriptions/{SUB}/resourceGroups/rg-dns/providers/Microsoft.Network/privateDnsZones/privatelink.azure-api.net"
@@ -88,6 +90,20 @@ class Azure(FakeArm):
         self.fail: dict[str, int] = {}
         self.read: list[str] = []
         self.log_complete = True
+        self.types = ("microsoft.apimanagement/service",)  # the types that the subscription holds (what escalation.existence asks of Resource Graph)
+        self.containers = {f"/subscriptions/{SUB}", f"/subscriptions/{SUB}/resourcegroups/rg-apim"}  # the subscription and the group of the service answer
+        self.existence_fails = False
+        self.existence_reads: list[str] = []
+
+    def graph(self, subscription, query):
+        """What cases/escalation.py existence asks of Resource Graph for one subscription: which of some ids are there, in the containers and in the resources, and which types are listed."""
+        self.existence_reads.append(subscription)
+        if self.existence_fails:
+            raise HttpError(500, "POST management.azure.com: 500 not now")
+        if "// meternaut:existence-types" in query:
+            return [{"type": kind} for kind in self.types]
+        known = self.containers if "\nresourcecontainers |" in query else {key.lower() for key in self.rows}
+        return [{"id": found} for found in re.findall(r"id =~ '([^']+)'", query) if found.lower() in known]
 
     def activity_events(self, subscription, since, until, *, resource_id=None, group=None, max_pages=3):
         events, _ = super().activity_events(subscription, since, until, resource_id=resource_id, group=group, max_pages=max_pages)
@@ -784,6 +800,176 @@ class AnOpenRequestToDeleteAResourceWhoseImpactNobodyCheckedIsTakenBack(unittest
         self.assertEqual(shown.outcome.lines, (brief.TAKEN_BACK["impact"], "Nothing was changed in Azure."))
         new_case, new_plan = made["ip-checked"]
         self.assertEqual(extras.store.plan_get(new_plan.plan_id).state, "open", "a request whose impact was checked to the end stays")
+
+
+class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
+    """The question of the owner: an endpoint points at a service that was deleted. Resource Graph lists nothing at the address of the service either way, so the check says "gone" only when it is certain
+    (cases/escalation.py existence): the subscription was read in full and answered, and the type of the service is one that Resource Graph lists. Anything less is "not seen", and the check says so."""
+
+    def checked(self, *, subscriptions=(SUB,), full=True, types=("microsoft.apimanagement/service",), containers=True, fails=False):
+        azure = Azure()
+        del azure.rows[SERVICE]
+        azure.types, azure.existence_fails = types, fails
+        if not containers:
+            azure.containers = set()
+        reader = impact.Reader(azure, subscriptions, NOW, own=[OWN], full=lambda subscription: full)
+        return impact.analyse(reader, azure.pe, ENDPOINTS), azure
+
+    def test_a_service_that_certainly_is_not_in_azure_any_more_is_gone_and_the_check_is_complete_and_says_so(self):
+        found, azure = self.checked()
+        self.assertEqual((found["facts"]["service"], found["complete"], found["verdict"]), ("gone", True, "safe"))
+        rows = {row[0]: row[1] for row in found["rows"]}
+        self.assertEqual((rows["What the service says about it"], rows["Public access of the service"]), (impact.GONE_SAYS, "None: the service is gone"))
+        self.assertIn("The service that it pointed at is gone.", found["reasons"])
+        self.assertEqual(set(azure.existence_reads), {SUB.lower()}, "the subscription of the service is what is asked, and nothing else")
+        self.assertNotIn("the service that it points at", " ".join(found["unchecked"]))
+
+    def test_a_service_that_is_not_seen_is_never_called_gone(self):
+        for why, options in (("its subscription is not one that the app reads", {"subscriptions": (SUBSCRIPTION,)}), ("the Watch read the subscription in part", {"full": False}),
+                             ("Resource Graph does not list the type of the service", {"types": ()}), ("the subscription did not answer", {"containers": False}),
+                             ("the read failed", {"fails": True})):
+            with self.subTest(why):
+                found, _ = self.checked(**options)
+                self.assertEqual((found["facts"]["service"], found["complete"], found["verdict"]), ("unseen", False, "check"))
+                self.assertIn("the service that it points at (it could not be seen: it may be in a subscription that Meternaut cannot read)", found["unchecked"])
+                self.assertEqual({row[0]: row[1] for row in found["rows"]}["What the service says about it"], "The service could not be seen")
+                self.assertNotIn("The service that it pointed at is gone.", found["reasons"])
+
+    def test_the_resource_group_that_is_gone_too_makes_a_type_that_resource_graph_does_not_list_gone(self):
+        found, azure = self.checked(types=())
+        self.assertEqual(found["facts"]["service"], "unseen")
+        azure = Azure()
+        del azure.rows[SERVICE]
+        azure.types, azure.containers = (), {f"/subscriptions/{SUB}"}
+        found = impact.analyse(impact.Reader(azure, (SUB,), NOW, own=[OWN]), azure.pe, ENDPOINTS)
+        self.assertEqual(found["facts"]["service"], "gone", "the group is not there either, which no unlisted type explains (escalation.existence)")
+
+    def test_a_service_that_is_seen_is_not_asked_about_again_and_a_read_that_failed_is_not_gone(self):
+        azure = Azure()
+        found = impact.analyse(impact.Reader(azure, (SUB,), NOW, own=[OWN]), azure.pe, ENDPOINTS)
+        self.assertEqual((found["facts"]["service"], azure.existence_reads), ("seen", []))
+        azure = Azure()
+        del azure.rows[SERVICE]
+        azure.fail["service"] = 500
+        found = impact.analyse(impact.Reader(azure, (SUB,), NOW, own=[OWN]), azure.pe, ENDPOINTS)
+        self.assertEqual((found["facts"]["service"], azure.existence_reads), ("unseen", []), "the read of the service failed: nothing says that it is gone, and nothing more is asked")
+        self.assertIn("the service that it points at (the read failed)", found["unchecked"])
+
+
+def open_case(name="pe-apim-demo", resource_id=PE, **more):
+    return endpoint_case(case_id=f"case-{name}", plan_id=f"plan-{name}", resource_id=resource_id, resource_name=name, **more)
+
+
+class TheWatchReadsWhatDependsOnTheResourcesOfTheOpenRequests(unittest.TestCase):
+    """cases/run.py _check_impacts: the digest of the check is kept in the facts of the case, where the pages and the family that deletes read it."""
+
+    def setUp(self):
+        self.clock = Moving()
+        self.extras = loop_for(self.clock)
+        self.azure = Azure()
+        self.said: list[str] = []
+        self.estate = SimpleNamespace(collected={})
+        self.s = SimpleNamespace(extras=self.extras, arm=self.azure, settings=SimpleNamespace(subscriptions=[SUB]), clock=self.clock, redact=lambda text: text)
+
+    def step(self):
+        run._check_impacts(self.s, self.estate, self.said.append)
+
+    def digest(self, case_id="case-pe-apim-demo"):
+        return self.extras.store.case_get(case_id).facts.get("impact")
+
+    def test_a_finding_that_a_person_is_asked_about_gets_the_digest_in_its_facts_and_keeps_the_rest(self):
+        case = open_case()
+        self.extras.store.case_put(case)
+        self.step()
+        found = self.digest()
+        self.assertEqual((found["verdict"], found["complete"], found["readAt"]), ("safe", True, stamp(self.clock())))
+        self.assertEqual({key: value for key, value in self.extras.store.case_get(case.case_id).facts.items() if key != "impact"}, case.facts, "what the AIs saw is as it was")
+        self.assertEqual(self.said, ["what depends on the resource was checked for 1 open request about a resource that has such a check"])
+
+    def test_a_digest_that_is_young_is_kept_and_one_of_a_week_is_read_again(self):
+        self.extras.store.case_put(open_case())
+        self.step()
+        reads = len(self.azure.read)
+        self.clock.advance(days=run.IMPACT_AGE_DAYS - 1)
+        self.step()
+        self.assertEqual(len(self.azure.read), reads, "six days old: nothing is read")
+        self.clock.advance(days=1)
+        self.step()
+        self.assertGreater(len(self.azure.read), reads)
+        self.assertEqual(self.digest()["readAt"], stamp(self.clock()))
+
+    def test_the_findings_with_an_open_request_to_delete_go_first_then_the_ones_with_no_digest_and_no_more_than_the_limit_are_read(self):
+        for name in ("a-one", "b-two", "c-three"):
+            pe = f"{PE.rsplit('/', 1)[0]}/{name}"
+            self.azure.rows[pe] = endpoint_row(pe=pe)
+            self.extras.store.case_put(open_case(name, pe))
+        self.extras.store.plan_put(make_plan(plan_id="plan-c-three", case_id="case-c-three", family="delete-unused-resource", state="open"))
+        with mock.patch.object(run, "IMPACT_CHECKS", 1):
+            self.step()
+        self.assertEqual([name for name in ("a-one", "b-two", "c-three") if self.digest(f"case-{name}")], ["c-three"], "the one that a person may approve to delete goes first")
+        with mock.patch.object(run, "IMPACT_CHECKS", 1):
+            self.step()
+        self.assertEqual([name for name in ("a-one", "b-two", "c-three") if self.digest(f"case-{name}")], ["a-one", "c-three"], "then the ones with no digest, and the one with a digest is not read again")
+
+    def test_a_finding_that_is_no_one_resource_or_advisors_or_answered_no_or_of_a_kind_with_no_check_is_not_read(self):
+        store = self.extras.store
+        store.case_put(open_case("many", facts={GROUP_FACT: {"count": 3}}))
+        store.case_put(open_case("advisor", detector="advisor-cost"))
+        store.case_put(open_case("said-no", status="declined"))
+        store.case_put(open_case("a-disk", resource_id=DISK, resource_type="microsoft.compute/disks"))
+        self.step()
+        self.assertEqual((self.azure.read, [self.digest(f"case-{name}") for name in ("many", "advisor", "said-no", "a-disk")]), ([], [None] * 4))
+        self.assertEqual(self.said, [])
+
+    def test_a_read_that_fails_still_gives_a_digest_that_says_what_it_could_not_read_and_never_stops_the_step(self):
+        self.extras.store.case_put(open_case())
+        self.azure.fail["endpoint"] = 500
+        self.step()
+        found = self.digest()
+        self.assertEqual((found["verdict"], found["complete"]), ("check", False))
+        self.assertIn("the endpoint itself (the read failed)", found["unchecked"])
+        self.assertTrue(any("the endpoint itself could not be read" in text for text in self.said))
+
+    def test_the_service_is_called_gone_only_in_a_subscription_that_the_watch_read_in_full(self):
+        del self.azure.rows[SERVICE]
+        self.extras.store.case_put(open_case())
+        self.step()
+        self.assertEqual(self.digest()["facts"]["service"], "unseen", "this Watch read nothing in full")
+        self.clock.advance(days=run.IMPACT_AGE_DAYS)
+        self.estate.collected = {SUB: SimpleNamespace(sources_failed=1, context=SimpleNamespace(recent=[], managed_groups=[]))}
+        self.step()
+        self.assertEqual(self.digest()["facts"]["service"], "unseen", "a source of the subscription failed")
+        self.clock.advance(days=run.IMPACT_AGE_DAYS)
+        self.estate.collected = {SUB: SimpleNamespace(sources_failed=0, context=SimpleNamespace(recent=[], managed_groups=[]))}
+        self.step()
+        self.assertEqual((self.digest()["facts"]["service"], self.digest()["verdict"]), ("gone", "safe"))
+
+
+class TheRequestToDeleteShowsWhatDependsOnTheResource(unittest.TestCase):
+    def shown(self, found):
+        case = endpoint_case(recommendation="investigate", saving_usd_month=None, facts={"basis": "other", "proposal": "investigate", "asked": "delete", "metrics": {}, "finding": 1,
+                                                                                         **({"impact": found} if found is not None else {})})
+        plan = make_plan(plan_id=case.plan_id, case_id=case.case_id, family="delete-unused-resource", resource_id=PE, resource_name=case.resource_name, resource_group=case.resource_group,
+                         title="Delete the disconnected private endpoint pe-apim-demo in group rg-platform", state="open",
+                         preconditions={"family": "delete-unused-resource", "resourceType": ENDPOINTS, "resourceGroup": "rg-platform"})
+        return brief.build_brief(case, plan, now=WEB_NOW, may_answer=True), page_of(case, plan)
+
+    def test_a_request_of_the_change_with_a_digest_has_the_block_and_the_card_and_the_letter_say_its_line(self):
+        found = digest_of("safe")
+        b, (reply, text) = self.shown(found)
+        self.assertEqual((b.kind, b.impact.verdict), ("change", "safe"))
+        self.assertEqual((reply.status, reply.problems), (200, []))
+        self.assertIn("Impact", reply.headings(2))
+        self.assertIn("If you approve", reply.headings(2))
+        self.assertIn("Safe to remove", text)
+        for line in found["reasons"]:
+            self.assertIn(line, text)
+        self.assertIn(b.impact.line, json.dumps(cards.decision_card(b, cards.CardContext(page_url=f"https://meternaut.example/ok/{b.plan_id}"))))
+
+    def test_a_request_of_the_change_with_no_digest_says_nothing_of_one(self):
+        b, (reply, _) = self.shown(None)
+        self.assertEqual((b.kind, b.impact), ("change", None))
+        self.assertNotIn("Impact", reply.headings(2))
 
 
 if __name__ == "__main__":

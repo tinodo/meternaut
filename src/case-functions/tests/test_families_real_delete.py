@@ -4,6 +4,7 @@ Everything here is invented: the subscription, the groups, the names and the ids
 (familysupport, test_families_disk_and_idle), because the readers are the same ones; what is new is the owner's line for deletes, the list of real groups, a plan that names no planted tag, and the client of
 the one DELETE. The line is never edited by a test: a test leaves it as it is in the repository (True), or turns it off in memory for the time of the test only.
 """
+import datetime as dt
 import re
 import unittest
 from dataclasses import replace
@@ -36,6 +37,9 @@ LINE, OTHER_LINE = "cases.families.gates.REAL_DELETES_ALLOWED", "cases.families.
 GATES_SOURCE = (APP_ROOT / "cases" / "families" / "gates.py").read_text(encoding="utf-8")
 IP_USES = [{"ipConfiguration": {"id": "/x"}}, {"natGateway": {"id": "/x"}}, {"linkedPublicIPAddress": {"id": "/x"}}]
 DISK_USES = [{"diskState": "Attached"}, {"diskState": "Reserved"}, {"diskState": "ActiveSAS"}]
+# The digest of cases/impact.py that a Watch keeps in the case of a private endpoint, read now. A private endpoint has a check of what depends on it, and a request to delete it is made only on a digest.
+DIGEST = {"verdict": "safe", "complete": True, "readAt": stamp(NOW), "reasons": ["The owner of the service removed the connection."], "rows": [], "removal": [], "undo": "", "unchecked": []}
+
 # short name -> (what a resource that nothing uses looks like, what shows a use, the title of the plan, the address of the kind, its api-version)
 KINDS = {"ip": ({}, IP_USES, "Delete an unassigned public IP address", "Microsoft.Network/publicIPAddresses", "2024-05-01"),
          **{kind: (IDLE[kind][0], IN_USE[kind], IDLE[kind][3], IDLE[kind][2], IDLE[kind][1]) for kind in ("nic", "nat", "lb", "pe", "snapshot")},
@@ -97,9 +101,10 @@ class Owned:
         return RunnerServices(self.store, client, lambda resource: (self.person_tokens.append(token), token)[1], self.settings, clock=self.clock, sleep=self.sleeps.append)
 
     @staticmethod
-    def lead(resource: dict, kind: str, detector: str = "investigation") -> Lead:
+    def lead(resource: dict, kind: str, detector: str = "investigation", facts: dict | None = None) -> Lead:
+        found = {brief_mod.IMPACT: DIGEST} if facts is None and kind == "pe" else dict(facts or {})  # a private endpoint comes with its digest, as a Watch keeps it: `facts` says otherwise
         return Lead(detector=detector, resource_id=resource["id"], resource_type=fs.KINDS[kind][2], name=resource["name"], resource_group=REAL_GROUP, subscription_id=REAL_SUB,
-                    location=fs.REGION, tags=dict(resource.get("tags") or {}), managed_by="", facts={}, age_days=60, cost_usd_30d=12.0)
+                    location=fs.REGION, tags=dict(resource.get("tags") or {}), managed_by="", facts=found, age_days=60, cost_usd_30d=12.0)
 
     def case(self, lead: Lead, status: str = "proposed", **more) -> CaseRecord:
         values = dict(case_id="k" + lead.lead_id, resource_id=lead.resource_id, resource_name=lead.name, resource_type=lead.resource_type, resource_group=lead.resource_group,
@@ -110,12 +115,12 @@ class Owned:
         self.store.case_put(case)
         return case
 
-    def plan(self, resource: dict, kind: str, detector: str = "investigation"):
-        lead = self.lead(resource, kind, detector)
+    def plan(self, resource: dict, kind: str, detector: str = "investigation", facts: dict | None = None):
+        lead = self.lead(resource, kind, detector, facts)
         return self.approvals.create(self.case(lead), lead, (OID,))
 
-    def plan_for(self, resource: dict, kind: str, detector: str = "investigation"):
-        lead = self.lead(resource, kind, detector)
+    def plan_for(self, resource: dict, kind: str, detector: str = "investigation", facts: dict | None = None):
+        lead = self.lead(resource, kind, detector, facts)
         return self.approvals.plan_for(self.case(lead), lead, (OID,))
 
     def approve(self, plan):
@@ -560,6 +565,70 @@ class WhenAPersonAnsweredWorthActingOnBeforeTheChangeCouldBeMade(OnlyWhenTheLine
         self.assertEqual(after.title, before.title)
 
 
+class ADeleteOfAKindThatHasACheckNeedsTheCheck(OnlyWhenTheLineIsOpen):
+    """A private endpoint has a check of what depends on it (cases/impact.py). A Watch keeps its digest in the case, and a request to delete it is made only on a digest that was read lately and does not
+    say that something uses the resource. The kinds that have no check are not held to it."""
+
+    def digest(self, days_ago: int = 0, **more) -> dict:
+        return {brief_mod.IMPACT: {**DIGEST, "readAt": stamp(NOW - dt.timedelta(days=days_ago)), **more}}
+
+    def asked(self, facts):
+        world = Owned()
+        return world, world.plan_for(world.arm.add(real("pe")), "pe", facts=facts)
+
+    def test_with_no_digest_nothing_is_made_but_a_request_that_says_why_and_a_kind_with_no_check_is_not_held_to_it(self):
+        _, plan = self.asked({})
+        self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "impact"))
+        self.assertIn("has not checked what depends on this resource yet", proposals.CANNOT["impact"])
+        for kind in (kind for kind in KINDS if kind != "pe"):
+            with self.subTest(kind):
+                world = Owned()
+                self.assertEqual(world.plan_for(world.arm.add(real(kind)), kind, facts={}).family, UNUSED, "no check of what depends on it exists for this kind")
+
+    def test_a_digest_is_one_for_fourteen_days_and_not_after(self):
+        self.assertEqual(brief_mod.IMPACT_FRESH_DAYS, 14)
+        self.assertEqual(self.asked(self.digest(13))[1].family, UNUSED)
+        _, stale = self.asked(self.digest(15))
+        self.assertEqual((stale.family, stale.preconditions[proposals.CANNOT_KEY]), ("advise", "impact"))
+        _, unread = self.asked({brief_mod.IMPACT: {**DIGEST, "readAt": ""}})
+        self.assertEqual(unread.preconditions[proposals.CANNOT_KEY], "impact", "a digest that says no day is not one that was read lately")
+
+    def test_a_check_that_could_not_read_everything_is_still_a_check_and_the_person_reads_what_it_could_not_read(self):
+        _, plan = self.asked(self.digest(0, verdict="check", complete=False, unchecked=["its traffic (the read failed)"]))
+        self.assertEqual(plan.family, UNUSED)
+
+    def test_a_verdict_that_something_uses_the_resource_stops_the_delete_in_its_own_words(self):
+        _, plan = self.asked(self.digest(0, verdict="keep"))
+        self.assertEqual((plan.family, plan.preconditions[proposals.CANNOT_KEY]), ("advise", "impact-keep"))
+        self.assertIn("shows that something uses it", proposals.CANNOT["impact-keep"])
+
+    def test_an_open_request_is_kept_while_its_digest_is_renewed_and_taken_back_when_the_digest_says_that_something_uses_the_resource(self):
+        world = Owned()
+        plan = world.plan(world.arm.add(real("pe")), "pe")
+        self.assertEqual(plan.family, UNUSED)
+
+        def keep(facts):
+            world.store.case_update(plan.case_id, lambda kept: replace(kept, facts=facts))
+
+        keep({brief_mod.IMPACT: {**DIGEST, "readAt": stamp(NOW - dt.timedelta(days=20))}})
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "the digest is old, and the Watch reads it again: the request is not taken back for that")
+        keep({})
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "nor for want of one")
+        self.assertEqual(world.store.plan_get(plan.plan_id).state, "open")
+        keep({brief_mod.IMPACT: {**DIGEST, "verdict": "keep"}})
+        [(back, again, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.plan_id, back.preconditions["takenBack"], again.family, again.preconditions[proposals.CANNOT_KEY]), (plan.plan_id, "changed", "advise", "impact-keep"))
+
+    def test_the_request_of_the_change_shows_what_depends_on_the_resource_when_it_has_a_digest_and_nothing_when_it_has_none(self):
+        world = Owned()
+        plan = world.plan(world.arm.add(real("pe")), "pe")
+        shown = brief_mod.build_brief(world.store.case_get(plan.case_id), plan, None, [], now=NOW, may_answer=True)
+        self.assertEqual((shown.kind, shown.impact.verdict, shown.impact.reasons), ("change", "safe", ("The owner of the service removed the connection.",)))
+        world = Owned()
+        disk = world.plan(world.arm.add(real("disk")), "disk")
+        self.assertIsNone(brief_mod.build_brief(world.store.case_get(disk.case_id), disk, None, [], now=NOW, may_answer=True).impact, "a finding that holds no digest says nothing of one")
+
+
 class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
     def test_the_button_says_what_it_deletes_and_is_red_and_the_page_asks_once_more(self):
         world = Owned()
@@ -578,7 +647,11 @@ class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
             made["delete-off"] = world.plan_for(world.arm.add(real("pe")), "pe").preconditions[proposals.CANNOT_KEY]
         world = Owned()
         made["in-use"] = world.plan_for(world.arm.add(real("pe", IN_USE["pe"][0])), "pe").preconditions[proposals.CANNOT_KEY]
-        self.assertEqual(set(made), {"delete-off", "in-use"})
+        world = Owned()
+        made["impact"] = world.plan_for(world.arm.add(real("pe")), "pe", facts={}).preconditions[proposals.CANNOT_KEY]
+        world = Owned()
+        made["impact-keep"] = world.plan_for(world.arm.add(real("pe")), "pe", facts={brief_mod.IMPACT: {**DIGEST, "verdict": "keep"}}).preconditions[proposals.CANNOT_KEY]
+        self.assertEqual(set(made), {"delete-off", "in-use", "impact", "impact-keep"})
         for key, found in made.items():
             self.assertEqual(found, key)
             sentence = proposals.CANNOT[key]

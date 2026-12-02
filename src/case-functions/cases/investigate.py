@@ -1398,6 +1398,7 @@ def _owner_of(s: "Services", out: Investigation, lead: Lead) -> dict:
 
 
 owner_of = _owner_of  # the same lookup for a case that the Watch makes itself (cases/run.py): `out` is anything that holds the run's reader in `owners`
+own_ids = _own_ids  # the identities of Meternaut itself, for the check of what depends on a resource that the Watch makes for an open request (cases/run.py)
 
 
 def _impact_of(s: "Services", out: Investigation, lead: Lead) -> dict | None:
