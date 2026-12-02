@@ -61,6 +61,20 @@ The Watch now reads that check for every finding about a private endpoint that a
 
 **A service that is gone is not a service that could not be seen.** Resource Graph lists nothing at the address of a deleted service, and nothing at the address of one that Meternaut cannot read. The check says `gone` only when [`escalation.existence`](../../src/case-functions/cases/escalation.py) is certain: the subscription of the service is one that the Watch read in full and that answered, and either its resource group is gone too or Resource Graph lists the type of the service. In every other case the service is "not seen", the check says that it is not complete, and the verdict is not "safe". That a service is gone is one reason for "safe", and not the only one.
 
+## Which findings are admitted to the first real delete
+
+Registered on 2026-12-02, before Meternaut deleted anything in the owner's estate, so that what is admitted is not decided by what a delete turns out to save. A finding gets the request of a delete only when all of these hold. Code checks each one, and no model can lift any of them.
+
+1. **Meternaut found it itself.** A check of its own code or the investigation found the resource, and nobody named it beforehand. The page of the request says how it was found and what was read ("What the AI checked and learned").
+2. **The owner allows it.** His line for deletes is on, and the resource is in a group on his list `REAL_CHANGE_SCOPES` ([rule 42](../../AGENTS.md)). A group of Meternaut's own is never on the list, and a part of Meternaut itself is never asked about.
+3. **It is of a kind on the closed list, and nothing uses it.** An address, a disk, a snapshot, a network interface, a NAT gateway, a load balancer or a private endpoint, by the reader of its kind, now and again at the click with the approver's own token.
+4. **It has no lock and no do-not-touch note,** now and at the click.
+5. **For a private endpoint, what depends on it was checked:** a digest of the check, read in the last fourteen days, whose verdict is not that something uses the resource, and which the request shows.
+6. **A person is asked, and answers.** The rules of asking let the request through, or a person answered "worth acting on" to the look that came first, which is their answer to the doubt of the second AI. A request that a person declined is quiet for thirty days.
+7. **The one who approves is named for the request and deletes with their own sign-in.** Meternaut holds no right of its own to delete, deletes nothing on a clock and nothing in a group of its own.
+
+**What counts as the first proof**, in the order that the plan asks for it (rescue plan v3, gate C): the click of a person on a request that passed all of the above; Azure's own read after the delete, that the resource is gone (the request says "Done and checked"); no sign that an automation made it again in the days that follow (`cases/follow.py`: `back`); and a fall in the cost of the resource on the bill, which Cost Management shows 8 to 72 hours later. Until the last of these is on the record, the delete is made and not saved, and the page of the savings says that nothing is measured.
+
 ## What is not proved
 
 - It has never deleted a real resource. It is built and tested against fakes. A read-only look at one subscription on 2026-12-01 showed four private endpoints with only `Disconnected` connections among seventy: the reader would call each of them unused, and the first real delete is the owner's decision, with the group listed for it.
