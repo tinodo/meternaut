@@ -59,6 +59,9 @@ COST_AT_ASK, COST_SPREAD, COST_OF, COST_SEEN = "costAtAsk", "costSpread", "costO
 # seen, checked: the day of the last look, goneOn: the day it was gone, for `back`} (cases/follow.py says when, cases/approvals.py writes it).
 FOLLOWED = "followed"
 FOLLOWED_THERE, FOLLOWED_GONE, FOLLOWED_BACK = FOLLOWED_STATES = ("there", "gone", "back")
+# The key, in the preconditions of an advice request that a person answered "worth acting on" and that Meternaut then made the request of the change for (cases/approvals.py reoffer), of the id of that new
+# request: it is made once, and the page of the answer says that it exists.
+REOFFERED = "reoffered"
 # `later` is a person's "not now": it records nothing but that the person has seen the request, leaves the plan open, and a later answer replaces it (like `ask`).
 DECISIONS = ("approve", "decline", "ask", "not_mine", "later", "confirm")
 # `confirm` is the first of two people on a request that needs two (cases/twopeople.py): it records that the person read the plan and agrees with it, bound to the plan's digest. It

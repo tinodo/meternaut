@@ -402,7 +402,7 @@ class WhenAnAdvisorRecommendationCountsNoSaving(unittest.TestCase):
         content = Console(store=watched.store).get("/").content
         self.assertIn("Held back: 2 findings", content)
         self.assertIn(f"Nobody is asked about 2 findings yet. For both of them, {NO_FIGURE_WORDS}. Meternaut looks at them again at its next search.", content)
-        watched.store.case_put(make_advice_case(case_id="case3500", resource_id="/subscriptions/x/resourceGroups/rg/providers/p/t/dear", resource_name="dear", plan_id=None, saving_usd_month=None, cost_usd_30d=848.0, objections=()))
+        watched.store.case_put(make_advice_case(case_id="case-dear-one", resource_id="/subscriptions/x/resourceGroups/rg/providers/p/t/dear", resource_name="dear", plan_id=None, saving_usd_month=None, cost_usd_30d=848.0, objections=()))
         content = Console(store=watched.store).get("/").content
         self.assertIn(f"Nobody is asked about 3 findings yet. For 1 of them, Meternaut could not work out from the bill what a change would save. For 2, {NO_FIGURE_WORDS}. Meternaut looks at them again at its next search.",
                       content)

@@ -15,7 +15,7 @@ from support import APP_ROOT, REPO_ROOT
 from test_families_disk_and_idle import IDLE, IN_USE
 
 from cases import brief as brief_mod
-from cases import proposals
+from cases import follow, proposals
 from cases.approvals import UNUSED, Approvals, ApprovalSettings
 from cases.detectors import Lead
 from cases.families import calls, registry, words
@@ -461,6 +461,103 @@ class WhenAFindingIsAskedAboutBeforeAndAfterTheLineOpens(OnlyWhenTheLineIsOpen):
         world.store.decision_put(DecisionRecord(asked.plan_id, OID, "Tino", "ask", stamp(NOW), asked.code, note="is it used?"))
         self.assertEqual(world.approvals.upgrade((OID,)), [], "a person's note is on it: Meternaut does not turn it into another request under their hands")
         self.assertEqual(world.store.plan_get(asked.plan_id).state, "open")
+
+
+class WhenAPersonAnsweredWorthActingOnBeforeTheChangeCouldBeMade(OnlyWhenTheLineIsOpen):
+    """"Worth acting on" says "show me what to do". When the delete can be made after it, a request to approve it follows (Approvals.reoffer), once."""
+
+    def answered(self, world, kind="pe"):
+        """A request that only asked (the line was closed when it was made), answered "worth acting on" by a person."""
+        resource = world.arm.add(real(kind))
+        with mock.patch(LINE, False):
+            asked = world.plan_for(resource, kind)
+        self.assertEqual((asked.family, asked.preconditions[proposals.CANNOT_KEY]), ("advise", "delete-off"))
+        result = world.approvals.decide(APPROVER, asked.plan_id, "approve", asked.code, world.store.nonce_new(OID, asked.plan_id))
+        self.assertEqual(result.kind, "acknowledged", result.message)
+        return resource, asked
+
+    def test_a_request_that_was_answered_gets_the_request_of_the_change_once_and_the_change_can_be_made(self):
+        for kind in KINDS:
+            with self.subTest(kind):
+                world = Owned()
+                resource, asked = self.answered(world, kind)
+                [(old, change, case)] = world.approvals.reoffer((OID,))
+                self.assertEqual((old.plan_id, change.family, change.state, change.approvers), (asked.plan_id, UNUSED, "open", (OID,)))
+                self.assertEqual((world.store.case_get(case.case_id).status, world.store.case_get(case.case_id).plan_id), ("awaiting_ok", change.plan_id))
+                kept = world.store.plan_get(asked.plan_id)
+                self.assertEqual((kept.state, kept.preconditions["reoffered"]), ("consumed", change.plan_id), "the answer stands and says that the request was made")
+                self.assertEqual([d.decision for d in world.store.decisions_of_plan(asked.plan_id)], ["approve"])
+                self.assertEqual(world.approvals.reoffer((OID,)), [], "it is made once")
+                done = world.run(change)
+                self.assertEqual((done.kind, done.action.state), ("ran", "done"), done.action.result)
+                self.assertNotIn(resource["id"].lower(), world.arm.resources)
+
+    def test_nothing_is_made_while_the_change_cannot_be_made_and_nothing_is_kept_so_the_next_try_works(self):
+        world = Owned()
+        resource, asked = self.answered(world)
+        with mock.patch(LINE, False):
+            self.assertEqual(world.approvals.reoffer((OID,)), [], "the owner's line is off")
+        world.regroup(())
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "the group is not listed")
+        world.regroup((REAL,))
+        world.arm.read_status = 500
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "Azure cannot be read")
+        world.arm.read_status = 200
+        resource["properties"] = dict(IN_USE["pe"][0])
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "something uses the resource now")
+        self.assertEqual(world.approvals.reoffer(()), [], "nobody can approve")
+        self.assertNotIn("reoffered", world.store.plan_get(asked.plan_id).preconditions)
+        resource["properties"] = dict(IDLE["pe"][0])
+        self.assertEqual(len(world.approvals.reoffer((OID,))), 1, "when it holds, the next try makes it")
+
+    def test_an_answer_that_is_not_worth_acting_on_or_is_old_or_has_no_resource_any_more_is_not_asked_again(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        with mock.patch(LINE, False):
+            asked = world.plan_for(resource, "pe")
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "nobody answered it: the request that asks is upgraded in place (upgrade), not made again")
+        declined = world.approvals.decide(APPROVER, asked.plan_id, "decline", asked.code, world.store.nonce_new(OID, asked.plan_id), reason="still-needed")
+        self.assertEqual(declined.kind, "declined")
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "not worth it")
+        later = Owned()
+        self.answered(later)
+        later.clock.advance(days=follow.FOLLOW_DAYS + 1)
+        self.assertEqual(later.approvals.reoffer((OID,)), [], "answered too long ago")
+        gone = Owned()
+        found, _ = self.answered(gone)
+        del gone.arm.resources[found["id"].lower()]
+        self.assertEqual(gone.approvals.reoffer((OID,)), [], "the resource is not in Azure any more")
+
+    def test_advice_that_asked_for_a_look_closer_gets_the_request_of_the_delete_too_and_what_the_ai_recommended_stays(self):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        lead = world.lead(resource, "pe")
+        case = world.case(lead, recommendation="investigate")
+        asked = world.approvals.plan_for(case, lead, (OID,))
+        self.assertEqual(asked.family, "advise")
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a look closer is not turned into a delete under a person's hands: nobody has answered yet")
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "nobody has answered yet")
+        answer = world.approvals.decide(APPROVER, asked.plan_id, "approve", asked.code, world.store.nonce_new(OID, asked.plan_id))
+        self.assertEqual(answer.kind, "acknowledged", answer.message)
+        [(old, change, _)] = world.approvals.reoffer((OID,))
+        self.assertEqual((old.plan_id, change.family, change.state), (asked.plan_id, UNUSED, "open"))
+        self.assertEqual(world.store.case_get(case.case_id).recommendation, "investigate", "what the AI recommended stays as it was")
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "the request of the change that still holds is left alone")
+        shown = brief_mod.build_brief(world.store.case_get(case.case_id), change, None, [], now=NOW, may_answer=True)
+        self.assertEqual((shown.act, shown.destroys, shown.undo.reversible), ("Delete the private endpoint", True, False))
+        resource["properties"] = dict(IN_USE["pe"][0])
+        [(back, _, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.plan_id, back.preconditions["takenBack"]), (change.plan_id, "changed"), "something uses it by now: the request of the delete is taken back")
+
+    def test_the_page_of_the_answer_says_that_the_request_of_the_change_was_made_and_the_old_words_stay_otherwise(self):
+        world = Owned()
+        _, asked = self.answered(world)
+        before = brief_mod.build_brief(world.store.case_get(asked.case_id), world.store.plan_get(asked.plan_id), None, world.store.decisions_of_plan(asked.plan_id), now=NOW).outcome
+        self.assertNotIn(brief_mod.REOFFER_WORDS, before.lines)
+        world.approvals.reoffer((OID,))
+        after = brief_mod.build_brief(world.store.case_get(asked.case_id), world.store.plan_get(asked.plan_id), None, world.store.decisions_of_plan(asked.plan_id), now=NOW).outcome
+        self.assertEqual(after.lines, (*before.lines, brief_mod.REOFFER_WORDS))
+        self.assertEqual(after.title, before.title)
 
 
 class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
