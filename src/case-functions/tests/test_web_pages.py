@@ -672,7 +672,8 @@ class TheBriefOfACase(unittest.TestCase):
         self.assertEqual({r["Fact"]: r["Value"] for r in self.reply.table("facts").rows},
                          {"diskState": "unattached", "flags": '{"locked": false}', "planted": "yes", "sizeBucket": "up to 128", "states": "disconnected, pending"})
         labels = [p.text() for p in disclosure.find_all("p", class_="quote-label")]
-        self.assertEqual(labels, ["Written by AI (model: model-detective-x): summary", "Written by AI (model: model-skeptic-y): objection 1"])
+        self.assertEqual(labels, ["Written by AI. Meternaut did not check the wording.", "Written by AI (model: model-detective-x): summary", "Written by AI (model: model-skeptic-y): objection 1"],
+                         "the first is the doubt of the second AI in the ledger of what the AI checked and learned, the others are the AIs' words in full")
         self.assertIn("Treat it as text, not as fact.", disclosure.text())
         self.assertIn("Every step of the finding", disclosure.text())
 

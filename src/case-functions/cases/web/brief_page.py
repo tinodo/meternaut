@@ -365,6 +365,16 @@ def _own_answers(ctx: Ctx, decisions: list[DecisionRecord]) -> Safe:
 
 # -- the details ---------------------------------------------------------------------------------------------------------------------------------
 
+def _ledger(ctx: Ctx, brief: Brief) -> Safe:
+    """What the AI checked and learned (cases/ledger.py), in the Details: the story of the finding in the order that it happened, a line each, with the time when it has one. The doubt of the second AI
+    is a quote that says that an AI wrote it; every other line was written by code from what Meternaut recorded. Nothing when the finding has no record."""
+    if not brief.ledger:
+        return Safe("")
+    rows = [[row.label, quoted(f"Written by AI. {UNCHECKED}", row.text) if row.ai else row.text, ctx.when(row.when) if row.when else ""] for row in brief.ledger]
+    return join([Safe("<h3>What the AI checked and learned</h3>"), paragraph("Meternaut's code wrote each line from what it recorded, in the order that it happened. A step that did not happen has no line."),
+                 table("ledger", "What the AI checked and learned", ["Step", "What happened", "When"], rows, row_header=True, quiet_caption=True)])
+
+
 def _fact(value: object) -> Safe:
     if isinstance(value, bool):
         return esc("yes" if value else "no")
@@ -435,7 +445,7 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
             rows.append(("Ends", "It ends when nothing holds the finding back any more."))
     if ctx.services.host:
         rows.append(("Served from", ctx.services.host))
-    parts: list[object] = [summary(rows)]
+    parts: list[object] = [summary(rows), _ledger(ctx, brief)]
     if case is not None:
         by_code = brief.by_code  # Azure Advisor's own recommendation, made into a request by code: no AI looked at it
         parts += [paragraph("No AI looked at this finding. It is Azure Advisor's own recommendation, which Meternaut's code made into a request.")] if by_code else [
