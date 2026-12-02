@@ -628,6 +628,44 @@ class ADeleteOfAKindThatHasACheckNeedsTheCheck(OnlyWhenTheLineIsOpen):
         disk = world.plan(world.arm.add(real("disk")), "disk")
         self.assertIsNone(brief_mod.build_brief(world.store.case_get(disk.case_id), disk, None, [], now=NOW, may_answer=True).impact, "a finding that holds no digest says nothing of one")
 
+    def gone(self, **more) -> dict:
+        """The digest of a check that found the service gone and nothing connected: the check could not read everything (an endpoint that is disconnected has no address to search), so it says "check"."""
+        return {brief_mod.IMPACT: {**DIGEST, "verdict": "check", "complete": False, "facts": {"service": "gone", "state": "disconnected", **more}}}
+
+    def asking(self, facts, status="needs_human"):
+        world = Owned()
+        resource = world.arm.add(real("pe"))
+        lead = world.lead(resource, "pe", facts=facts)
+        case = world.case(lead, status=status, recommendation="investigate")
+        return world, resource, case, world.approvals.plan_for(case, lead, (OID,))
+
+    def test_advice_about_an_endpoint_whose_service_is_gone_becomes_the_request_of_the_delete_whether_or_not_the_ais_settled_it(self):
+        for status in ("proposed", "needs_human"):
+            with self.subTest(status):
+                world, _, case, asked = self.asking(self.gone(), status)
+                self.assertEqual(asked.family, "advise")
+                [(taken, change, _)] = world.approvals.upgrade((OID,))
+                self.assertEqual((taken.plan_id, taken.preconditions["takenBack"], change.family, change.state), (asked.plan_id, "upgraded", UNUSED, "open"))
+                kept = world.store.case_get(case.case_id)
+                self.assertEqual((kept.status, kept.plan_id, kept.recommendation), ("awaiting_ok", change.plan_id, "investigate"), "what the AI recommended stays as it was")
+                self.assertEqual(world.approvals.upgrade((OID,)), [], "the request of the change that holds is left alone")
+
+    def test_nothing_is_turned_into_a_delete_when_the_service_is_seen_when_something_is_connected_when_the_digest_is_old_or_when_a_person_wrote(self):
+        old = {brief_mod.IMPACT: {**self.gone()[brief_mod.IMPACT], "readAt": stamp(NOW - dt.timedelta(days=15))}}
+        for why, facts in (("the service is seen", self.gone(service="seen")), ("a connection is approved", self.gone(state="approved")), ("the digest is old", old), ("no digest", {})):
+            with self.subTest(why):
+                world, _, _, asked = self.asking(facts)
+                self.assertEqual((asked.family, world.approvals.upgrade((OID,))), ("advise", []), "a finding that the AIs did not settle is for a person to decide first")
+        world, _, _, asked = self.asking(self.gone())
+        world.store.decision_put(DecisionRecord(asked.plan_id, OID, "Tino", "ask", stamp(NOW), asked.code, note="is it used?"))
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a person's note is on it: Meternaut does not turn it into another request under their hands")
+
+    def test_a_service_that_is_gone_does_not_outrank_what_azure_shows_now(self):
+        world, resource, _, asked = self.asking(self.gone())
+        resource["properties"] = dict(IN_USE["pe"][0])
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "something uses the resource now: the reader says so, and the request keeps asking")
+        self.assertEqual(world.store.plan_get(asked.plan_id).preconditions[proposals.CANNOT_KEY], "in-use")
+
 
 class WhatAPersonReadsOfTheRequest(OnlyWhenTheLineIsOpen):
     def test_the_button_says_what_it_deletes_and_is_red_and_the_page_asks_once_more(self):

@@ -920,6 +920,15 @@ def impact_known(facts: object, now: dt.datetime) -> str:
     return "keep" if found["verdict"] == "keep" else "ok"
 
 
+def service_gone(facts: object, now: dt.datetime) -> bool:
+    """Whether the check of what depends on a private endpoint found, lately (IMPACT_FRESH_DAYS), that the service that it points at is gone and that no connection of the endpoint is approved or pending:
+    nothing can reach the resource through it, and a service that is gone does not come back by waiting for it, which is what the second AI doubted. Only the facts that code wrote are read, never a
+    word of an AI."""
+    found = _impact_digest(facts)
+    inner = found.get("facts") if found is not None else None
+    return impact_known(facts, now) == "ok" and isinstance(inner, dict) and inner.get("service") == "gone" and inner.get("state") in ("disconnected", "rejected")
+
+
 def _priced(case: CaseRecord | None) -> pricing.Saved | None:
     """What code computed from the bill lines that a finding of the investigation names (cases/pricing.py), read again; None when the finding has no figure of that kind. The cost of the finding bounds
     it, except for a group, whose resources are each bounded by their own cost when the figure is made."""
