@@ -162,7 +162,9 @@ def verification_text(ctx: Ctx, data: object) -> Safe:
     if data.get("noChange") is True:
         return esc("Nothing was changed, so there is nothing to check afterwards.")
     lines: list[object] = []
-    if "gone" in data:
+    if data.get("back"):
+        lines.append(f"Azure lists the resource again. Meternaut saw that on {data['back']}.")
+    elif "gone" in data:
         lines.append("Azure no longer lists the resource." if data["gone"] else "Azure still lists the resource.")
     if data.get("checkedAt"):
         lines.append(fmt("Checked {when}.", when=ctx.when(data["checkedAt"])))
@@ -180,7 +182,7 @@ def verification_text(ctx: Ctx, data: object) -> Safe:
         lines.append(also_changed(str(data["differences"])))
     elif data.get("compared") is False:
         lines.append("Meternaut could not compare the other numbers and flags with what it sent.")
-    known = {"gone", "checkedAt", "costAfterUsd", "currency", "costLinesFrom", "costLinesTo", "costBeforeUsd30d", "costAskedOn", "costGaveUp", "note", "differences", "compared"}
+    known = {"gone", "back", "checkedAt", "costAfterUsd", "currency", "costLinesFrom", "costLinesTo", "costBeforeUsd30d", "costAskedOn", "costGaveUp", "note", "differences", "compared"}
     lines += [f"{name}: {value}" for name, value in sorted(data.items()) if name not in known and isinstance(value, (str, int, float, bool))][:5]
     return join((paragraph(line) for line in lines)) if lines else esc("Not checked yet.")
 

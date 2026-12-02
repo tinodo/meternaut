@@ -314,6 +314,35 @@ class ScenarioB(unittest.TestCase):
         self.assertEqual(len(world.costs.asked), 1, "a figure was read: it is not read again")
 
 
+class ADeleteThatDidNotLast(unittest.TestCase):
+    """The first measured saving must not be one that an automation undid: a delete is counted only when Azure still lists no resource on the day that the bill is read."""
+
+    def made_again(self):
+        world = World()
+        resource = world.arm.add(fs.disk())
+        plan, _ = world.approved(resource, "disk", "delete", 20.0, detector="orphan-managed-disk")
+        self.assertEqual(world.run(plan).action.state, "done")
+        world.costs.totals = {OTHER: 12.0}
+        world.arm.resources[resource["id"].lower()] = resource  # an automation made it again
+        world.clock.advance(days=3)
+        self.assertEqual(world.tick().verified, [])
+        return world, plan
+
+    def test_the_page_says_that_the_resource_is_back_and_counts_no_saving(self):
+        world, plan = self.made_again()
+        self.assertEqual(world.costs.asked, [], "the bill of a resource that is made again proves nothing")
+        b = shown(world, plan)
+        self.assertEqual((b.outcome.state, b.outcome.title, b.outcome.result), ("done", "Done, but the resource is back", "Done, but the resource is back"))
+        self.assertIn("Deleted, but Azure lists the resource again.", b.outcome.lines)
+        self.assertIn("Azure lists the resource again. Meternaut saw that on 11 November 2026.", b.outcome.lines)
+        self.assertNotIn("Azure no longer lists the resource.", b.outcome.lines)
+        self.assertNotEqual(b.saving.level, "Verified")
+        found = rows_of(console_of(world, plan, world.store.case_get(plan.case_id)).get(f"/ok/{plan.plan_id}"))["Checked afterwards"]
+        self.assertIn("Azure lists the resource again. Meternaut saw that on 2026-11-11.", found)
+        self.assertIn("Not counted as a saving", found)
+        self.assertNotIn("Azure no longer lists the resource", found)
+
+
 # -- 2. an approval that changed nothing ------------------------------------------------------------------------------------------------------------
 
 class AnApprovalThatChangedNothing(unittest.TestCase):

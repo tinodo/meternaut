@@ -13,7 +13,7 @@ from cases.families.gates import ChangeScope
 from cases.http import Client, HttpError, Refused
 from cases.memory_store import MemoryStore, stamp
 from cases.models import ActionRecord, CaseRecord, NoteRecord, Principal, SwitchRecord
-from cases.runner import ASKED_AGAIN, COST_GAVE_UP, STEP_UP_ABANDONED, STEP_UP_WAIT, Executed, RunnerServices, change_calls, execute, read_calls, tick
+from cases.runner import ASKED_AGAIN, BACK_AGAIN, BACK_RESULT, COST_GAVE_UP, STEP_UP_ABANDONED, STEP_UP_WAIT, Executed, RunnerServices, change_calls, execute, read_calls, tick
 
 OID = "aaaaaaaa-1111-4222-8333-444444444444"
 SUB = "bbbbbbbb-2222-4333-9444-555555555555"
@@ -779,6 +779,41 @@ class TheTick(Base):
         self.assertEqual(action.state, "done")
         self.assertIn("Not confirmed", action.verification["note"])
         self.assertEqual(self.store.case_get(plan.case_id).status, "done")
+
+    def test_a_delete_whose_resource_is_listed_again_when_the_bill_is_to_be_read_is_not_counted_and_the_bill_is_not_read(self):
+        plan, _ = self.approved(cost=3.65)
+        self.arm.totals = {OTHER_LINE: 1.5}
+        self.assertEqual(self.make_change(plan).action.state, "done")
+        self.azure.resources[DISK.lower()] = {"id": DISK, "name": "planted-disk-1", "tags": {"meternaut-planted": "demo"}, "properties": {"diskState": "Unattached"}}  # something made it again
+        self.clock.advance(days=3)
+        result = tick(self.t)
+        self.assertEqual(result.verified, [])
+        action = self.store.action_get(plan.plan_id)
+        self.assertEqual((action.state, action.verification["gone"], action.verification["back"], action.verification["note"]), ("done", False, "2026-11-08", BACK_AGAIN))
+        self.assertEqual(action.result, BACK_RESULT)
+        self.assertNotIn("costAfterUsd", action.verification)
+        self.assertEqual(self.arm.asked, [], "the bill of a resource that is made again proves nothing, so it is not even read")
+        self.assertEqual(self.store.case_get(plan.case_id).status, "done")
+        self.assertIn(("action.back", {"planId": plan.plan_id, "family": "delete-disk"}), self.events)
+        self.azure.resources.pop(DISK.lower())
+        before = len(self.azure.calls)
+        for _ in range(2):
+            self.clock.advance(days=1)
+            self.assertEqual(tick(self.t).verified, [])
+        self.assertEqual((len(self.azure.calls), self.arm.asked, self.store.action_get(plan.plan_id).state), (before, [], "done"), "it is final: nothing is read or confirmed any more")
+
+    def test_a_delete_whose_resource_cannot_be_read_when_the_bill_is_to_be_read_asks_again_the_next_day(self):
+        plan, _ = self.approved(cost=3.65)
+        self.arm.totals = {OTHER_LINE: 1.5}
+        self.make_change(plan)
+        self.azure.fail_reads = True
+        self.clock.advance(days=3)
+        self.assertEqual(tick(self.t).verified, [])
+        action = self.store.action_get(plan.plan_id)
+        self.assertEqual((action.verification["costAskedOn"], "back" in action.verification, "costAfterUsd" in action.verification, self.arm.asked), ("2026-11-08", False, False, []))
+        self.azure.fail_reads = False
+        self.clock.advance(days=1)
+        self.assertEqual([a.state for a in tick(self.t).verified], ["verified"], "nobody knew that it was back: a later day reads again, and the delete lasted")
 
     def test_cost_management_that_cannot_be_read_leaves_the_action_done_and_not_verified(self):
         plan, _ = self.approved(cost=3.65)
