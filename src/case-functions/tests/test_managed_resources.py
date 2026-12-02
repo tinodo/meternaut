@@ -30,6 +30,8 @@ TWO_DAYS = ("An automation changed this 2 days ago and would change it back, so 
             "Change it where it is defined (the template or pipeline that deploys it).")
 EVERY_TWO_HOURS = ("An automation changed this today and would change it back, so a change by hand would not last. It keeps doing so, about every 2 hours. "
                    "Change it where it is defined (the template or pipeline that deploys it).")
+POLICY = {"runs": 6, "direct": 0, "last": "2026-11-08T10:10:00Z", "policy": {"effects": ["modify"], "names": ["Add or replace a tag on resources"], "level": "management group",
+                                                                         "fields": ["tags[SecurityControl]"], "runs": 6}}  # what ownership.writer_of says of a resource that only a policy that modifies rewrites
 
 
 def lead_of(case, detector: str = "investigation") -> Lead:
@@ -74,6 +76,55 @@ class TheWarning(unittest.TestCase):
         self.assertEqual(brief.HOLD_WORDS["automation"][1], "An automation changed this {when} and would change it back, so a change by hand would not last.")
         self.assertIn("automation", brief.TAKEN_BACK)
         self.assertEqual(brief.held_reason(automation(), NOW), "", "an automation is no hold")
+
+    OWNED = {"lookedUp": True, "automatedAt": days_ago(0), "automatedEvery": 83}
+    ALONE = ('Azure Policy "Add or replace a tag on resources" changed this today, and keeps doing so, about every 83 minutes. '
+             "It only modifies the tag SecurityControl, so a change by hand to anything else stays, and a delete is not undone by it.")
+
+    def test_when_only_azure_policy_that_modifies_rewrites_the_resource_the_warning_says_what_it_changes_and_that_a_delete_is_not_undone(self):
+        said = brief.automation_note(automation(owner={**self.OWNED, "automatedBy": POLICY}), NOW)
+        self.assertEqual(said, self.ALONE)
+        self.assertNotIn("template or pipeline", said)
+        self.assertEqual(brief.automation_note(automation(owner={**self.OWNED, "automatedEvery": 0, "automatedBy": POLICY}), NOW).split(". ")[0], 'Azure Policy "Add or replace a tag on resources" changed this today')
+        two = {**POLICY, "policy": {**POLICY["policy"], "fields": ["tags[a]", "properties.minimumTlsVersion"]}}
+        self.assertIn("It only modifies the tag a and properties.minimumTlsVersion, so", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": two}), NOW))
+        unnamed = {**POLICY, "policy": {"effects": ["append"], "names": [], "level": "", "fields": [], "runs": 2}}
+        self.assertTrue(brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW).startswith("An Azure Policy changed this today, and keeps doing so"))
+        self.assertIn("It only modifies what it lists, so", brief.automation_note(automation(owner={**self.OWNED, "automatedBy": unnamed}), NOW))
+
+    def test_a_policy_that_deploys_what_is_missing_may_make_a_deleted_resource_again_and_says_so(self):
+        deploying = {**POLICY, "policy": {**POLICY["policy"], "effects": ["deployIfNotExists"], "fields": []}}
+        said = brief.automation_note(automation(owner={**self.OWNED, "automatedBy": deploying}), NOW)
+        self.assertIn("It deploys what is missing, so a change by hand may be made again, and so may a resource that is deleted. Change it in the policy.", said)
+        self.assertNotIn("is not undone", said)
+
+    def test_when_something_else_rewrites_it_too_or_the_log_says_nothing_the_words_are_the_old_ones(self):
+        old = ("An automation changed this today and would change it back, so a change by hand would not last. It keeps doing so, about every 83 minutes. "
+               "Change it where it is defined (the template or pipeline that deploys it).")
+        for why, by in (("a write that no policy explains", {**POLICY, "direct": 2}), ("only direct writes", {"runs": 3, "direct": 3}), ("nobody", {}), ("a text", "x"), ("nothing", None),
+                        ("a policy with no effect", {**POLICY, "policy": {**POLICY["policy"], "effects": []}})):
+            with self.subTest(why):
+                self.assertEqual(brief.automation_note(automation(owner={**self.OWNED, "automatedBy": by}), NOW), old)
+        self.assertEqual(brief.automation_by(None), {})
+        self.assertEqual(brief.automation_by(automation(owner={"automatedBy": POLICY})), POLICY)
+
+    def test_the_line_whose_is_it_names_the_policy_that_wrote_and_not_an_application_when_only_a_policy_wrote(self):
+        owner = {"lookedUp": True, "changedBy": "aaaaaaaa-1111-4222-8333-444444444444", "changedAt": days_ago(1), "automatedAt": days_ago(1)}
+        said = brief.owner_of(automation(owner={**owner, "automatedBy": POLICY}), NOW).text
+        self.assertIn('Azure Policy "Add or replace a tag on resources" changed it on', said)
+        self.assertNotIn("An application", said)
+        for by in ({**POLICY, "direct": 1}, {}, None):
+            self.assertIn("An application changed it on", brief.owner_of(automation(owner={**owner, "automatedBy": by}), NOW).text)
+        person = brief.owner_of(automation(owner={**owner, "changedBy": "alice@example.com", "automatedBy": POLICY}), NOW).text
+        self.assertIn("alice@example.com", person)
+        self.assertNotIn("Azure Policy", person)
+
+    def test_the_row_last_change_of_what_was_measured_says_the_same(self):
+        owner = {"lookedUp": True, "changedBy": "aaaaaaaa-1111-4222-8333-444444444444", "changedAt": days_ago(1), "automatedAt": days_ago(1)}
+        row = {fact.label: fact.value for fact in brief.facts_of(automation(owner={**owner, "automatedBy": POLICY}), NOW)}["Last change"]
+        self.assertTrue(row.endswith('by Azure Policy "Add or replace a tag on resources"'), row)
+        row = {fact.label: fact.value for fact in brief.facts_of(automation(owner={**owner, "automatedBy": {}}), NOW)}["Last change"]
+        self.assertTrue(row.endswith("by an application"), row)
 
 
 class AFindingThatAnAutomationManagesIsAsked(Base):

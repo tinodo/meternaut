@@ -882,6 +882,77 @@ class AServiceThatIsGoneIsNotAServiceThatCannotBeSeen(unittest.TestCase):
         self.assertFalse(brief.service_gone({}, NOW))
 
 
+def policy_run(days_ago, correlation, effect="modify", *, name="Add or replace a tag on resources", fields='[{"operation":"AddOrReplace","field":"tags[SecurityControl]"}]'):
+    """The events of one run of Azure Policy that rewrites the endpoint: its own event (category Policy) and the write of the endpoint that it made, in one correlation."""
+    when = (NOW - dt.timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+    scope = "/providers/Microsoft.Management/managementGroups/mg-invented-1234"
+    policies = json.dumps([{"policyDefinitionDisplayName": name, "policyAssignmentScope": scope, "policyDefinitionEffect": effect.lower()}])
+    return [{"operationName": {"value": f"Microsoft.Authorization/policies/{effect}/action"}, "status": {"value": "Succeeded"}, "eventTimestamp": when, "caller": AUTOMATION,
+             "category": {"value": "Policy"}, "correlationId": correlation, "properties": {"policies": policies, "fields": fields}},
+            {**written(days_ago, AUTOMATION), "correlationId": correlation}]
+
+
+class WhoRewritesTheEndpoint(unittest.TestCase):
+    """The Activity Log says which Azure Policy rewrites an endpoint (ownership.writer_of), and a policy that only modifies is not a reason to doubt that a delete lasts."""
+
+    def checked(self, *runs, gone=False, effect="modify"):
+        azure = Azure()
+        if gone:
+            del azure.rows[SERVICE]
+        azure.events = [event for run, correlation in enumerate(runs) for event in policy_run(run * 0.06, f"policy-{correlation}", effect)]
+        return impact.analyse(impact.Reader(azure, (SUB,), NOW, own=[OWN]), azure.pe, ENDPOINTS)
+
+    def rewrites(self, found):
+        return [row for row in found["rows"] if row[0] == "What rewrites it"]
+
+    def test_a_policy_that_only_modifies_is_named_in_a_row_and_is_no_reason_to_doubt_and_the_verdict_can_be_safe(self):
+        found = self.checked(1, 2, 3)
+        self.assertEqual(found["facts"]["writer"]["policy"]["effects"], ["modify"])
+        self.assertEqual(found["facts"]["changedBy"], "automation")
+        self.assertEqual((found["verdict"], found["complete"]), ("safe", True))
+        self.assertEqual(self.rewrites(found), [["What rewrites it", 'Azure Policy "Add or replace a tag on resources" (it modifies what exists; assigned at a management group) wrote 3 times in the last 14 days '
+                                                 f"that the log shows, the last on {impact._day(NOW)}. It manages the tag SecurityControl.", "Activity Log"]])
+        self.assertIn('Azure Policy "Add or replace a tag on resources" rewrites it, and it only modifies what exists: it does not make a resource that was deleted.', found["reasons"])
+        self.assertFalse(any("An automation changed it" in reason or "come back connected" in reason for reason in found["reasons"]))
+        self.assertNotIn("mg-invented-1234", json.dumps(found), "the level is said, and never the id of the scope")
+
+    def test_the_same_policy_for_a_service_that_is_gone_is_no_reason_to_doubt_either(self):
+        found = self.checked(1, 2, gone=True)
+        self.assertEqual((found["facts"]["service"], found["verdict"]), ("gone", "safe"))
+        self.assertFalse(any("An automation changed it" in reason for reason in found["reasons"]))
+
+    def test_a_policy_that_deploys_what_is_missing_may_make_the_endpoint_again_and_that_is_a_reason_to_check_first(self):
+        found = self.checked(1, 2, effect="deployIfNotExists")
+        self.assertEqual(found["verdict"], "check")
+        self.assertIn('Azure Policy "Add or replace a tag on resources" deploys what is missing, so it may make the endpoint, or what belongs to it, again after a delete.', found["reasons"])
+        self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
+        self.assertIn("it deploys what is missing", self.rewrites(found)[0][1])
+
+    def test_a_write_that_no_policy_explains_keeps_the_old_warning_and_says_that_nothing_names_its_writer(self):
+        azure = Azure()
+        azure.events = [written(0, AUTOMATION)]
+        found, _ = check(azure)
+        self.assertEqual(found["facts"]["writer"], {"runs": 1, "direct": 1, "last": stamp(NOW)})
+        self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
+        self.assertEqual(self.rewrites(found)[0][1], f"1 write by an application or a service identity in the last 14 days that the log shows, the last on {impact._day(NOW)}. "
+                                                    "No Azure Policy event explains them: it may be a template, a pipeline or a script.")
+
+    def test_with_no_automation_the_fact_is_empty_and_there_is_no_row(self):
+        for events in ([], [written(0, "maya@example.invalid")]):
+            azure = Azure()
+            azure.events = events
+            found, _ = check(azure)
+            self.assertEqual((found["facts"]["writer"], self.rewrites(found)), ({}, []))
+
+    def test_an_endpoint_with_a_policy_and_another_writer_keeps_the_old_warning(self):
+        azure = Azure()
+        azure.events = [*policy_run(0.01, "policy-1"), written(0.02, AUTOMATION)]
+        found, _ = check(azure)
+        self.assertFalse(brief.modifies_only(found["facts"]["writer"]))
+        self.assertTrue(any(reason.startswith("An automation changed it on") for reason in found["reasons"]))
+        self.assertIn("1 more by something that no policy explains.", self.rewrites(found)[0][1])
+
+
 def open_case(name="pe-apim-demo", resource_id=PE, **more):
     return endpoint_case(case_id=f"case-{name}", plan_id=f"plan-{name}", resource_id=resource_id, resource_name=name, **more)
 
@@ -968,7 +1039,32 @@ class TheWatchReadsWhatDependsOnTheResourcesOfTheOpenRequests(unittest.TestCase)
     def test_the_day_of_the_last_change_is_renewed_from_what_the_check_read_when_an_automation_wrote_it_and_nothing_else_of_the_record_changes(self):
         owner = self.owner_after(self.OLD, [written(0, AUTOMATION)])
         self.assertEqual((owner["changedAt"], owner["automatedAt"]), (stamp(NOW), stamp(NOW)), "the page gives one day for the last change: the block Impact and Whose is it say the same")
-        self.assertEqual({key: value for key, value in owner.items() if key not in ("changedAt", "automatedAt")}, {key: value for key, value in self.OLD.items() if key not in ("changedAt", "automatedAt")})
+        self.assertEqual(owner["automatedBy"], {"runs": 1, "direct": 1, "last": stamp(NOW)}, "and who the log says rewrites it")
+        self.assertEqual({key: value for key, value in owner.items() if key not in ("changedAt", "automatedAt", "automatedBy")},
+                         {key: value for key, value in self.OLD.items() if key not in ("changedAt", "automatedAt")})
+
+    def test_the_policy_that_rewrites_the_resource_goes_into_the_record_so_that_the_request_says_it(self):
+        owner = self.owner_after(self.OLD, policy_run(0.01, "policy-1") + policy_run(0.07, "policy-2"))
+        self.assertEqual((owner["automatedBy"]["policy"]["effects"], owner["automatedBy"]["direct"]), (["modify"], 0))
+        self.assertTrue(brief.automation_words(owner["automatedAt"], NOW, 83, owner["automatedBy"]).startswith('Azure Policy "Add or replace a tag on resources" changed this '))
+
+    def test_a_digest_from_before_the_log_named_its_writer_is_read_again_and_the_record_gets_the_writer_whatever_its_day(self):
+        case = open_case(owner={**self.OLD, "changedAt": "2999-01-01T00:00:00Z"})
+        self.extras.store.case_put(case)
+        self.azure.events = policy_run(0.01, "policy-1")
+        self.step()
+        reads = len(self.azure.read)
+        old = self.extras.store.case_get(case.case_id)
+        stripped = {**old.facts["impact"], "facts": {key: value for key, value in old.facts["impact"]["facts"].items() if key != "writer"}}
+        self.extras.store.case_update(case.case_id, lambda kept: dataclasses.replace(kept, facts={**kept.facts, "impact": stripped}))
+        self.step()
+        self.assertGreater(len(self.azure.read), reads, "the digest is young, but it does not say who rewrites the resource: it is read again")
+        after = self.extras.store.case_get(case.case_id)
+        self.assertIn("writer", after.facts["impact"]["facts"])
+        self.assertEqual((after.owner["changedAt"], after.owner["automatedBy"]["policy"]["effects"]), ("2999-01-01T00:00:00Z", ["modify"]), "a later day of the record stays; the writer is renewed")
+        reads = len(self.azure.read)
+        self.step()
+        self.assertEqual(len(self.azure.read), reads, "and now that it names the writer, a young digest is kept")
 
     def test_a_record_is_not_renewed_when_a_person_is_named_when_nobody_looked_it_up_when_its_day_is_newer_when_a_person_wrote_last_or_when_the_log_could_not_be_read(self):
         for why, before, events, fails in (("a person's name is in the record", {**self.OLD, "changedBy": "maya@example.com"}, [written(0, AUTOMATION)], False),
@@ -979,7 +1075,10 @@ class TheWatchReadsWhatDependsOnTheResourcesOfTheOpenRequests(unittest.TestCase)
             with self.subTest(why):
                 self.setUp()
                 self.azure.log_fails = fails
-                self.assertEqual(self.owner_after(before, events), before, "the record is as it was")
+                after = self.owner_after(before, events)
+                self.assertEqual({key: value for key, value in after.items() if key != "automatedBy"}, before, "the record is as it was, but for who the log says rewrites it")
+                if why != "its day is newer than the check's":
+                    self.assertNotIn("automatedBy", after)
 
     def test_the_service_is_called_gone_only_in_a_subscription_that_the_watch_read_in_full(self):
         del self.azure.rows[SERVICE]

@@ -50,7 +50,7 @@ class TheOwnerLineOfACase(unittest.TestCase):
         arm = Arm(([event("2026-11-06T08:00:00Z", WRITE, "maya@example.invalid", "OK"), event("2026-10-01T08:00:00Z", WRITE, "li@example.invalid", "Created")], True))
         owner = investigate._owner_of(Services(arm), investigate.Investigation(), lead({"Team": "platform", "note": "x"}))
         self.assertEqual(owner, {"tagOwner": "platform", "tagName": "team", "createdBy": "li@example.invalid", "createdAt": "2026-10-01T08:00:00Z",
-                                 "changedBy": "maya@example.invalid", "changedAt": "2026-11-06T08:00:00Z", "lookedUp": True, "automatedAt": "", "automatedEvery": 0})
+                                 "changedBy": "maya@example.invalid", "changedAt": "2026-11-06T08:00:00Z", "lookedUp": True, "automatedAt": "", "automatedEvery": 0, "automatedBy": {}})
 
     def test_the_first_of_the_owner_tags_in_the_fixed_order_is_the_one_that_is_named(self):
         owner = investigate._owner_of(Services(Arm()), investigate.Investigation(), lead({"manager": "li", "Owner": "maya", "contact": "ops@example.invalid"}))
@@ -61,7 +61,7 @@ class TheOwnerLineOfACase(unittest.TestCase):
             owner = investigate._owner_of(Services(Arm(error=error)), investigate.Investigation(), lead({}))
             self.assertEqual([owner[key] for key in ("createdBy", "createdAt", "changedBy", "changedAt")], ["", "", "", ""])
             sentinels = {ow.NOT_COMPLETE, ow.NOT_IN_WINDOW, ow.NOT_VISIBLE, ow.UNAVAILABLE}
-            self.assertFalse(sentinels & set(owner.values()))
+            self.assertFalse(sentinels & {value for value in owner.values() if isinstance(value, str)})
         quiet = investigate._owner_of(Services(Arm(([], True))), investigate.Investigation(), lead({}))
         self.assertEqual((quiet["changedBy"], quiet["lookedUp"]), ("", True))
 

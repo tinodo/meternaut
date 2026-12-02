@@ -16,6 +16,7 @@ test reads.
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 import threading
 import time
@@ -42,6 +43,15 @@ RECENT_DAYS = 14
 RHYTHM_RUNS = 3  # the runs of an automation that make a rhythm
 KINDS = ("person", "application", "managed-identity", "unknown")  # the kinds of identity that a change has, as words and never as the identity
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+# Azure Policy writes in the Activity Log (Learn, "Azure Activity log" and "Azure Policy effects"): an event of the category Policy whose operation is policies/<effect>/action, in the correlation of the
+# writes that it made. Only the effects that write are listed; the others (audit, deny) are compliance events and say nothing of who wrote.
+POLICY_OPERATION = re.compile(r"microsoft\.authorization/policies/([a-z]+)/action", re.I)
+POLICY_EFFECTS = {"modify": "modify", "append": "append", "deployifnotexists": "deployIfNotExists"}
+POLICY_LEVELS = (("/managementgroups/", "management group"), ("/resourcegroups/", "resource group"), ("/subscriptions/", "subscription"))
+MAX_POLICY_NAMES = 3
+MAX_POLICY_FIELDS = 3
+MAX_POLICY_TEXT = 80
+MAX_POLICY_JSON = 20000
 RESOURCE = re.compile(r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/[^/]+/providers/(.+)", re.I)
 READ_ERRORS = (HttpError, Refused, IdentityError)
 COUNT_USED_UP = "the Activity Log of some resources was not read: the reads of one run for owner hints were used up"
@@ -134,6 +144,59 @@ def automated_runs(events: list[dict], own: Collection[str], now: dt.datetime, d
 def rhythm(runs: Sequence[dt.datetime]) -> int:
     """How far apart the runs are, on average, in minutes; 0 when there are fewer than RHYTHM_RUNS of them, because two writes are no rhythm."""
     return max(1, round((runs[-1] - runs[0]).total_seconds() / 60 / (len(runs) - 1))) if len(runs) >= RHYTHM_RUNS else 0
+
+
+def _json_list(value: object) -> list[dict]:
+    """The objects of a list that the Activity Log gives as a text of JSON (the properties of an event of Azure Policy are texts); nothing when it is too long or not one."""
+    if isinstance(value, str) and len(value) <= MAX_POLICY_JSON:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _policy_of(event: object) -> dict | None:
+    """What an event of Azure Policy says of a write that it made: its effect (POLICY_EFFECTS), the display name of the policy, the level that it is assigned at (never the id of its scope) and the
+    fields that it manages. None for any other event, for one that did not succeed and for an effect that does not write."""
+    found = POLICY_OPERATION.fullmatch(_value(event, "operationName"))
+    effect = POLICY_EFFECTS.get(found.group(1).lower()) if found else None
+    if effect is None or _value(event, "status").lower() != "succeeded":
+        return None
+    properties = event.get("properties") if isinstance(event, Mapping) and isinstance(event.get("properties"), Mapping) else {}
+    policy = next(iter(_json_list(properties.get("policies"))), {})
+    scope = str(policy.get("policyAssignmentScope") or "").lower()
+    return {"effect": effect, "name": clean(policy.get("policyDefinitionDisplayName"), MAX_POLICY_TEXT) or clean(policy.get("policyAssignmentDisplayName"), MAX_POLICY_TEXT) or "",
+            "level": next((word for part, word in POLICY_LEVELS if part in scope), ""),
+            "fields": [text for item in _json_list(properties.get("fields")) if (text := clean(item.get("field"), MAX_POLICY_TEXT))][:MAX_POLICY_FIELDS]}
+
+
+def writer_of(events: list[dict], own: Collection[str], now: dt.datetime, days: int) -> dict:
+    """Who rewrites the resource, from the Activity Log events that were read (nothing is read here): the runs within `days` of `now` that something made that is no person and not Meternaut itself
+    (`own`, in lower case), one run for each correlation id, as automated_runs counts them. {} when there is none. Otherwise {"runs": how many, "direct": how many of them no event of Azure Policy
+    explains, "last": the time of the newest, and when Azure Policy made some "policy": {"effects", "names", "level", "fields", "runs"}}. A policy with the effect modify or append changes a resource that
+    exists and never makes one that was removed; one with the effect deployIfNotExists can. The words are Azure's, cleaned and cut here; the record is for people and never goes to a model."""
+    since = (now if now.tzinfo else now.replace(tzinfo=dt.timezone.utc)) - dt.timedelta(days=days)
+    runs: dict[str, dt.datetime] = {}
+    for position, (when, caller, event) in enumerate(_writes(events)):
+        if "@" in caller or caller.lower() in own or when < since:
+            continue
+        key = clean(event.get("correlationId"), 64) or f"event-{position}"
+        runs[key] = max(when, runs.get(key, when))
+    if not runs:
+        return {}
+    by_policy: dict[str, dict] = {}
+    for event in events:
+        key = clean(event.get("correlationId"), 64) if isinstance(event, Mapping) else None
+        if key in runs and key not in by_policy and (found := _policy_of(event)) is not None:
+            by_policy[key] = found
+    writer: dict = {"runs": len(runs), "direct": len(runs) - len(by_policy), "last": _stamp(max(runs.values()))}
+    if by_policy:
+        newest = sorted(by_policy, key=lambda key: runs[key], reverse=True)
+        writer["policy"] = {"effects": sorted({found["effect"] for found in by_policy.values()}), "level": by_policy[newest[0]]["level"], "runs": len(by_policy),
+                            "names": list(dict.fromkeys(by_policy[key]["name"] for key in newest if by_policy[key]["name"]))[:MAX_POLICY_NAMES],
+                            "fields": list(dict.fromkeys(field for key in newest for field in by_policy[key]["fields"]))[:MAX_POLICY_FIELDS]}
+    return writer
 
 
 def _creations(events: list[dict], resource_id: str) -> list[tuple[dt.datetime, str, dict]]:

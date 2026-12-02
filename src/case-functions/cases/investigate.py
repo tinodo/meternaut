@@ -47,7 +47,7 @@ from .harness import HarnessRefused
 from .http import HttpError
 from .memory_store import parse, stamp
 from .models import ADVISE, AUTOMATED, GROUP_FACT, CaseRecord, StoreError
-from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm
+from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm, writer_of
 from .roles import DetectiveAnswer, RoleError, SkepticAnswer, clean_text
 from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word
 
@@ -1390,11 +1390,12 @@ def _owner_of(s: "Services", out: Investigation, lead: Lead) -> dict:
     own = _own_ids(s)
     automated = max((when for when, caller in writes or [] if "@" not in caller and caller.lower() not in own), default=None)
     every = rhythm(automated_runs(events or [], own, s.clock(), AUTOMATION_DAYS))  # how far apart its runs are, in minutes: 0 when there is no rhythm
+    writer = writer_of(events or [], own, s.clock(), AUTOMATION_DAYS)  # who the log says rewrites it: Azure Policy (and its effect), or something that no policy explains
     tags = hint.get("tags") if isinstance(hint.get("tags"), dict) else {}
     name = next((tag for tag in ("owner", "contact", "team", "manager", "createdby") if tags.get(tag)), "")
     return {"tagOwner": tags.get(name, ""), "tagName": name, "createdBy": real(hint.get("createdBy")), "createdAt": real(hint.get("createdAt")),
             "changedBy": real(hint.get("lastChangedBy")), "changedAt": real(hint.get("lastChangedAt")), "lookedUp": looked_up, "automatedAt": stamp(automated) if automated else "",
-            "automatedEvery": every}
+            "automatedEvery": every, "automatedBy": writer}
 
 
 owner_of = _owner_of  # the same lookup for a case that the Watch makes itself (cases/run.py): `out` is anything that holds the run's reader in `owners`

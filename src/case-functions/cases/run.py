@@ -682,15 +682,21 @@ def _existence_of(s: Services, estate: "detectors.Estate", plans: Sequence[PlanR
 
 
 def _renewed(owner: object, found: dict) -> dict:
-    """The owner record of a case with the day of the last change that the check of what depends on the resource has just read, when that is newer and the writer is an automation (an application, never a
-    person: the name in the record is then still the one that wrote). The check reads the Activity Log as the owner lookup does, so the page gives one day for the last change and not two ("Whose is it"
-    said the day of the first lookup, and the block "Impact" the day of the last). Nothing is read here, and nothing else in the record changes."""
+    """The owner record of a case with what the check of what depends on the resource has just read of who changes it, when the last writer is an automation (an application, never a person: the name
+    in the record is then still the one that wrote): the day of the last change when that is newer, and who the Activity Log says rewrites the resource (`automatedBy`: Azure Policy, or something that no
+    policy explains). The check reads the Activity Log as the owner lookup does, so the page gives one day for the last change and not two ("Whose is it" said the day of the first lookup, and the
+    block "Impact" the day of the last). Nothing is read here, and nothing else in the record changes."""
     kept = owner if isinstance(owner, dict) else {}
     facts = found.get("facts") if isinstance(found, dict) else None
-    at = str(facts.get("changedAt") or "") if isinstance(facts, dict) else ""
-    if not kept.get("lookedUp") or not at or facts.get("changedBy") != "automation" or "@" in str(kept.get("changedBy") or "") or at <= str(kept.get("changedAt") or ""):
+    if not kept.get("lookedUp") or not isinstance(facts, dict) or facts.get("changedBy") != "automation" or "@" in str(kept.get("changedBy") or ""):
         return kept
-    return {**kept, "changedAt": at, "automatedAt": max(at, str(kept.get("automatedAt") or ""))}
+    renewed = dict(kept)
+    at = str(facts.get("changedAt") or "")
+    if at and at > str(kept.get("changedAt") or ""):
+        renewed.update(changedAt=at, automatedAt=max(at, str(kept.get("automatedAt") or "")))
+    if isinstance(facts.get("writer"), dict):
+        renewed["automatedBy"] = facts["writer"]
+    return renewed
 
 
 IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
@@ -711,7 +717,7 @@ def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str],
 
         def due(case: CaseRecord) -> bool:
             read = _when(brief_mod.impact_read_at(case.facts))
-            return read is None or now - read >= dt.timedelta(days=IMPACT_AGE_DAYS)
+            return read is None or now - read >= dt.timedelta(days=IMPACT_AGE_DAYS) or not brief_mod.impact_names_writer(case.facts)  # a digest from before it named who rewrites the resource is read again
 
         wanted = sorted((case for case in asking if due(case)), key=lambda case: (case.case_id not in deleting, brief_mod.impact_read_at(case.facts), case.case_id))[:IMPACT_CHECKS]
         if not wanted:
