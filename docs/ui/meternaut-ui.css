@@ -118,6 +118,7 @@ td form{margin:0}
 td .btn,td button{min-width:0;min-height:2rem;padding:var(--spacingXS) var(--spacingM)}
 blockquote.quote{margin:var(--spacingS) 0;padding:var(--spacingS) var(--spacingL);border-left:.375rem solid var(--colorNeutralStrokeAccessible);background:var(--colorNeutralBackground3);overflow-wrap:anywhere}
 .quote-label{margin:var(--spacingM) 0 0;color:var(--colorNeutralForeground2);font-size:var(--fontSizeBase200);font-weight:var(--fontWeightSemibold)}
+pre.file{margin:var(--spacingS) 0;padding:var(--spacingM) var(--spacingL);border:var(--strokeWidthThin) solid var(--colorNeutralStroke1);border-radius:var(--borderRadiusMedium);background:var(--colorNeutralBackground3);font-family:var(--fontFamilyMonospace);font-size:var(--fontSizeBase200);line-height:var(--lineHeightBase200);max-height:24rem;overflow:auto;white-space:pre}
 footer{max-width:46rem;margin:var(--spacingXXXL) auto 0;padding:var(--spacingL) var(--spacingXL) var(--spacingXXXL);border-top:var(--strokeWidthThin) solid var(--colorNeutralStroke2);color:var(--colorNeutralForeground3);font-size:var(--fontSizeBase200);line-height:var(--lineHeightBase200)}
 main.wide+footer{max-width:70rem}
 footer p{margin:0}
@@ -250,7 +251,7 @@ td .btn,td button,.btn.sm{width:auto}
 a{color:LinkText}
 .btn,button{border:2px solid ButtonText;background:ButtonFace;color:ButtonText}
 .btn.primary,button.primary{border-color:Highlight}
-.notice,blockquote.quote,.table-wrap,th,td,details.more,details.grp,.item,.kpi,.focus,.panel,.chip{border-color:CanvasText}
+.notice,blockquote.quote,pre.file,.table-wrap,th,td,details.more,details.grp,.item,.kpi,.focus,.panel,.chip{border-color:CanvasText}
 nav a[aria-current="page"]{border-bottom-color:Highlight}
 :focus-visible{outline:3px solid Highlight;box-shadow:none}
 .ln{stroke:Highlight}

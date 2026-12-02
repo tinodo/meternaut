@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Mapping, Sequence
 
 from . import costs as cost_words
 from . import estimate as estimates
-from . import pricing
+from . import pricing, restore
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
 from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
@@ -113,6 +113,7 @@ HOLD_WORDS = {
 IMPACT = "impact"
 IMPACT_VERSION = 2  # the version of the words and rows of a digest: the Watch reads a digest of an older version again, so that a change of words reaches the pages that hold one
 CHANGE = pricing.KEY  # the key of the change that a finding states, kept in the facts of the case (cases/pricing.py makes its digest)
+RESTORE = restore.KEY  # the key of the file that makes a deleted resource again, kept in the facts of the case (cases/restore.py makes it)
 
 
 def __getattr__(name: str) -> str:
@@ -131,6 +132,8 @@ NOT_ANALYSED = "What depends on it was not checked."
 NEVER_SEEN: tuple[str, ...] = ()  # what no impact check can see: no page says it any more, because a list of what is never seen says nothing about this resource
 SAFE_RISK = "Not everything that depends on it could be read."
 KEEP_RISK = "It is in use. Removing it breaks what uses it."
+MADE_AGAIN = "The {noun} can be made again from the Bicep file below."  # the undo of a delete that has a file (cases/restore.py), and the same on a card and a letter, which have no file in them
+MADE_AGAIN_SHORT = "The {noun} can be made again from the Bicep file on the request page."
 # The risk of doing what an advice suggests, which is not the risk of answering: the second says so on every page, letter and card. Each sentence says what acting does, so that it stands alone
 # (Risk.acting marks them).
 IF_ACTED = " if you act"  # what the chip of such a risk adds to its word: "High risk if you act"
@@ -401,6 +404,18 @@ class Impact:
 
 
 @dataclass(frozen=True)
+class Restore:
+    """The Bicep file that makes a deleted resource again (cases/restore.py), as the case keeps it: its name, its text, the notes of what it does not bring back, the day the resource was read and whether
+    the data of the resource is lost with it (a disk)."""
+
+    file: str
+    bicep: str
+    notes: tuple[str, ...]
+    read: str
+    data: bool = False
+
+
+@dataclass(frozen=True)
 class Hold:
     """Why no request is made for a finding that a guard holds back, in plain sentences (HOLD_WORDS): `reason` is a key of it, `heading` one line, `why` the guard's sentence and `needs` what the guard
     still needs. Nothing asks a person to approve a change for such a finding, and nothing changes in Azure when a person answers."""
@@ -484,6 +499,8 @@ class Brief:
     check_first: tuple[str, ...] = ()
     # What removing the resource would do (impact_of); None for every request that is not advice about the use of a resource.
     impact: Impact | None = None
+    # The file that makes the resource again after a delete (restore_file): None when the case holds none.
+    restore: Restore | None = None
     # What Azure Advisor says (advisor_of): its figure, its rows and what was not counted. None for a case that holds nothing of Advisor's. `by_code` is a request that Advisor's own recommendation made
     # by code: no AI looked at it.
     advisor: Advisor | None = None
@@ -513,6 +530,11 @@ class Brief:
     change_short: str = ""
     # What the AI checked and learned, in the order that it happened (cases/ledger.py): for the page, which shows it in its Details. A card and a letter do not carry it.
     ledger: tuple[LedgerRow, ...] = ()
+
+    @property
+    def again(self) -> bool:
+        """Whether the resource that a request deletes can be made again from the file that its case keeps, with nothing lost that the file cannot bring back: a disk loses its data, so it is not."""
+        return self.restore is not None and not self.restore.data
 
 
 # -- small helpers ------------------------------------------------------------------------------------------------------------------------------
@@ -1023,6 +1045,19 @@ def advisor_estimate(case: CaseRecord | None) -> bool:
     """Whether the figure of a case is Azure Advisor's own estimate, which no cost line of the resource backs (the page calls it a Scenario and says so): a recommendation of Advisor, or a finding of the
     investigation that asks for a change and that code could not price from the bill lines that it names. The bill has nothing to hold such a figure against (cases/verify.py)."""
     return case is not None and (case.detector == "advisor-cost" or (case.detector == "investigation" and case.recommendation == "change" and _priced(case) is None))
+
+
+def restore_file(case: CaseRecord | None) -> Restore | None:
+    """The file that makes the resource of a finding again (cases/restore.py), as the case keeps it in its facts and checked again here: None when the case holds none that the module accepts."""
+    found = restore.kept(case.facts.get(restore.KEY)) if case is not None and isinstance(case.facts, Mapping) else None
+    return None if found is None else Restore(found["file"], found["bicep"], tuple(text_of(note, 240) for note in found["notes"]), found["readAt"], found["data"])
+
+
+def undo_of(made: Restore | None, noun: str, undo: Undo) -> Undo:
+    """The undo of a delete: what the family says, or, when the case holds a file that makes the resource again, that file and what it does not bring back."""
+    if made is None:
+        return undo
+    return Undo(False, text_of(" ".join([MADE_AGAIN.format(noun=noun), *made.notes]), 400), short=MADE_AGAIN_SHORT.format(noun=noun))
 
 
 def impact_of(case: CaseRecord | None, now: dt.datetime | None = None, digest_only: bool = False) -> Impact | None:
@@ -2419,6 +2454,9 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
     cost = together.cost if together is not None and together.cost is not None else (_figure(case.cost_usd_30d) if case is not None else None)
     whole = f"All {number_text(together.count)} {group_things(together)}" if together is not None else f"The whole {kind_words(rtype, resource_id)[1]}"
     act, destroys = act_of(plan, family) if kind == "change" else ("", False)
+    made_again = restore_file(case) if (kind == "change" and destroys) or kind == "advice" else None
+    if kind == "change" and destroys:
+        undo = undo_of(made_again, kind_words(rtype, resource_id)[1], undo)
     made = Brief(
         case_id=plain(case.case_id if case is not None else (plan.case_id if plan is not None else ""), 64), plan_id=plain(plan.plan_id if plan is not None else "", 64),
         plan_code=plain(plan.code if plan is not None else "", 16), kind=kind, family=plain(family, 40), state=plain(state, 20), headline=headline,
@@ -2433,7 +2471,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         options=advisor_options(case) if kind == "advice" else (), group=together, how=how_of(case), cost=cost,
         held=bool(changes_paused and may_answer and state == "open" and kind in ("change", "advice")), second=second, ready=looked, refused_before=last_try,
         cost_state=read, scope=scope, made_of=made_of_text(case), estimate=estimate_for(case, read, together), cost_url=cost_url, cost_scope=cost_scope,
-        check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now, digest_only=kind == "change") if kind in ("advice", "change") else None,
+        check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now, digest_only=kind == "change") if kind in ("advice", "change") else None, restore=made_again,
         advisor=advisor_of(case), by_code=_by_advisor(case),
         waiting=waiting_of(plan, saving, ladder, now) if plan is not None and state == "open" else None,
         hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now, case=case), verb=verb_of(case, recommendation),

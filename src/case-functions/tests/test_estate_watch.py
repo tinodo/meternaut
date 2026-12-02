@@ -797,9 +797,9 @@ class WhenThereAreMoreSubscriptionsThanTheTimeIsFor(unittest.TestCase):
         tenant.failures = {"costs": 400, "advisor": 403}
         _, events, _ = watch(tenant, clock=clock, extras=extras)
         notes = [e["note"] for e in of_type(events, "run.note")]
-        self.assertLessEqual(len(notes), 5)
+        self.assertLessEqual(len(notes), 6, "a few lines, whatever the size of the estate: each step of the Watch says one line")
         (record,) = extras.store.runs_recent()
-        self.assertLessEqual(len(record.notes), 5)
+        self.assertLessEqual(len(record.notes), 6)
         self.assertEqual(record.ok, True)
 
 

@@ -153,7 +153,7 @@ class ThePackage(unittest.TestCase):
         shown = {(method, re.sub(r"\(\?P<\w+>[^)]*\)", "<id>", pattern)) for method, pattern, _, _ in router.ROUTES}
         self.assertEqual(len(shown), len(router.ROUTES), "no route is listed twice")
         self.assertEqual(shown, {
-            ("GET", "/"), ("GET", "/ok/<id>"), ("GET", "/ok/<id>/approve"), ("GET", "/ok/<id>/confirm"), ("GET", "/ok/<id>/decline"), ("POST", "/ok/<id>"), ("POST", "/ok/<id>/ask"),
+            ("GET", "/"), ("GET", "/ok/<id>"), ("GET", "/ok/<id>/restore\\.bicep"), ("GET", "/ok/<id>/approve"), ("GET", "/ok/<id>/confirm"), ("GET", "/ok/<id>/decline"), ("POST", "/ok/<id>"), ("POST", "/ok/<id>/ask"),
             ("POST", "/ok/<id>/not-mine"), ("GET", "/arm/return"), ("GET", "/why/<id>"),
             ("GET", "/history"), ("GET", "/me/decisions"), ("GET", "/me/activity"), ("GET", "/me/settings"), ("POST", "/me/settings"), ("POST", "/me/settings/export"),
             ("POST", "/me/settings/delete"), ("GET", "/me/notes"), ("POST", "/me/notes"), ("POST", "/me/notes/<id>/delete"), ("GET", "/ops"), ("GET", "/ops/runs"),

@@ -19,7 +19,7 @@ from typing import Callable, Mapping, Sequence
 
 from . import config as cfg
 from . import costs as cost_words
-from . import advisor, decide, detectors, escalation, evidence, follow, guards, impact, investigate, roles, upkeep, usage, verify, wiring
+from . import advisor, decide, detectors, escalation, evidence, follow, guards, impact, investigate, restore, roles, upkeep, usage, verify, wiring
 from . import brief as brief_mod
 from . import harness as harness_module
 from . import scope as scope_mod
@@ -702,6 +702,8 @@ def _renewed(owner: object, found: dict) -> dict:
 IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
 IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete is made only on one that is not older than brief.IMPACT_FRESH_DAYS
 IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
+RESTORE_READS = 40  # the resources whose file that makes them again one Watch reads
+RESTORE_CHUNK = 25  # the ids in one query of Resource Graph
 
 
 def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> None:
@@ -736,6 +738,55 @@ def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str],
         say(f"what depends on the resource was checked for {done} open request{'s' if done != 1 else ''} about a resource that has such a check")
     except Exception as error:  # noqa: BLE001 (this step never stops the run)
         say(f"what depends on the resources of the open requests could not be checked ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
+
+
+def _keep_restores(s: Services, say: Callable[[str], None]) -> None:
+    """Gives each finding that a person is asked about, or answered "worth acting on", about deleting a resource of a kind that cases/restore.py has a file for, that file: the Bicep that makes the resource
+    again, kept in the facts of its case where the page reads it. It is read from Azure Resource Graph, one query for each RESTORE_CHUNK resources, with the reader identity of the app, and written to the
+    records of the app only. The cases with an open request to delete go first, then those with no file, then the oldest file; a file that is younger than restore.AGE_DAYS is kept; at most RESTORE_READS
+    resources are read in a Watch. A case that the file would make longer than the store keeps is left as it is. It never fails the run."""
+    try:
+        ex, now = s.extras, s.clock()
+        if not s.settings.subscriptions:
+            return
+        deleting = {plan.case_id for plan in ex.store.plans_open() if plan.state == "open" and plan.family == UNUSED}
+        asking = [case for case in ex.store.cases_recent(advisor.CASES_READ) if case.detector != detectors.ADVISOR and case.status in IMPACT_STATUSES and restore.has_file(case.resource_type)
+                  and restore.TOP.fullmatch(case.resource_id or "") is not None and not (isinstance(case.facts, dict) and GROUP_FACT in case.facts)
+                  and (case.case_id in deleting or brief_mod.about_use(case.facts, case.recommendation))]
+
+        def held(case: CaseRecord) -> dict | None:
+            return restore.kept(case.facts.get(restore.KEY))
+
+        wanted = sorted((case for case in asking if restore.due(case.facts.get(restore.KEY), now)),
+                        key=lambda case: (case.case_id not in deleting, (held(case) or {}).get("readAt", ""), case.case_id))[:RESTORE_READS]
+        if not wanted:
+            return
+        done = unseen = unmade = too_long = 0
+        for start in range(0, len(wanted), RESTORE_CHUNK):
+            chunk = wanted[start:start + RESTORE_CHUNK]
+            rows = {str(row.get("id", "")).lower(): row for row in s.arm.graph_many(list(s.settings.subscriptions), restore.read_query([case.resource_id for case in chunk])) if isinstance(row, dict)}
+            for case in chunk:
+                row = rows.get(case.resource_id.lower())
+                if row is None:
+                    unseen += 1
+                    continue
+                found = restore.restore_of(row, now)
+                if found is None:
+                    unmade += 1
+                    continue
+
+                def put(kept: CaseRecord, found: dict = found) -> CaseRecord | None:
+                    candidate = replace(kept, facts={**kept.facts, restore.KEY: found})
+                    return candidate if len(candidate.to_json()) <= restore.MAX_RECORD else None
+
+                if ex.store.case_update(case.case_id, put):
+                    done += 1
+                else:
+                    too_long += 1
+        say(f"the file that makes the resource again was read for {done} of {len(wanted)} resources that a person is asked to delete"
+            + "".join(f"; {count} {why}" for count, why in ((unseen, "were not found"), (unmade, "have no file"), (too_long, "were left as they are, because the file would make the record too long")) if count))
+    except Exception as error:  # noqa: BLE001 (this step never stops the run)
+        say(f"the files that make the resources of the open requests again could not be read ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
 def _take_back_gone(s: Services, estate: "detectors.Estate", say: Callable[[str], None]) -> dict[str, str]:
@@ -992,6 +1043,7 @@ def execute(s: Services, trigger: str) -> Summary:
         _revive(s, say)  # before the take-back: a request that comes back and that the rules hold back is taken back in the same Watch, and the ladder never chases it
         held.update(_take_back_empty(s, say))  # the requests that cannot say what to look at, that a rule holds back or that were made under rules that have changed, are taken back before the cost of the others is read
         _check_impacts(s, estate, say)  # what depends on a resource that has such a check (the private endpoint), before the upgrade: a request to delete it is made only on that digest
+        _keep_restores(s, say)  # the file that makes a resource again, for each request to delete one: the person reads it before they answer
         _upgrade(s, say)  # a request that only asks whether a change is worth it becomes the request of the change when Meternaut can make it, and a request of a change that does not hold any more is made again
         there = _take_back_gone(s, estate, say)  # after the revival: a request that comes back for a resource that is gone is taken back at once
         _follow(s, estate, say)  # what became of the requests that a person answered "worth acting on": is the resource still there, gone, or back

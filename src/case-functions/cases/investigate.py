@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Mapping
 
-from . import activity, agents, beats, capability, decide, guards, impact, learning, pricing, proposals, ranges, roles, upkeep, wiring
+from . import activity, agents, beats, capability, decide, guards, impact, learning, pricing, proposals, ranges, restore, roles, upkeep, wiring
 from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
@@ -1539,6 +1539,9 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
         found = (_impact_of(s, out, lead) or _kept_impact(old)) if checked else None
         if found is not None:
             lead = replace(lead, facts={**lead.facts, impact.KEY: found})
+        again = restore.kept(old.facts.get(restore.KEY)) if old is not None and isinstance(old.facts, dict) and not group else None  # the file that makes the resource again is read by the Watch, not here: the case keeps the one that it has
+        if again is not None:
+            lead = replace(lead, facts={**lead.facts, restore.KEY: again})
         saving = _figure(outcome.monthly_saving_usd)
         if not saving and outcome.status != "dropped" and (asked := ex.approvals.asked_saving(old)):
             saving = asked  # judged again with no price while a request that was asked with one is open: the case keeps what the person was shown, the figure and the price (its level and basis)

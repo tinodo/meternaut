@@ -121,6 +121,11 @@ def details(label: str, *content: object) -> Safe:
     return fmt('<details class="more"><summary>{label}</summary><div>{content}</div></details>', label=label, content=join(block(c) for c in content))
 
 
+def file_text(name: str, text: object) -> Safe:
+    """The text of a file, whole, in a box that scrolls and that the keyboard can reach; the name of the file is what a screen reader says for it."""
+    return fmt('<pre class="file" role="region" aria-label="{name}" tabindex="0">{text}</pre>', name=name, text=text)
+
+
 def head(title: str, lead: str = "", aside: object = "") -> Safe:
     """The top of a page of the guide: the title, one sentence under it that says what the page holds, and at the right what the page offers (the links to sort it, for example)."""
     sentence = fmt("<p>{lead}</p>", lead=lead) if lead else Safe("")

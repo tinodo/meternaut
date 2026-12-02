@@ -310,6 +310,13 @@ nav.toc a{min-height:0;padding:0;border:0}
 <h3>Tables</h3>
 <ul><li>A table is for numbers and records that a person looks things up in (runs, findings, what was measured). It stands in a box that scrolls sideways and can be reached with the keyboard, it has a caption, header cells with a scope, and its first column is the row header.</li><li>A date in a table stays on one line (the class <code>nw</code>), so that a column of dates is not a tall row of short lines. A status is a chip. A money figure is the figure of a request: a year, then its level, the month and its basis.</li></ul>
 
+<h3>A file</h3>
+<div class="demo"><pre class="file" role="region" aria-label="restore-pe-demo.bicep" tabindex="0">resource restored 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: 'pe-demo'
+  location: 'westeurope'
+}</pre></div>
+<ul><li>The text of a file, whole, in a box that scrolls and that the keyboard can reach. It is for text that a person copies or saves, such as the Bicep file that makes a deleted resource again. The file stands in a closed disclosure ("Show the Bicep file"), under one line that says what it is and a link that downloads it. The chip of a delete that such a file makes again says "Can be made again", and its confirmation says "This deletes a real resource." and how the resource comes back; a disk, whose data the file cannot bring back, keeps "Cannot be undone" and "This change cannot be undone."</li></ul>
+
 <h3>The confirmation before a change that cannot be undone</h3>
 <div class="demo"><div class="notice warning"><p class="notice-title">This cannot be undone</p><p>The disk and the data on it are deleted, and no snapshot was taken.</p></div>
 <p class="acts"><a class="btn primary" href="#buttons">No, go back</a><a class="btn destroy" href="#buttons">Yes, delete it</a></p></div>
