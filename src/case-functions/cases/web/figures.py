@@ -37,9 +37,9 @@ STAYS = (NO_CHART_CURRENCY, NONE_REASON, NONE_REASON_MANY)  # the reasons after 
 WHOLE_KINDS = {"subscription": "subscription", "group": "resource group"}
 USE_LATER = f"Azure Monitor has values on fewer than {USE_MIN_DAYS} of the last {USE_DAYS} days, so no chart is drawn."
 USE_MANY = "Use is not drawn for a finding about many resources."
-ADDED = "Sum of the figure of each request."  # the basis of a row that stands for several requests
-ADDED_FINDINGS = "Sum of the figure of each finding."  # the basis of a cell of the page of savings found, which stands for several findings
-ADDED_ADVISOR = "Sum of Azure Advisor's own estimate of each finding."  # the same for a cell whose findings are all Advisor's
+ADDED = "Total of the requests in this row."  # the basis of a row that stands for several requests
+ADDED_FINDINGS = "Total of the findings in this row."  # the basis of a cell of the page of savings found, which stands for several findings
+ADDED_ADVISOR = "Total of Azure Advisor's estimates for the findings in this row."  # the same for a cell whose findings are all Advisor's
 SHAPES = {"circle": '<circle cx="6" cy="6" r="4"/>', "triangle": '<path d="M6 1.5 11 10.5H1z"/>', "diamond": '<path d="M6 1 11 6 6 11 1 6z"/>',
           "square": '<rect x="2" y="2" width="8" height="8" rx="1.5"/>'}  # a chip says what it is in words and in a shape, never by colour alone
 NICE = (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10)

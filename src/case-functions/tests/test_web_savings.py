@@ -276,7 +276,7 @@ class TheSavingsPage(unittest.TestCase):
             console.store.case_put(finding("verified", case_id=case_id))
             change(console, case_id, plan_id, at(days=-1), **check)
         row = rows_of(console.get(PATH))["Confirmed by Cost Management"]
-        self.assertEqual((row["Findings"], row["Saving a year"]), ("2", "Saves about $450 a year ($37.50 a month) Sum of the figure of each finding."))
+        self.assertEqual((row["Findings"], row["Saving a year"]), ("2", "Saves about $450 a year ($37.50 a month) Total of the findings in this row."))
 
     def test_the_link_to_every_run_and_every_finding_is_for_the_role_ops_whose_page_it_opens(self):
         for who, shown in ((TINO, True), (OPS, True), (OWNER, False)):
@@ -516,7 +516,7 @@ class TheSavingsOfAzureAdvisor(unittest.TestCase):
         row = self.row(console)
         self.assertEqual(row["Findings"], "2")
         self.assertIn("Could save about $1,800 a year", row["Saving a year"], "1,200 and 600 a year, each once")
-        self.assertIn("Sum of Azure Advisor's own estimate of each finding.", row["Saving a year"].replace("&#x27;", "'"), "two findings: the note of one of them is not said beside their sum")
+        self.assertIn("Total of Azure Advisor's estimates for the findings in this row.", row["Saving a year"].replace("&#x27;", "'"), "two findings: the note of one of them is not said beside their sum")
         self.assertNotIn("Based on your bill", row["Saving a year"], "no other level is mixed in")
         self.assertNotIn("of this resource", row["Saving a year"].replace("&#x27;", "'"))
 
@@ -541,10 +541,10 @@ class TheBasisOfACell(unittest.TestCase):
 
         note = "Over the last 7 days this resource paid about $288 a month for what the change would shrink. Assumed: 30 to 60 percent of that goes away. The saving is between $144 and $288 a month; $144 is counted."
         self.assertEqual(savings._basis_of([144.0, {note}, 1]), note)
-        self.assertEqual(savings._basis_of([288.0, {note}, 2]), "Sum of the figure of each finding.")
+        self.assertEqual(savings._basis_of([288.0, {note}, 2]), "Total of the findings in this row.")
         self.assertEqual(savings._basis_of([240.0, {brief.BILL_BASIS}, 2]), "Based on your bill for the last 30 days.")
-        self.assertEqual(savings._basis_of([240.0, {note, brief.BILL_BASIS}, 3]), "Sum of the figure of each finding.")
-        self.assertEqual(savings._basis_of([240.0, {brief.ADVISOR_BASIS, brief.ADVISOR_BASIS_MANY}, 2]), "Sum of Azure Advisor's own estimate of each finding.")
+        self.assertEqual(savings._basis_of([240.0, {note, brief.BILL_BASIS}, 3]), "Total of the findings in this row.")
+        self.assertEqual(savings._basis_of([240.0, {brief.ADVISOR_BASIS, brief.ADVISOR_BASIS_MANY}, 2]), "Total of Azure Advisor's estimates for the findings in this row.")
 
 
 if __name__ == "__main__":
