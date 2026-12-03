@@ -2,7 +2,7 @@
 
 The first run of tools/learning-check.py on evaluation/learning-cases.jsonl, against evaluation/learning-thresholds.json, missed two thresholds. The numbers of that run are pinned here, so that a change
 of the code that decides (cases/learning.py) or of the set shows up as a failing test and the proposal is read again; and the consequence is pinned: while the check misses a threshold, the proposal and
-the README say that the claim of learning is withdrawn, and the hold of the Watch is off by default.
+the status page of the site say that the claim of learning is withdrawn, and the hold of the Watch is off by default.
 
 Every row of the set is invented (AGENTS.md rule 17).
 """
@@ -18,7 +18,8 @@ from cases import config, learning
 CASES = ROOT / "evaluation" / "learning-cases.jsonl"
 THRESHOLDS = ROOT / "evaluation" / "learning-thresholds.json"
 PROPOSAL = ROOT / "docs" / "proposals" / "15-learning.md"
-README = ROOT / "README.md"
+STATUS_PAGE = ROOT / "site" / "src" / "status.html"
+DOCS_INDEX = ROOT / "docs" / "README.md"
 
 
 def rows():
@@ -180,8 +181,8 @@ class TheConsequenceOfAMissedThreshold(unittest.TestCase):
     def withdrawn(self):
         return check.run(rows(), rules())[1] != 0
 
-    def test_the_readme_and_the_proposal_say_that_the_claim_is_withdrawn_exactly_while_the_check_misses_a_threshold(self):
-        for name, text, phrase in (("the README", README.read_text(encoding="utf-8"), self.CLAIM), ("the proposal", PROPOSAL.read_text(encoding="utf-8"), self.PROPOSAL_CLAIM)):
+    def test_the_status_page_and_the_proposal_say_that_the_claim_is_withdrawn_exactly_while_the_check_misses_a_threshold(self):
+        for name, text, phrase in (("the status page", STATUS_PAGE.read_text(encoding="utf-8"), self.CLAIM), ("the proposal", PROPOSAL.read_text(encoding="utf-8"), self.PROPOSAL_CLAIM)):
             with self.subTest(name=name):
                 self.assertEqual(phrase in text, self.withdrawn(), f"{name} and the check disagree about the claim of learning")
 
@@ -196,7 +197,7 @@ class TheConsequenceOfAMissedThreshold(unittest.TestCase):
     def test_the_proposal_and_the_readme_are_not_longer_than_the_budget_and_are_linked(self):
         proposal = PROPOSAL.read_text(encoding="utf-8")
         self.assertLessEqual(len(proposal.split()), 3300, "docs/proposals/15-learning.md: at most 3,300 words, tables included (3,250 until the Study could read a page that Learn sends to its `?view=`, as it does the Azure SQL pages, 2026-11-22: the three sentences that say which query an address may carry; 3,100 until the Study read the dearest kinds first and took eight kinds a run, 2026-11-17: the section that says how the order is made, what a run costs now and what is not proved, with the real run in place of the words that said it had not run; 2,400 until the Study could be switched on and run through the Hub; 2,200 until the hold that follows a change of mind and the check on real requests were built)")
-        self.assertIn("(docs/proposals/15-learning.md)", README.read_text(encoding="utf-8"))
+        self.assertIn("(proposals/15-learning.md)", DOCS_INDEX.read_text(encoding="utf-8"))
         self.assertIn("(15-learning.md#the-capability-profile)", (ROOT / "docs" / "proposals" / "03-access-and-onboarding.md").read_text(encoding="utf-8"))
         self.assertEqual(Counter(re.findall(r"^## (.+)$", proposal, re.M))["The capability profile"], 1, "the anchor that the access proposal links to")
 

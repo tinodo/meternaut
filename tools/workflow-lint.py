@@ -9,7 +9,7 @@ The rules, each of which a workflow file can break by accident and a reviewer ca
   2. Every `actions/checkout` sets `persist-credentials: false`.
   3. No `${{ ... }}` expression inside a `run:` script: a value (an input, a title, a name) would become
      part of the script. A value reaches a script through `env:` and is read as a shell variable.
-  4. Each workflow sets `permissions:`; nothing is granted `write` except `id-token` in deploy-hub.yml and drift.yml.
+  4. Each workflow sets `permissions:`; nothing is granted `write` except `id-token` in deploy-hub.yml and drift.yml, and `pages` and `id-token` in pages.yml (rule 8).
   5. No workflow runs on `pull_request_target`, `workflow_run` or `issue_comment`.
   6. Only deploy-hub.yml and drift.yml sign in to Azure (`azure/login`, `az login`). deploy-hub.yml, the Hub (AGENTS.md rule 18), runs in this repository, which is public, and starts by hand (`workflow_dispatch`)
      and by nothing else: it is not called, and no pull request, push or timer starts it. It has exactly one job, whose `if:` is exactly the owner-and-main guard, which is bound to the GitHub environment
@@ -27,6 +27,10 @@ The rules, each of which a workflow file can break by accident and a reviewer ca
      take for a line break: this tool reads one line at a time, so a line inside such a value could pass for a setting
      (an `if:` inside a quoted name) or a script line it never sees.
 
+  8. pages.yml publishes the public site (tools/build-site.py) with actions/deploy-pages, and may do nothing else: it runs on a push to main and by hand and on nothing else (never for a pull request),
+     has one job whose `if:` is exactly `github.ref == 'refs/heads/main'`, bound to the environment `github-pages` (which accepts a deployment from main alone), has a `concurrency` group, names no secret,
+     and never signs in to Azure. It holds `pages: write` and `id-token: write`, the two permissions that deploy-pages needs, and `contents: read`.
+
 It reads the files as text, because a YAML parser is not part of the standard library; the layout it relies on
 (two-space indentation, one key per line) is the one the workflows use, and a structure it does not understand is
 reported rather than accepted. The exit code is 0 for no findings, 1 for findings, 2 when there is nothing to check.
@@ -41,10 +45,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEPLOY = "deploy-hub.yml"
 DRIFT = "drift.yml"
+PAGES = "pages.yml"
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 STEP_START = re.compile(r"^(\s*)- (?:name|uses|run|id|if|env|with|shell|working-directory|continue-on-error|timeout-minutes):")
 FORBIDDEN_EVENTS = {"pull_request_target", "workflow_run", "issue_comment"}
-ALLOWED_WRITES = {DEPLOY: {"id-token"}, DRIFT: {"id-token"}}
+ALLOWED_WRITES = {DEPLOY: {"id-token"}, DRIFT: {"id-token"}, PAGES: {"pages", "id-token"}}
 OWNER_GUARD = "github.actor == 'tinodo' && github.ref == 'refs/heads/main'"
 # The Hub starts by hand, in this repository, and by nothing else: no call (workflow_call), no pull request, no push, no timer.
 DEPLOY_TRIGGERS = {"workflow_dispatch"}
@@ -65,6 +70,11 @@ DRIFT_GUARD = "github.ref == 'refs/heads/main' && (github.event_name == 'schedul
 # False until the owner has made the read-only identity (environment/BOOTSTRAP.md, step G4): a timer would start a run, spend minutes of GitHub Actions that are limited (AGENTS.md rule 35) and sign in with an
 # identity that does not exist. The change that adds `schedule:` to drift.yml sets this to True, and nothing else lets a timer through.
 DRIFT_ON_A_TIMER = False
+# The workflow that publishes the public site (rule 8 of the docstring): a push to main and by hand, one job that runs only on main, in the environment that GitHub makes for Pages, which accepts a
+# deployment from main alone. It holds no secret and signs in to nothing: GitHub itself accepts the token that deploy-pages asks for.
+PAGES_TRIGGERS = {"push", "workflow_dispatch"}
+PAGES_GUARD = "github.ref == 'refs/heads/main'"
+PAGES_ENVIRONMENT = "github-pages"
 GUARDS = {DEPLOY: OWNER_GUARD, DRIFT: DRIFT_GUARD}
 # The deploy identity's secret: the read-only check never names it.
 DEPLOY_IDENTITY = "secrets.AZURE_CLIENT_ID"
@@ -372,6 +382,26 @@ def lint_file(path: Path) -> list[str]:
                 add(i + 1, f"`{DEPLOY_IDENTITY}` is the deploy identity, which can change Azure: the read-only check signs in with an identity of its own, whose role cannot change anything (environment/BOOTSTRAP.md, step G4)")
         if not azure_login:
             add(1, "does not sign in to Azure")
+    if name == PAGES:
+        if triggers != PAGES_TRIGGERS:
+            add(1, f"must run on `push` (to main) and `workflow_dispatch` and on nothing else, not on {sorted(triggers) or 'nothing'}: it publishes a public site")
+        jobs, odd = jobs_of(lines)
+        for number in odd:
+            add(number, "a line under `jobs:` that is not a plain job header (two spaces, a name, a colon): it is refused, because this tool does not follow it")
+        if len(jobs) != 1:
+            add(1, f"must have exactly one job, not {len(jobs)}: the guard is checked on that job, so a second one would go unchecked")
+        for job, body in jobs.items():
+            if job_conditions(body) != [PAGES_GUARD]:
+                add(1, f"job `{job}` must run only on main: its `if:` is exactly `{PAGES_GUARD}`")
+            if job_environments(body) != [PAGES_ENVIRONMENT]:
+                add(1, f"job `{job}` must be bound to the environment `{PAGES_ENVIRONMENT}`, as `environment: {PAGES_ENVIRONMENT}` on one line of the job: that environment accepts a deployment from main alone")
+        if not re.search(r"^concurrency:", "\n".join(lines), re.M):
+            add(1, "no `concurrency:` group: two publications could overlap")
+        for i, line in enumerate(lines):
+            if re.search(r"\bsecrets\.", code(line)):
+                add(i + 1, "`secrets.`: the workflow that publishes the site holds no secret")
+            if re.match(r"^\s*continue-on-error:\s*true\b", code(line)):
+                add(i + 1, "`continue-on-error: true` would let a failed step pass")
     return problems
 
 

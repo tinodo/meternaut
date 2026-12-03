@@ -1,0 +1,62 @@
+title: Status
+description: What runs in Azure, what is built and has not run, and what is not built, as of 3 December 2026, with what is not proved.
+---
+<h1>Status</h1>
+<p class="lead">This page is true as of 3 December 2026. It says for each part whether it runs in Azure, whether it is built and has not run, or whether it is not built, and what is not proved. <a href="https://github.com/tinodo/meternaut/blob/main/CHANGELOG.md">The changelog</a> has the dated record of every change and what was checked.</p>
+
+<ul class="kpis">
+<li class="kpi"><p class="k">Dollars saved so far</p><p class="v">$0</p><p class="n">No real resource has been deleted or changed through Meternaut yet.</p></li>
+<li class="kpi"><p class="k">Subscriptions read</p><p class="v">10</p><p class="n">One real estate, read by the Watch.</p></li>
+<li class="kpi"><p class="k">Findings of the agents</p><p class="v">46</p><p class="n">On 2 December 2026. 43 are on resources that Azure Advisor says nothing about.</p></li>
+</ul>
+
+<p>A saving counts only when a change that Meternaut made after a person approved it is confirmed by the bill and the resource is still gone on the day that the bill is read. A resource that a person deleted by hand is seen as gone and never counted. Meternaut itself cost about $100 in November 2026.</p>
+
+<h2 id="table">Where each part stands</h2>
+<p>
+<span class="chip low">Runs in Azure</span> ran on the real estate.
+<span class="chip mid">Built, not run</span> built and tested against fakes of Azure, and never run in Azure.
+<span class="chip">Not built</span> described, with no code.
+</p>
+<div class="table-wrap"><table>
+<caption>The parts of Meternaut and what the real estate showed</caption>
+<thead><tr><th scope="col">Part</th><th scope="col">State</th><th scope="col">What was shown</th></tr></thead>
+<tbody>
+<tr><th scope="row">The Watch reads every subscription that its identity can read</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>It read 10 subscriptions.</td></tr>
+<tr><th scope="row">The agents find waste by themselves, through the AI Gateway, with no hint of what to look for</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>They found six disconnected private endpoints, which have been requests to delete since 2 December. A person answered "Worth acting on" on two of the first requests about them.</td></tr>
+<tr><th scope="row">The findings of the agents against the list of Azure Advisor, compared by code</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>On 2 December, of 46 findings, 43 were on resources that Advisor says nothing about, about $5,610 a year. Three are named by Advisor, about $55 a year.</td></tr>
+<tr><th scope="row">The research run: a census of the bill and questions that software chooses, in shadow</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>It read 10 of 10 subscriptions and 40 of 40 grouped views of the bill.</td></tr>
+<tr><th scope="row">One request as a page, a letter and a Teams card</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>Teams cards reached the owner's chat on 11 November 2026.</td></tr>
+<tr><th scope="row">A change made as the approver, with that person's own rights, on planted waste</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>A planted disk was deleted on 5 November 2026 and, on 9 November, a planted disk was deleted and a planted machine was stopped. The Activity Log names the approver as the caller. The saving is $0, because the waste was planted.</td></tr>
+<tr><th scope="row">The check of what depends on a private endpoint, made before a delete is asked</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>On 2 December four of the six disconnected endpoints pointed at a service that no longer exists. One Azure Policy that only modifies a tag rewrites all six every one to two hours, and no deployment is in their logs.</td></tr>
+<tr><th scope="row">A look after "Worth acting on": the resource is still there, gone or back</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>A disk was found gone and two endpoints were still there.</td></tr>
+<tr><th scope="row">The read-back of a saving from the bill, "Saving measured"</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>On planted waste only. The saving is $0.</td></tr>
+<tr><th scope="row">Who gets a request: the owner, read from tags and the Activity Log</th><td class="state"><span class="chip low">Runs in Azure</span></td><td>Every request goes to the owner.</td></tr>
+<tr><th scope="row"><code>delete-unused-resource</code>: delete a real resource that nothing uses</th><td class="state"><span class="chip mid">Built, not run</span></td><td>It has never deleted a real resource. Six requests to delete a disconnected private endpoint wait for a decision.</td></tr>
+<tr><th scope="row"><code>change-setting</code>: lower a count or a size of a real resource</th><td class="state"><span class="chip mid">Built, not run</span></td><td>It has never changed a real resource. A rehearsal on a trial plan is scheduled for 7 December 2026.</td></tr>
+<tr><th scope="row">The Bicep file that makes a deleted resource again</th><td class="state"><span class="chip mid">Built, not run</span></td><td>The files of a private endpoint, a disk and a network interface compile with <code>az bicep build</code>. No file has been deployed.</td></tr>
+<tr><th scope="row">The console reached only on the private network</th><td class="state"><span class="chip mid">Built, not run</span></td><td>Built and not deployed. The console is behind Microsoft Entra sign-in and reachable from the internet today.</td></tr>
+<tr><th scope="row">Teams cards through a bot that only sends</th><td class="state"><span class="chip mid">Built, not run</span></td><td>Off by default and not deployed. The queue way is the default and runs.</td></tr>
+<tr><th scope="row">The two examples that started the project: a user VPN gateway that was scaled up and forgotten, and a Log Analytics workspace that takes in data that nobody reads</th><td class="state"><span class="chip mid">Built, not run</span></td><td>The family for the gateway is built and inert. Filtering what a workspace takes in is not built. No real case was found for either.</td></tr>
+<tr><th scope="row">Purchases of reservations and savings plans</th><td class="state"><span class="chip">Not built</span></td><td>Instructions only, by decision. A person buys.</td></tr>
+</tbody></table></div>
+
+<h2 id="learning">Learning</h2>
+<p>Learning from answers is built and deployed. It stores counts of how people answered earlier proposals, and the Investigator can read them. No lesson was shown at the last reading, on 9 November 2026.</p>
+<p>It is not proved that this improves proposals. The first run of its check missed two thresholds that were written before the run, so the claim that learning improves proposals is withdrawn. While the check misses a threshold, the hold that the claim was about is off by default.</p>
+
+<h2 id="not-proved">What is not proved</h2>
+<ul>
+<li>That learning improves proposals.</li>
+<li>That Azure accepts the body of the change that <code>change-setting</code> sends, for each kind of resource.</li>
+<li>That <code>delete-unused-resource</code> deletes a real resource as designed, and that the Bicep file of a deleted resource deploys.</li>
+<li>That the agents find waste on an estate other than the pilot's, and that they stay quiet on resources that are in use.</li>
+<li>That a first install on an empty estate works.</li>
+</ul>
+
+<h2 id="next">What is next</h2>
+<ul>
+<li>A decision on the six requests to delete a disconnected private endpoint.</li>
+<li>A rehearsal of <code>change-setting</code> on a trial plan, scheduled for 7 December 2026.</li>
+<li>A first install on an empty estate.</li>
+</ul>

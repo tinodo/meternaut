@@ -10,6 +10,9 @@ tools/render-cards/package-lock.json
 # The solution zip that tools/powerplatform-pack.py makes: it is made again from powerplatform/solution/src, byte for byte
 /powerplatform/out/
 
+# The site that tools/build-site.py makes from site/: the workflow pages.yml makes it again and publishes it
+/_site/
+
 # Nothing that holds a secret or a state of an estate is ever committed (the repository is public: AGENTS.md rule 37)
 .env
 .env.*

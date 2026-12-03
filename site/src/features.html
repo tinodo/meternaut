@@ -1,0 +1,86 @@
+title: What it does
+description: What Meternaut finds, how it explains and asks, which changes it can make and what it does not do. The state of each part is on the status page.
+---
+<h1>What it does</h1>
+<p class="lead">Meternaut finds waste, explains it, asks the person who owns it, makes the change after approval and measures the result. This page lists each part. <a href="status.html">The status page</a> says which parts have run in Azure.</p>
+
+<ul class="toc">
+<li><a href="#finds">Finds</a></li>
+<li><a href="#explains">Explains</a></li>
+<li><a href="#changes">Changes</a></li>
+<li><a href="#measures">Measures</a></li>
+<li><a href="#pages">Pages</a></li>
+<li><a href="#not">What it does not do</a></li>
+</ul>
+
+<h2 id="finds">Finds</h2>
+<dl class="facts">
+<dt>The whole estate</dt><dd>The Watch reads every subscription that its identity can read, with Azure Resource Graph, Cost Management, Azure Monitor and Azure Advisor.</dd>
+<dt>Waste nobody wrote a query for</dt><dd>The Investigator looks across the estate with generic read-only tools, starting from what costs most. On the pilot estate it found disconnected private endpoints without a hint.</dd>
+<dt>Advisor, compared</dt><dd>Every cost recommendation of Azure Advisor is shown. Code compares the findings of the agents with Advisor's list, and each decision is counted once.</dd>
+<dt>What a workspace takes in</dt><dd><code>data_volume</code>, <code>data_readers</code> and <code>data_writers</code> show, for each kind of data in a Log Analytics workspace, the billed volume, what reads it and what writes it. Meternaut can advise on what to filter.</dd>
+<dt>What depends on a resource</dt><dd>Before it asks for a delete of a private endpoint, it reads what its service says, the other endpoints to that service, its DNS records, what mentions its addresses, its traffic, who last changed it and which automation rewrites it. The result is a verdict with the facts that it rests on.</dd>
+<dt>Held findings</dt><dd>A guard holds back the request and not the finding: a lock, a keep tag, a resource that is too new, a group that a platform manages, or a lookup of who changed it that failed. The Savings found page lists them by reason.</dd>
+</dl>
+
+<h2 id="explains">Explains</h2>
+<p>Every request states the same things in the same order: what changes, the saving and what it rests on, what was checked again, what could go wrong, how to undo it, and the evidence. It says what is not known and why. <a href="example.html">The example</a> shows one.</p>
+<ul>
+<li><strong>Ready to decide.</strong> Changes that wait for an approval, with the largest saving first.</li>
+<li><strong>Worth a closer look.</strong> Advice about a change that a person makes in Azure. A figure here is an estimate, and a row that shows only a cost has no saving worked out.</li>
+<li><strong>Waiting the longest</strong> and <strong>Held back</strong>, which list every request that waits.</li>
+<li><strong>What the AI looked at.</strong> One record of each investigation, with counts and no resource names.</li>
+</ul>
+
+<h2 id="changes">Changes</h2>
+<p>An approval changes Azure through one of the families below. A family is one kind of change on some kinds of resource, with its own plan, re-check, call and check afterwards. <strong>Planted</strong> means waste that Meternaut makes itself in its own resource group, tagged <code>meternaut-planted</code>, so that the whole loop can be shown on something that belongs to nobody else.</p>
+<div class="table-wrap"><table>
+<caption>The families of change</caption>
+<thead><tr><th scope="col">Family</th><th scope="col">What it does</th><th scope="col">Undo</th><th scope="col">Acts on</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="family">delete-disk</code></th><td>Deletes an unattached managed disk.</td><td>None. The data is lost.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">delete-public-ip</code></th><td>Deletes an unassigned public IP address.</td><td>None.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">stop-vm</code></th><td>Stops a machine and releases its compute. Disks and addresses keep billing.</td><td>Start it again.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">resize-vm</code></th><td>Changes the size to the largest smaller one of the series. A running machine restarts.</td><td>Resize back.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">change-disk-tier</code></th><td>One step down: Premium SSD to Standard SSD, and Standard SSD to Standard HDD above 16 GiB.</td><td>Change back, twice a day at most.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">delete-idle-resource</code></th><td>Deletes a snapshot, network interface, NAT gateway, load balancer or private endpoint that nothing uses.</td><td>None.</td><td>Planted</td></tr>
+<tr><th scope="row"><code class="family">scale-vpn-gateway</code></th><td>Lowers by one step the scale units of the gateway that a virtual hub runs for user connections.</td><td>Raise the units again. Users may be disconnected again.</td><td>Inert: no gateway is planted and none may be added</td></tr>
+<tr><th scope="row"><code class="family">change-setting</code></th><td>Lowers a count or a size of a real resource, such as units, replicas, cores or throughput. It refuses a tier, a flag, a text, a list and any retention.</td><td>Set the number back. It does not bring back what the lower number cut off meanwhile.</td><td>Real resources, in the resource groups that the owner lists, behind two gates</td></tr>
+<tr><th scope="row"><code class="family">delete-unused-resource</code></th><td>Deletes a real resource that nothing uses: a public IP address, network interface, NAT gateway, load balancer, private endpoint, disk or snapshot. Each kind has its own reader of "nothing uses it".</td><td>A Bicep file, built from the last read, makes the resource again. A disk comes back empty. A snapshot has no file.</td><td>Real resources, in the resource groups that the owner lists, behind two gates</td></tr>
+</tbody></table></div>
+
+<h3>The gates of every change</h3>
+<ul>
+<li>The resource group has to be on a list. For planted waste the list is the project's own group, <code>CHANGE_SCOPES</code>. For real resources it is the secret <code>REAL_CHANGE_SCOPES</code>, which is empty by default.</li>
+<li>For planted waste the resource has to carry the planted tag and be on the planted list, because anybody who may write tags in the group could add one.</li>
+<li>For real resources a constant in the code has to be on. It is not a setting: no variable, deployment, agent or person on the web page reaches it, and a test pins its value. Only the owner of the repository changes it, in a pull request.</li>
+<li>A do-not-touch note of a person stops a change, and so does a management lock on the resource or its group.</li>
+<li>Each gate is checked when the plan is made, again right before the change with the approver's token, and in the runner before any call.</li>
+<li>The names of the writes that can leave the app are in one module, <code class="path">src/case-functions/cases/families/calls.py</code>. A call that is not there is refused before it is sent.</li>
+</ul>
+
+<h2 id="measures">Measures</h2>
+<p>The Savings found page adds up every saving that Meternaut has found by what became of it. A saving counts as measured only when the bill confirms it and the resource is still gone. A resource that a person deleted by hand is seen as gone and is never counted.</p>
+
+<h2 id="pages">Pages</h2>
+<div class="table-wrap"><table>
+<caption>The pages of the web console, behind Microsoft Entra sign-in</caption>
+<thead><tr><th scope="col">Page</th><th scope="col">Who</th><th scope="col">What it is for</th></tr></thead>
+<tbody>
+<tr><th scope="row">Decisions</th><td>Everyone on the list</td><td>The start page: what waits for a decision, ranked by what is at stake.</td></tr>
+<tr><th scope="row">A request</th><td>The people it was made for</td><td>The evidence, the answers and the buttons. A change that cannot be undone asks once more.</td></tr>
+<tr><th scope="row">History</th><td>Everyone on the list</td><td>What a person decided, and what became of it.</td></tr>
+<tr><th scope="row">Settings and notes</th><td>Everyone on the list</td><td>The channel (e-mail or Teams), quiet hours, the weekly budget of letters, notes about a resource, and an export of the person's own data.</td></tr>
+<tr><th scope="row">Operations</th><td>ops</td><td>The latest runs of the Watch, what Meternaut may change in Azure, and the kill switch with three switches: all, changes and messages.</td></tr>
+<tr><th scope="row">Savings found</th><td>ops, owner</td><td>Every saving, added up by what became of it.</td></tr>
+<tr><th scope="row">What the AI looked at</th><td>ops, owner</td><td>One record of each investigation, with counts and no resource names.</td></tr>
+<tr><th scope="row">Two people</th><td>ops, owner</td><td>The rule that makes a larger change need two people. Only the owner changes it.</td></tr>
+</tbody></table></div>
+
+<h2 id="not">What it does not do</h2>
+<ul>
+<li>It buys nothing. A reservation or a savings plan is shown as advice, and the record says how a person buys it.</li>
+<li>It never deletes a virtual machine.</li>
+<li>It does not lower what a Log Analytics workspace takes in. Nothing proves right before a change that no reader needs a table, because the readers that Azure shows are not all the readers.</li>
+<li>It makes no change without the approval of a person who may make that change in Azure.</li>
+</ul>

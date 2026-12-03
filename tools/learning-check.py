@@ -26,7 +26,7 @@ evaluation/learning-thresholds.json, which was written before this tool, the rep
 
 A threshold that cannot be measured (no decoy in the graded part, say) is missed, because nothing is proved. One rule of the code is checked as well, and is not a threshold: no hold ever makes
 a finding stronger. The tool says what it does not measure (the thresholds file lists it). It exits 0 when every threshold holds, 1 when one is missed (the claim of learning is then withdrawn,
-and the proposal and the README say so: AGENTS.md rule 14 (c)) and 2 when a file cannot be read or is not well formed. It reads two files, writes nothing and never calls a model.
+and the proposal and the status page of the site say so: AGENTS.md rule 14 (c)) and 2 when a file cannot be read or is not well formed. It reads two files, writes nothing and never calls a model.
 """
 from __future__ import annotations
 
@@ -320,7 +320,7 @@ def run(rows: list[dict], rules: dict, cases_name: str = CASES.name, thresholds_
     lines += [f"not measured: {item}" for item in rules["notMeasured"] if not (real and item.startswith(REAL_REQUESTS))] + [""]
     missed = [verdict.name for verdict in results if not verdict.passed] + (["neverStronger"] if numbers.stronger else [])
     if missed:
-        lines.append(f"result: the claim of learning is withdrawn (missed: {', '.join(missed)}); docs/proposals/15-learning.md and the README say so (AGENTS.md rule 14 (c))")
+        lines.append(f"result: the claim of learning is withdrawn (missed: {', '.join(missed)}); docs/proposals/15-learning.md and site/src/status.html say so (AGENTS.md rule 14 (c))")
     else:
         lines.append(f"result: on these {'real' if real else 'invented'} requests and these thresholds updated memory beats frozen memory; what is listed above as not measured is not claimed")
     return lines, 1 if missed else 0

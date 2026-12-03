@@ -1,0 +1,111 @@
+title: Example request
+description: A request to delete a disconnected private endpoint, as the approver sees it. Every name and figure in the example is invented.
+---
+<h1>An example request</h1>
+<p class="lead">This is a request to delete a disconnected private endpoint, as the approver sees it. Every name and figure is invented. The real page has the same parts in the same order, and the e-mail letter and the Teams card carry the same decision with one link to it.</p>
+
+<div class="mock">
+<p class="mock-label">Invented example. Nothing here can be clicked.</p>
+<h2>Delete the disconnected private endpoint pe-orders-eus2</h2>
+<p class="meta">Private endpoint · resource group rg-orders-network · subscription contoso-prod · found yesterday</p>
+<div class="chips">
+<span class="chip mid"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z"/></svg>Medium risk</span>
+<span class="chip info">High confidence</span>
+<span class="chip info">Can be made again</span>
+</div>
+
+<h3>Saving</h3>
+<p class="say save">Could save about $62 a year ($5.20 a month).</p>
+<p class="figsub">Based on your bill for the last 30 days. Waiting costs about $0.17 a day.</p>
+
+<h3>If you approve</h3>
+<dl class="facts">
+<dt>What changes</dt><dd>Deletes the private endpoint pe-orders-eus2 in resource group rg-orders-network.</dd>
+<dt>Checked again</dt><dd>Right before the delete: it is still disconnected, in this resource group, not locked and not marked do-not-touch.</dd>
+<dt>What could go wrong</dt><dd>If the service is connected again, the endpoint must be made again. Its network interface is deleted too.</dd>
+<dt>Undo</dt><dd>The private endpoint can be made again from the Bicep file below. The owner of the service has to approve the connection again. The DNS zone group of the endpoint is not part of this file, so its DNS records are not made again.</dd>
+<dt>Waiting</dt><dd>Open for 1 day, since 1 December. Waiting 1 day has cost less than $1.</dd>
+</dl>
+<pre class="file" role="region" aria-label="The Bicep file that makes the private endpoint again" tabindex="0"><code>// Makes the private endpoint pe-orders-eus2 again, as it was read on 2026-12-02.
+// Deploy it to the resource group rg-orders-network: az deployment group create --resource-group "rg-orders-network" --template-file restore-pe-orders-eus2.bicep
+// The owner of the service has to approve the connection again.
+// The DNS zone group of the endpoint is not part of this file, so its DNS records are not made again.
+
+resource restored 'Microsoft.Network/privateEndpoints@2024-05-01' = {
+  name: 'pe-orders-eus2'
+  location: 'eastus2'
+  tags: {
+    owner: 'orders-team'
+  }
+  properties: {
+    subnet: {
+      id: '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-orders-network/providers/Microsoft.Network/virtualNetworks/vnet-orders/subnets/snet-pe'
+    }
+    customNetworkInterfaceName: 'pe-orders-eus2-nic'
+    privateLinkServiceConnections: [
+      {
+        name: 'pe-orders-eus2'
+        properties: {
+          privateLinkServiceId: '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-orders-api/providers/Microsoft.ApiManagement/service/apim-orders'
+          groupIds: [
+            'Gateway'
+          ]
+        }
+      }
+    ]
+  }
+}
+</code></pre>
+
+<h3>Impact</h3>
+<p><span class="chip low"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4"/></svg>Safe to remove</span></p>
+<p class="muted">Checked 2 December.</p>
+<ul class="feed">
+<li>The service it pointed at no longer exists.</li>
+<li>Nothing that Azure Resource Graph lists mentions its addresses.</li>
+<li>Its traffic was not measured. Its state says that it carries none.</li>
+</ul>
+<div class="table-wrap"><table>
+<caption>What was read, and where</caption>
+<thead><tr><th scope="col">Fact</th><th scope="col">Value</th><th scope="col">Source</th></tr></thead>
+<tbody>
+<tr><th scope="row">Connection</th><td>Disconnected: Auto-Approved</td><td class="muted">Azure Resource Graph</td></tr>
+<tr><th scope="row">Service</th><td>No longer exists</td><td class="muted">Azure Resource Graph</td></tr>
+<tr><th scope="row">Other endpoints to the service</th><td>0</td><td class="muted">Azure Resource Graph</td></tr>
+<tr><th scope="row">DNS records</th><td>None</td><td class="muted">Azure Resource Manager</td></tr>
+<tr><th scope="row">Mentions of its addresses</th><td>None</td><td class="muted">Azure Resource Graph</td></tr>
+<tr><th scope="row">Last change</th><td>28 November 2026, by a person; 3 changes in the last 90 days</td><td class="muted">Activity Log</td></tr>
+<tr><th scope="row">Traffic, last 30 days</th><td>No data: Azure Monitor has values on 0 of 30 days</td><td class="muted">Azure Monitor</td></tr>
+</tbody></table></div>
+<h4>If it is removed</h4>
+<ul class="feed"><li>No traffic changes: it cannot carry any.</li><li>It has no DNS records.</li></ul>
+
+<h3>Why</h3>
+<p class="quote-label">Reasoning</p>
+<blockquote class="quote">The private endpoint is disconnected and flagged as orphaned, with no listed reason to retain it. It appears safe to remove.</blockquote>
+<p>Confidence is high. A second review agreed.</p>
+<p>No owner is named in its tags. Last changed by a person on 28 November.</p>
+
+<h3>Your answer</h3>
+<div class="actions">
+<span class="btn destroy">Delete the private endpoint</span>
+<span class="btn secondary">Do not delete it</span>
+<span class="btn secondary">Not mine: find the right owner</span>
+<span class="btn secondary">Ask or tell: record my note</span>
+<span class="btn secondary">Decide later: leave it in the list</span>
+</div>
+</div>
+
+<h2>How to read it</h2>
+<div class="table-wrap"><table>
+<caption>The parts of a request</caption>
+<thead><tr><th scope="col">Part</th><th scope="col">What it tells you</th></tr></thead>
+<tbody>
+<tr><th scope="row">Title</th><td>The change, in a verb that names it, and the resource.</td></tr>
+<tr><th scope="row">Chips</th><td>The risk of acting, with a shape and a word, the confidence, and whether the change can be undone.</td></tr>
+<tr><th scope="row">Saving</th><td>A figure with a unit, a period and the source that it rests on. Code works it out from the bill.</td></tr>
+<tr><th scope="row">If you approve</th><td>What changes, what is read again right before the change, what could go wrong and how to undo it.</td></tr>
+<tr><th scope="row">Impact</th><td>What depends on the resource, with each fact and the place it was read. A fact that could not be read is listed as not read, and is never counted as none.</td></tr>
+<tr><th scope="row">Why</th><td>The words of the agent under the label Reasoning, how sure it is, and the objection of the second review when there is one.</td></tr>
+<tr><th scope="row">Your answer</th><td>One button that says what it does. The button of a delete is red.</td></tr>
+</tbody></table></div>

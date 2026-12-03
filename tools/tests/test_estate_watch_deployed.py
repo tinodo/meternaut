@@ -67,8 +67,7 @@ class TheChangelogEntry(unittest.TestCase):
 
 
 class ThePagesSayThatItIsDeployed(unittest.TestCase):
-    def test_the_readme_the_first_cases_page_the_access_page_and_the_bootstrap_page_say_that_the_two_roles_are_at_the_tenant_root_management_group_and_the_watch_read_10_subscriptions(self):
-        self.assertIn("(and, since 2026-11-07, in every subscription that its identity can read: it read 10 on its first run there, once a person had given it the two read roles at the tenant root management group;", README)
+    def test_the_first_cases_page_the_access_page_and_the_bootstrap_page_say_that_the_two_roles_are_at_the_tenant_root_management_group_and_the_watch_read_10_subscriptions(self):
         cases = flat(FIRST_CASES.split("**Changed on 2026-11-07, a second time.**")[1].split("\n\n")[0])
         self.assertIn("It is deployed and has run so: on 2026-11-07 a person gave the two roles at the tenant root management group, and a run read 10 subscriptions", cases)
         self.assertIn("(on 2026-11-07 a person gave them at the tenant root management group, and the Watch now reads every subscription below it)", flat(FIRST_CASES))

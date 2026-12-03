@@ -60,7 +60,6 @@ CHECKS = AW.CHECKS
 RECORD = text("docs/proposals/08-ai-gateway.md")
 BOOTSTRAP = text("environment/BOOTSTRAP.md")
 CHANGELOG = text("CHANGELOG.md")
-README = text("README.md")
 PREVIEW = "What the model side, the base, the Foundry resource, the first cases, the Operator and the AI Gateway's templates would change"
 GUARD = "Refuse the AI Gateway unless the owner asked for a public one in writing"
 RECORD_SECTION = "## The subnet is made first, and the gateway after the landing zone's route table\n"
@@ -568,11 +567,6 @@ class TheDocumentsSayWhatTheActionDoes(unittest.TestCase):
         self.assertIn("No action deletes the gateway", going_back)
         self.assertIn("the templates [`environment/aigateway/subnet.bicep`](aigateway/subnet.bicep) (the subnet, made first) and [`environment/aigateway/main.bicep`](aigateway/main.bicep) (the gateway, made after "
                       "the landing zone's route table is on the subnet)", flat(section))
-
-    def test_the_readme_lists_both_templates(self):
-        (bullet,) = [line for line in README.splitlines() if line.startswith("- **An AI Gateway for every model call")]
-        self.assertIn("Built: the templates [`environment/aigateway/subnet.bicep`](environment/aigateway/subnet.bicep) (its subnet, made first) and [`environment/aigateway/main.bicep`](environment/aigateway/main.bicep) "
-                      "(the gateway, made after the landing zone's route table is on the subnet)", bullet)
 
     def test_the_rules_are_unchanged_because_nothing_in_them_became_untrue(self):
         agents = text("AGENTS.md")

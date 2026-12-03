@@ -27,7 +27,6 @@ BOOTSTRAP = text("environment/BOOTSTRAP.md")
 AGENTS = text("AGENTS.md")
 FOUNDRY_AGENTS = text("docs/proposals/06-foundry-agents.md")
 CHANGELOG = text("CHANGELOG.md")
-README = text("README.md")
 SECTION = "## Added on 2026-11-07 for the AI Gateway"
 
 
@@ -159,16 +158,6 @@ class TheOtherDocuments(unittest.TestCase):
             self.assertIn(words, entry, words)
         self.assertFalse("NNNN" in entry, "the line about what was checked is written")
         self.assertRegex(entry.split("**What was checked.**")[1].split("**Not checked.**")[0], r"\d,\d{3} tests", "and it says how many tests passed")
-
-    def test_the_readme_lists_the_record_in_its_table_and_in_its_status(self):
-        rows = [line for line in README.splitlines() if line.startswith("| **[An AI Gateway for the agents](docs/proposals/08-ai-gateway.md)**")]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("is on in code (the switch is True) and ran in Azure on 2026-11-08", rows[0])
-        self.assertIn("is deployed and checked since 2026-11-07", rows[0])
-        bullets = [line for line in README.splitlines() if line.startswith("- **An AI Gateway for every model call (deployed on 2026-11-07; the Detective and the Skeptic call it and ran through it on 2026-11-08; the agents go through it too, since the fourth `cases-run` of step 2 on 2026-11-08)**")]
-        self.assertEqual(len(bullets), 1)
-        self.assertIn("The owner believed that the gateway can be private. It cannot", bullets[0])
-        self.assertLess(README.index("| **[Private by default](docs/proposals/07-private-by-default.md)**"), README.index(rows[0]), "the new row follows the row of the record before it")
 
 
 def load_the_workflow_script_tests():

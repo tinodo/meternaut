@@ -277,7 +277,7 @@ class TheReport(unittest.TestCase):
     def test_a_missed_threshold_exits_1_and_the_claim_of_learning_is_withdrawn_by_name(self):
         lines, code = check.run(worked_set(), thresholds(goodHeldShareMax={"max": 0.25, "why": "w"}, labelledMin={"min": 6, "why": "w"}))
         self.assertEqual(code, 1)
-        self.assertIn("result: the claim of learning is withdrawn (missed: labelledMin, goodHeldShareMax); docs/proposals/15-learning.md and the README say so", lines[-1])
+        self.assertIn("result: the claim of learning is withdrawn (missed: labelledMin, goodHeldShareMax); docs/proposals/15-learning.md and site/src/status.html say so", lines[-1])
         self.assertEqual([line[:4] for line in lines if line[:4] in ("PASS", "FAIL")].count("FAIL"), 2)
 
     def test_the_report_is_the_same_every_time_and_holds_no_path(self):

@@ -1,0 +1,46 @@
+/* The parts of the public site that the stylesheet of the app does not have. It loads after meternaut-ui.css and uses its tokens: no colour value, no script, no outside file. */
+body{font-size:var(--fontSizeBase400);line-height:var(--lineHeightBase400)}
+.lead{font-size:var(--fontSizeBase500);line-height:var(--lineHeightBase500)}
+.hero{padding:var(--spacingXL) 0 var(--spacingS)}
+.hero h1{font-size:var(--fontSizeHero900);line-height:var(--lineHeightHero900)}
+.hero .lead{max-width:40rem}
+.steps{counter-reset:step;margin:var(--spacingL) 0;padding:0;list-style:none}
+.steps>li{counter-increment:step;position:relative;min-height:2rem;padding:var(--spacingM) 0 var(--spacingM) 3rem;border-top:var(--strokeWidthThin) solid var(--colorNeutralStroke2)}
+.steps>li:last-child{border-bottom:var(--strokeWidthThin) solid var(--colorNeutralStroke2)}
+.steps>li::before{content:counter(step);position:absolute;left:0;top:var(--spacingM);display:grid;place-items:center;width:2rem;height:2rem;border-radius:var(--borderRadiusCircular);background:var(--colorBrandBackground);color:var(--colorNeutralForegroundOnBrand);font-weight:var(--fontWeightSemibold)}
+.steps p{margin:var(--spacingXS) 0 0}
+.steps strong{display:block}
+.toc{display:flex;flex-wrap:wrap;gap:var(--spacingXS) var(--spacingXL);margin:var(--spacingL) 0;padding:0;list-style:none}
+.panel h3{margin-top:0}
+.panel p:last-child,.panel ul:last-child{margin-bottom:0}
+.small{font-size:var(--fontSizeBase300);line-height:var(--lineHeightBase300)}
+.diagram{margin:var(--spacingXL) 0}
+.diagram svg{display:block;width:100%;max-width:42rem;height:auto;margin:0 auto}
+.node{fill:var(--colorNeutralBackground2);stroke:var(--colorNeutralStrokeAccessible);stroke-width:1.5}
+.node.person{fill:var(--colorBrandBackground2);stroke:var(--colorBrandStroke1)}
+.node.hub{fill:var(--colorNeutralBackground3);stroke-dasharray:5 4}
+.nt{fill:var(--colorNeutralForeground1);font-family:var(--fontFamilyBase);font-size:15px;font-weight:600;text-anchor:middle}
+.ns{fill:var(--colorNeutralForeground2);font-family:var(--fontFamilyBase);font-size:12px;text-anchor:middle}
+.arrow{fill:none;stroke:var(--colorNeutralStrokeAccessible);stroke-width:2}
+.arrowhead{fill:var(--colorNeutralStrokeAccessible)}
+.mock{margin:var(--spacingXL) 0;padding:var(--spacingL) var(--spacingXL) var(--spacingXL);border:var(--strokeWidthThick) dashed var(--colorNeutralStrokeAccessible);border-radius:var(--borderRadiusXLarge)}
+.mock-label{margin:0 0 var(--spacingM);color:var(--colorNeutralForeground2);font-size:var(--fontSizeBase300);font-weight:var(--fontWeightSemibold)}
+.mock h2{font-size:var(--fontSizeHero700);line-height:var(--lineHeightHero800);margin-top:0}
+.mock h3{font-size:var(--fontSizeBase500);line-height:var(--lineHeightBase500)}
+.mock .btn{cursor:default}
+.mock .actions>*{max-width:none}
+.state{white-space:nowrap}
+th[scope="row"] code{overflow-wrap:normal;white-space:nowrap}
+.table-wrap td{min-width:8rem}
+@media (max-width:40em){
+.hero h1{font-size:var(--fontSizeHero800);line-height:var(--lineHeightHero800)}
+.mock{padding:var(--spacingM)}
+}
+@media (forced-colors:active){
+.node{fill:Canvas;stroke:CanvasText}
+.nt,.ns{fill:CanvasText}
+.arrow{stroke:CanvasText}
+.arrowhead{fill:CanvasText}
+.steps>li::before{border:2px solid CanvasText;background:Canvas;color:CanvasText}
+.mock{border-color:CanvasText}
+}

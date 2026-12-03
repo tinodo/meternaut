@@ -114,6 +114,39 @@ jobs:
 """
 
 
+PAGES_ON = """on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+  workflow_dispatch:
+"""
+
+GOOD_PAGES = f"""
+name: Site
+{PAGES_ON}permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    environment: github-pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@{SHA} # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        env:
+          SITE_COMMIT: ${{{{ github.sha }}}}
+        run: python tools/build-site.py --commit "$SITE_COMMIT"
+      - uses: actions/deploy-pages@{SHA} # v5.0.1
+"""
+
+
 class Lint(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -230,6 +263,35 @@ class Lint(unittest.TestCase):
         self.assertFinding(self.lint(GOOD_DRIFT.replace("id-token: write", "id-token: write\n  pull-requests: write"), "drift.yml"), "pull-requests: write")
         self.assertEqual(self.lint(GOOD_DRIFT.replace("jobs:", "# the deploy identity is secrets.AZURE_CLIENT_ID, which this workflow never names in its code\njobs:"), "drift.yml"), [], "a comment may say so")
         self.assertFinding(self.lint(GOOD_DRIFT.replace('echo "$ACTION"', 'echo "${{ github.event.head_commit.message }}"'), "drift.yml"), "expression inside a run script")
+
+    def test_the_site_workflow_may_write_pages_and_the_token_that_deploy_pages_needs_and_nothing_else(self):
+        self.assertEqual(self.lint(GOOD_PAGES, "pages.yml"), [])
+        self.assertFinding(self.lint(GOOD_PAGES, "other.yml"), "`pages: write` is not allowed in other.yml")
+        self.assertFinding(self.lint(GOOD_PAGES, "deploy-hub.yml"), "`pages: write` is not allowed in deploy-hub.yml")
+        for permission in ("contents: write", "packages: write", "pull-requests: write", "actions: write"):
+            with self.subTest(permission=permission):
+                self.assertFinding(self.lint(GOOD_PAGES.replace("  contents: read\n", f"  contents: read\n  {permission}\n"), "pages.yml"), f"`{permission}` is not allowed in pages.yml")
+
+    def test_the_site_workflow_runs_on_a_push_to_main_and_by_hand_and_for_nothing_else(self):
+        self.assertIn(PAGES_ON, GOOD_PAGES)
+        for trigger in ("on:\n  pull_request:\n  workflow_dispatch:\n", "on:\n  push:\n  schedule:\n    - cron: '17 3 * * *'\n", "on:\n  push:\n", "on:\n  workflow_dispatch:\n",
+                        "on:\n  push:\n  workflow_dispatch:\n  pull_request:\n"):
+            with self.subTest(trigger=trigger):
+                self.assertFinding(self.lint(GOOD_PAGES.replace(PAGES_ON, trigger), "pages.yml"), "must run on `push` (to main) and `workflow_dispatch` and on nothing else")
+        self.assertFinding(self.lint(GOOD_PAGES.replace(PAGES_ON, "on:\n  push:\n  workflow_dispatch:\n  pull_request_target:\n"), "pages.yml"), "pull_request_target")
+
+    def test_the_site_workflow_is_one_job_that_runs_only_on_main_in_the_pages_environment_and_holds_no_secret(self):
+        guard = "    if: github.ref == 'refs/heads/main'\n"
+        self.assertIn(guard, GOOD_PAGES)
+        self.assertFinding(self.lint(GOOD_PAGES.replace(guard, ""), "pages.yml"), "must run only on main")
+        self.assertFinding(self.lint(GOOD_PAGES.replace(guard, "    if: always()\n"), "pages.yml"), "must run only on main")
+        self.assertFinding(self.lint(GOOD_PAGES.replace("    environment: github-pages\n", ""), "pages.yml"), "must be bound to the environment `github-pages`")
+        self.assertFinding(self.lint(GOOD_PAGES.replace("environment: github-pages", "environment: hub"), "pages.yml"), "must be bound to the environment `github-pages`")
+        self.assertFinding(self.lint(GOOD_PAGES + "  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n", "pages.yml"), "exactly one job")
+        self.assertFinding(self.lint(GOOD_PAGES.replace("concurrency:\n  group: pages\n", ""), "pages.yml"), "no `concurrency:` group")
+        self.assertFinding(self.lint(GOOD_PAGES.replace("SITE_COMMIT: ${{ github.sha }}", "SITE_COMMIT: ${{ secrets.AZURE_CLIENT_ID }}"), "pages.yml"), "holds no secret")
+        self.assertFinding(self.lint(GOOD_PAGES + f"      - uses: azure/login@{LOGIN}\n", "pages.yml"), "only deploy-hub.yml and drift.yml may")
+        self.assertFinding(self.lint(GOOD_PAGES.replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    continue-on-error: true\n"), "pages.yml"), "continue-on-error")
 
     def test_the_deploy_workflow_starts_by_hand_and_by_nothing_else(self):
         self.assertEqual(self.lint(GOOD_DEPLOY, "deploy-hub.yml"), [])
