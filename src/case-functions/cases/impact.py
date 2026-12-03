@@ -3,7 +3,7 @@
 A platform engineer asks the same questions before removing anything. Each kind of resource that has a check (CHECKS: today the private endpoint) reads what those questions need: Azure Resource Graph,
 the two lists of Azure Resource Manager that http.allowed_calls names for it, the Activity Log and Azure Monitor. `analyse` returns one digest, which the case keeps in its facts under KEY: the
 verdict (VERDICTS), its reasons, what was read and where, what happens to traffic and DNS if the resource is removed, how to undo that, and what could not be seen, all in the words of a person.
-The verdict comes from the rules of `_judge` and from nothing else: no model makes it, explains it or sees it. A read that fails is never none: the fact is unknown, it is in the "Not checked" line,
+The verdict comes from the rules of `_judge` and from nothing else: no model makes it, explains it or sees it. A read that fails is never none: the fact is unknown, it is in the "Not read" line,
 the check is not complete, and the verdict is never safe.
 
 Whose rights: every read is made with the reader identity of the cases app, the one that reads the estate for the Watch (the Reader role on the subscriptions that it can read, AGENTS.md rule 24),

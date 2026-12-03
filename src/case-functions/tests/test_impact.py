@@ -482,6 +482,20 @@ class WhatAPersonReads(unittest.TestCase):
         self.assertNotIn("Check first", reply.headings(2), "the check of what depends on it replaces the general list")
         self.assertIn(digest_of("check")["reasons"][0], reply.main.text())
 
+    def test_what_was_not_read_is_said_once_on_the_page(self):
+        azure = Azure()
+        azure.fail["traffic"] = 503
+        failed, _ = check(azure)
+        case = case_with(failed)
+        _, text = page_of(case, endpoint_plan(case, saving_usd_month=None))
+        self.assertEqual(text.count("its traffic (the read failed)"), 1, "the reasons say it, and the closing line does not say it again")
+        self.assertNotIn("Not checked", text)
+        kept = {**digest_of("keep"), "complete": False, "unchecked": ["its traffic (the read failed)"]}
+        case = case_with(kept)
+        _, text = page_of(case, endpoint_plan(case, saving_usd_month=None))
+        self.assertEqual(text.count("Not read: its traffic (the read failed)."), 1, "a verdict whose reasons do not say it says it in a line of its own")
+        self.assertNotIn("Not checked", text)
+
     def test_the_page_says_the_verdict_the_reasons_where_each_fact_was_read_what_removal_does_how_to_undo_it_and_what_was_not_checked(self):
         found = digest_of("safe")
         case = case_with(found)
@@ -572,7 +586,8 @@ class WhatAPersonReads(unittest.TestCase):
         case = case_with(found)
         b = brief.build_brief(case, endpoint_plan(case, saving_usd_month=None), now=WEB_NOW, may_answer=True)
         self.assertTrue(b.impact.line.endswith(" Not everything could be read."), b.impact.line)
-        self.assertEqual(b.impact.unchecked, "Not checked: its traffic (the read failed).")
+        self.assertIn("Not read: its traffic (the read failed).", b.impact.reasons)
+        self.assertEqual(b.impact.unchecked, "", "a reason says it already: the page does not say it twice")
         longest = {**found, "reasons": ["Something else mentions its addresses (" + ", ".join(f"routetables{n} ({n})" for n in range(30)) + "). Check that it does not rely on this endpoint."]}
         case = case_with(longest)
         plan = endpoint_plan(case, saving_usd_month=None)
@@ -605,7 +620,7 @@ class WhatAPersonReads(unittest.TestCase):
                 self.assertEqual((b.impact.verdict, b.impact.line), ("", UNANALYSED))
         found = {"verdict": "keep", "complete": True, "reasons": ["a\u202eb", 5, "  "], "rows": [["x", "y\u0007", "z"], ["bad"], "no"], "removal": "text", "undo": None, "unchecked": ["q\u202e"]}
         shown = brief.impact_of(case_with(found))
-        self.assertEqual((shown.reasons, shown.rows, shown.removal, shown.undo, shown.unchecked), (("ab",), (("x", "y", "z"),), (), "", "Not checked: q."))
+        self.assertEqual((shown.reasons, shown.rows, shown.removal, shown.undo, shown.unchecked), (("ab",), (("x", "y", "z"),), (), "", "Not read: q."))
 
 
 class TheUseRowDoesNotContradictTheCheckOfWhatDependsOnTheResource(unittest.TestCase):

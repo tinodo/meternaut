@@ -390,7 +390,7 @@ class Second:
 @dataclass(frozen=True)
 class Impact:
     """What removing a resource would do, from the check of cases/impact.py in the words of a page, a card and a letter: `verdict` is a key of IMPACT_VERDICTS ("" when nothing was analysed), `rows`
-    what was read with where it was read, `removal` what happens to traffic and DNS, `unchecked` the line "Not checked: ..." ("" when everything was read), `line` the one line of a card and a letter,
+    what was read with where it was read, `removal` what happens to traffic and DNS, `unchecked` the line "Not read: ..." ("" when everything was read, and when a reason of the verdict says it already), `line` the one line of a card and a letter,
     `read` the sentence that says when it was read ("" when nothing was analysed): a page may be opened days after the read, and the verdict is as of that day."""
 
     verdict: str
@@ -1081,7 +1081,8 @@ def impact_of(case: CaseRecord | None, now: dt.datetime | None = None, digest_on
     first = text_of(reasons[0].partition(". ")[0].rstrip("."), 190) + "." if reasons else ""  # a card and a letter have room for the first sentence of the first reason: the page has them all
     when = parse_time(found.get("readAt"))
     read = f"Checked {day_text(when.date().isoformat(), now)}." if when else "The day of this check is not known."  # the day of the read, in UTC: nothing here says "today" or "yesterday"
-    unchecked = f"Not checked: {and_list([item for item in missing if item not in NEVER_SEEN])}." if [item for item in missing if item not in NEVER_SEEN] else ""
+    gaps = [item for item in missing if item not in NEVER_SEEN]
+    unchecked = f"Not read: {and_list(gaps)}." if gaps and not any(reason.startswith("Not read:") for reason in reasons) else ""  # the reasons of a verdict to check first say it already
     return Impact(found["verdict"], reasons, rows, lines("removal", 400), text_of(found.get("undo"), 300), unchecked,
                   " ".join(part for part in (IMPACT_SAYS[found["verdict"]], first, read, "" if found.get("complete") is True else "Not everything could be read.") if part), read)
 
