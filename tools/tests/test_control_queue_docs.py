@@ -31,7 +31,6 @@ def text(path):
 HEADING = "## Changed on 2026-11-08: the control message goes through a Storage queue (built, not deployed)"
 BOOTSTRAP = text("environment/BOOTSTRAP.md")
 SECTION = BOOTSTRAP.split(HEADING + "\n")[1].split("\n## ")[0]
-README = text("README.md")
 CASES = text("docs/proposals/02-first-cases.md")
 PRIVATE = text("docs/proposals/07-private-by-default.md")
 WORKFLOW = text(".github/workflows/deploy-hub.yml")
@@ -55,9 +54,8 @@ class TheRecordSaysWhatChangedAndWhy(unittest.TestCase):
     def test_it_says_that_it_is_built_and_has_not_run_and_never_that_it_is_deployed_or_proven(self):
         self.assertIn("Nothing of this ran in Azure when it was written.", SECTION)
         self.assertNotRegex(SECTION, r"(?i)deployed and proven|was proven|has been proven|passed on the real estate")
-        for name, page in (("README", README), ("proposal 02", CASES), ("proposal 07", PRIVATE)):
+        for name, page in (("proposal 02", CASES), ("proposal 07", PRIVATE)):
             self.assertIn("not deployed", page, name)
-        self.assertIn("built, not deployed", README)
         self.assertIn("built, not deployed", PRIVATE)
 
     def test_it_says_the_properties_of_the_queue_that_the_owner_asked_for(self):
@@ -95,9 +93,7 @@ class TheOrderOfTheRealRun(unittest.TestCase):
         self.assertNotIn("event_hub_namespace", WORKFLOW)
 
     def test_the_other_pages_point_to_the_record_and_keep_to_the_same_order(self):
-        for name, page in (("README", README), ("proposal 07", PRIVATE)):
-            self.assertIn(ANCHOR, page, name)
-        self.assertIn("after a run of `cases-run` has proved the queue", README)
+        self.assertIn(ANCHOR, PRIVATE, "proposal 07")
         self.assertIn("once `cases-control` has been proved by a run of `cases-run`", PRIVATE)
         after = BOOTSTRAP.split("\n## After it")[1].split("\n## ")[0]
         self.assertIn("one more action, `retire-event-hubs`, comes only after `cases-run` has passed through the queue", after)

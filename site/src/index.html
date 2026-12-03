@@ -1,0 +1,47 @@
+title: Azure cost savings, found by AI agents and approved by a person
+description: Meternaut is open-source software that finds Azure spend that nobody uses, asks the person who owns it, and makes the change only after that person approves.
+wide: yes
+---
+<section class="hero">
+<h1>Meternaut finds the Azure spend that nothing uses</h1>
+<p class="lead">AI agents on Microsoft Foundry investigate an Azure estate. Code works out every figure. The person who owns a resource gets one request, and the change is made only after that person approves.</p>
+<div class="actions">
+<a class="btn primary" href="how-it-works.html">How it works</a>
+<a class="btn secondary" href="example.html">See an example request</a>
+<a class="btn secondary" href="install.html">Install</a>
+</div>
+</section>
+
+<h2>The loop</h2>
+<ol class="steps">
+<li><strong>Read</strong><p>The Watch reads every subscription that its identity can read: resources, bills, metrics, locks and the cost recommendations of Azure Advisor.</p></li>
+<li><strong>Find</strong><p>Two agents, an Investigator and a Skeptic, look for waste with read-only tools. Nobody tells them what to look for. Code checks every number that they cite.</p></li>
+<li><strong>Ask</strong><p>The person who owns the resource gets one request as a web page, an e-mail and a Teams card. It states the change, the saving, the evidence, what could go wrong and how to undo it.</p></li>
+<li><strong>Change</strong><p>After the person approves, the change is made with that person's own Azure rights. Meternaut's own roles on the estate are read roles.</p></li>
+<li><strong>Measure</strong><p>Code checks that the change took effect and reads the saving back from the bill.</p></li>
+</ol>
+
+<h2>What sets it apart</h2>
+<div class="grid">
+<div class="panel"><h3>No list of what to find</h3><p>The agents have generic read-only tools: list resources, measure a metric, read cost lines. No instruction, tool or test names a kind of resource or a threshold, and a test scans the agents' definitions for such words.</p></div>
+<div class="panel"><h3>Figures come from the bill</h3><p>Code works out each saving from the bill lines that a finding names. A number that an agent cites has to equal a number that a tool returned in the same run, or it is dropped.</p></div>
+<div class="panel"><h3>A person approves every change</h3><p>The change runs with the approver's own Azure rights, so Azure checks them. If the approver may not make the change, Azure refuses.</p></div>
+<div class="panel"><h3>The bill confirms a saving</h3><p>A saving is "could save about" until the bill after the change confirms it and the resource is still gone on the day that the bill is read.</p></div>
+</div>
+
+<h2>Where it stands</h2>
+<div class="notice info">
+<p class="notice-title">Status on 3 December 2026</p>
+<p>Meternaut runs against one real Azure estate of 10 subscriptions. The agents found waste there on their own, among it six disconnected private endpoints, which are now requests that wait for a decision. Changes so far were made only on waste that Meternaut planted in its own resource group. Dollars saved so far: $0.</p>
+<p><a href="status.html">The status page</a> lists each part as runs in Azure, built and not run, or not built, and says what is not proved.</p>
+</div>
+
+<h2>Go on</h2>
+<ul>
+<li><a href="how-it-works.html">How it works</a>: the path of one finding, step by step.</li>
+<li><a href="features.html">What it does</a>: what it finds, how it asks, which changes it can make.</li>
+<li><a href="example.html">Example</a>: a request as the approver sees it, with invented names.</li>
+<li><a href="install.html">Install</a>: prerequisites, the order of the actions and the access that it needs.</li>
+<li><a href="security.html">Security</a>: identities, rights, secrets, the AI controls and what is not covered.</li>
+<li><a href="docs.html">Documents</a>: the design, the decision records and how to contribute.</li>
+</ul>

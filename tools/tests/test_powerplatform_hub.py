@@ -680,8 +680,8 @@ class TheSummaryAndTheDocumentsSayWhatIsTrue(unittest.TestCase):
         for words in ("Start the action `powerplatform`.", "the virtual network is there (`model-side`)", "waits for the landing zone's route table to appear on the subnet (20 minutes at most)", "signs in again and reads both back",
                       "The Hub action `powerplatform` ends by printing them with placeholders only", "gives each message a time to live of 24 hours"):
             self.assertIn(words, nineteen, words)
-        readme = read("README.md")
-        self.assertEqual(readme.count("(docs/proposals/19-teams-cards-through-power-automate.md)"), 1)
+        readme = read("docs/README.md")
+        self.assertEqual(readme.count("(proposals/19-teams-cards-through-power-automate.md)"), 1)
 
     def test_the_rule_about_the_tools_that_refuse_a_pipeline_names_the_tool_of_power_platform(self):
         rule = [line for line in read("AGENTS.md").splitlines() if line.startswith("24. ")][0]

@@ -1,0 +1,54 @@
+title: Documents and contributing
+description: Where the design, the decision records and the rules are, how to run the checks and how to contribute to Meternaut.
+---
+<h1>Documents and contributing</h1>
+<p class="lead">The documents live in the repository, next to the code. This page lists them, says how to run the checks and how to contribute.</p>
+
+<h2 id="documents">Documents</h2>
+<div class="table-wrap"><table>
+<caption>Where to read more</caption>
+<thead><tr><th scope="col">Document</th><th scope="col">What it covers</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/README.md">Index of the documents</a></th><td>Every document, with one line on what it covers.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/01-north-star.md">The north star</a></th><td>The whole idea: five kinds of work around one shared memory.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/design/README.md">Design</a></th><td>Architecture, agents and workflows, security and governance, safeguards and drift controls, testing, delivery, cost, decisions and roadmap.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/experience/README.md">Experience design</a></th><td>What people see, receive and decide: journeys, Teams cards, letters, web pages, accessibility.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/build-plan/README.md">Build plan</a></th><td>What is built first and how each step is shown to work.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/tree/main/docs/proposals">Decision records</a></th><td>One record for each decision: what was decided, what changed and what is not proved. Start with the loop, run as the approver, Foundry agents and families of change.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/environment/BOOTSTRAP.md">Bootstrap</a></th><td>The one manual step of an installation, with the exact commands.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/docs/ui/style-guide.html">UI style guide</a></th><td>The parts, tokens and writing rules of every page. The same stylesheet styles this site.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/CHANGELOG.md">Changelog</a></th><td>What changed and when, with what was checked and what was not.</td></tr>
+<tr><th scope="row"><a href="https://github.com/tinodo/meternaut/blob/main/AGENTS.md">AGENTS.md</a></th><td>The rules for anyone, human or agent, who works in the repository.</td></tr>
+</tbody></table></div>
+
+<h2 id="contribute">Contribute</h2>
+<ol>
+<li>Read <a href="https://github.com/tinodo/meternaut/blob/main/AGENTS.md">AGENTS.md</a>. It holds the rules for code, documents and wording, and the reason for each.</li>
+<li>Fork the repository and make a branch. Python 3.13 runs every check.</li>
+<li>Run the checks before you open a pull request:</li>
+</ol>
+<pre class="file" role="region" aria-label="Commands to check the repository" tabindex="0"><code>python tools/check-docs.py --strict
+python tools/workflow-lint.py
+python tools/build-site.py
+python -m unittest discover -s tools/tests
+pip install --require-hashes -r src/case-functions/requirements.txt
+python -m unittest discover -s src/case-functions/tests</code></pre>
+<ol start="4">
+<li>Open a pull request against <code>main</code>. The check <code>checks</code> runs the same steps and has to pass before a merge. A run from a fork waits for the owner's approval.</li>
+<li>A change to <code class="path">.github/</code>, <code class="path">tools/</code>, <code class="path">environment/</code>, the tests or the rules is read in full before it is merged.</li>
+</ol>
+<p>The pages of the app follow the style guide, and every sentence that a person reads states a fact. <a href="https://github.com/tinodo/meternaut/blob/main/AGENTS.md">AGENTS.md</a>, rule 43, says what that means in practice.</p>
+
+<h2 id="code">Where the code is</h2>
+<dl class="facts">
+<dt><code class="path">src/case-functions</code></dt><dd>The function app in Python: the Watch, the agents, the approvals, the web pages, letters and cards.</dd>
+<dt><code class="path">environment</code></dt><dd>Bicep templates for the Azure resources, and the bootstrap page.</dd>
+<dt><code class="path">tools</code></dt><dd>Installers for access, the sign-in app, the shared mailbox and Teams, and the checks that run in CI.</dd>
+<dt><code class="path">operator</code></dt><dd>Scripts that run in a container group inside the network.</dd>
+<dt><code class="path">powerplatform</code></dt><dd>The Power Automate solution that posts the Teams cards.</dd>
+<dt><code class="path">evaluation</code></dt><dd>Test cases, thresholds and red-team prompts for the agents.</dd>
+<dt><code class="path">site</code></dt><dd>The sources of this site. <code class="path">tools/build-site.py</code> builds them and checks the result.</dd>
+</dl>
+
+<h2 id="licence">Licence</h2>
+<p>MIT: <a href="https://github.com/tinodo/meternaut/blob/main/LICENSE">LICENSE</a>. The files named <code>prices-snapshot.json</code> are Microsoft's data and are not covered. <a href="https://github.com/tinodo/meternaut/blob/main/NOTICE">NOTICE</a> says what else in the repository is not the project's own.</p>

@@ -1,0 +1,90 @@
+title: Security
+description: The identities and their rights, the gates on every change, the controls on the AI, how the repository is guarded, how to report a vulnerability and what is not covered.
+---
+<h1>Security</h1>
+<p class="lead">Meternaut reads an Azure estate with read roles. It changes something only after a person approves, and with that person's own rights. This page lists the identities and their rights, the controls on the AI, how the repository is guarded and what is not covered.</p>
+
+<ul class="toc">
+<li><a href="#access">Identities and rights</a></li>
+<li><a href="#secrets">Secrets</a></li>
+<li><a href="#changes">Changes</a></li>
+<li><a href="#network">Network</a></li>
+<li><a href="#ai">The AI</a></li>
+<li><a href="#repository">The repository</a></li>
+<li><a href="#report">Report a vulnerability</a></li>
+<li><a href="#limits">What is not covered</a></li>
+</ul>
+
+<h2 id="access">Identities and rights</h2>
+<div class="table-wrap"><table>
+<caption>The identities of a Meternaut installation</caption>
+<thead><tr><th scope="col">Identity</th><th scope="col">What it holds</th></tr></thead>
+<tbody>
+<tr><th scope="row">The cases app<br><span class="muted small">system-assigned</span></th><td>Reader and Cost Management Reader on the estate. Table, queue and blob roles on its own storage account. A role to publish its telemetry. The right to run agents on the Foundry project and to call the models of the AI Gateway. The right to send mail as one shared mailbox only, through an Exchange role that a management scope limits.</td></tr>
+<tr><th scope="row">The approver</th><td>Their own Azure rights, in a token for one request. The token is held in memory and never stored. Azure checks it.</td></tr>
+<tr><th scope="row">The deploy identity<br><span class="muted small">the Hub</span></th><td>Contributor on the project's resource group. Role Based Access Control Administrator on the same group, limited by a condition to a list of roles and to service principals. Nothing outside that group. A job in the GitHub environment <code>hub</code> is the only way to get its token.</td></tr>
+<tr><th scope="row">The Operator</th><td>Reader on the project's group, a role on the control queue, and the roles to read the Foundry project and to call the AI Gateway. It runs short-lived container groups inside the network.</td></tr>
+<tr><th scope="row">The sign-in identity</th><td>A user-assigned identity with no Azure role. The app registration of the sign-in trusts it through a federated credential, so the registration has no secret and no certificate.</td></tr>
+<tr><th scope="row">The Teams bot<br><span class="muted small">optional</span></th><td>A user-assigned identity and an app registration with no Azure role, no API permission, no secret and no certificate.</td></tr>
+</tbody></table></div>
+<p>The deploy identity can delete the project's resource group with everything in it, because Contributor covers that. The workflow never does, and a budget alert is the only warning. It cannot create other resource groups, change anything else in the subscription, register a resource provider, or give any role that is not on its list.</p>
+
+<h2 id="secrets">Secrets</h2>
+<ul>
+<li>No key, no connection string and no password is in the code, the templates or the settings. A test scans for the words that a key leaves behind.</li>
+<li>The Hub signs in with OpenID Connect and a federated credential that trusts one subject: a job bound to the environment <code>hub</code>, which accepts a deployment from <code>main</code> alone. A pull request, a fork, a branch or a tag gets no token that Azure accepts.</li>
+<li>The apps use managed identities. The storage account has no key and takes no public traffic.</li>
+<li>The identifiers of the estate are secrets of the environment <code>hub</code>, so that GitHub masks them in a log that anyone can read. None is a credential.</li>
+</ul>
+
+<h2 id="changes">Changes</h2>
+<ul>
+<li>A change runs with the approver's own token. The only code that changes Azure makes its own calls with its own list, and a test allows a PUT or a DELETE only in the store and in the change code.</li>
+<li>Right before a change the app reads the resource again with the approver's token. It stops when anything differs from the plan: the resource, the group, the kind, a lock, a do-not-touch note.</li>
+<li>A change is made once and never retried. A refusal by a gate leaves the request open, and a later approval is a new one with a new sign-in.</li>
+<li>The approval is bound to one plan by its digest. A changed plan has a new code, so an old approval cannot be reused for it.</li>
+<li>A form is accepted only as a POST from the same site, with a one-time token that belongs to the person and the plan. Every page carries a strict content security policy.</li>
+<li>The gates of each family are on <a href="features.html#changes">What it does</a>.</li>
+</ul>
+
+<h2 id="network">Network</h2>
+<ul>
+<li>The storage account takes no public traffic. Its private endpoints are the only way in.</li>
+<li>The runner publishes no code. The Operator, a short-lived container group inside the network, publishes the code of the cases app through the app's private endpoint.</li>
+<li>The AI Gateway has a public front door that Microsoft Entra ID and role assignments protect, and a private route to the Foundry resource.</li>
+<li>The console is behind Microsoft Entra sign-in, and every route except the health check needs it. It is reachable from the internet today. Closing it, so that only the private network reaches it, is built and has not been deployed. The action <code class="action">loop-check</code> fails when anything but the health check can be read without a sign-in.</li>
+</ul>
+
+<h2 id="ai">The AI</h2>
+<ul>
+<li>Every model call goes through the AI Gateway of Azure, with the identity of the app and no key. The gateway applies content safety to each model and token, request and cost limits to the whole gateway.</li>
+<li>The Foundry resource has a guardrail with Prompt Shields.</li>
+<li>No text of an estate or of a person reaches a model. A resource is a handle, and a tool answer holds numbers and short words of the platform.</li>
+<li>An answer of an agent is data. It is checked against a schema, and every number in it against the numbers that the tools returned. The plan of a change is built by code from typed facts. A sentence of a model reaches a page, a letter or a card only under a label such as Reasoning or Objection.</li>
+<li>The definitions of the agents are locked in <code class="path">src/case-functions/cases/agents.lock.json</code>. A stored definition that differs from the lock pulls the switch of the investigation and sends one letter.</li>
+<li>A new version of an agent is tested before a real run uses it. The action <code class="action">foundry-evals</code> replays invented cases through the Investigator, and <code class="action">foundry-redteam</code> attacks a synthetic copy of it, never the production agent.</li>
+<li>The action <code class="action">drift-check</code> reads Azure and says PASS, FAIL or UNKNOWN for each control of the AI security. On 9 November 2026 it said PASS for 17 of its 24 controls, FAIL for one that was a false alarm of the app's own check and has been fixed, and UNKNOWN for six, each with its reason.</li>
+</ul>
+
+<h2 id="repository">The repository</h2>
+<ul>
+<li>The repository has been public since 10 November 2026. Before that, its whole history was read for credentials, identifiers of the owner's estate, names of other projects, addresses and local paths, and rewritten once.</li>
+<li>A test fails a private key, a token, a storage or Service Bus key, a signed address, a long JWT, a work e-mail address and any identifier of the owner's estate. Secret scanning with push protection is on.</li>
+<li><code>main</code> allows no deletion and no force push. A change comes by pull request, and the check <code>checks</code> has to pass.</li>
+<li>Every action in a workflow is pinned to a full commit. Only GitHub's own actions and <code>azure/login</code> are allowed. The default token is read-only, and a run that comes from a fork waits for the owner's approval.</li>
+<li>One workflow reaches Azure: the Hub. It starts by hand, only as the owner's account, only from <code>main</code>, and only in the environment <code>hub</code>.</li>
+<li>A change to <code>.github/</code>, <code>tools/</code>, <code>environment/</code>, the tests or the rules is read in full before it is merged, because what is on <code>main</code> is what runs with the deploy identity.</li>
+<li>Dependabot keeps libraries, packages and actions current, and CodeQL reads the workflows and the code.</li>
+</ul>
+
+<h2 id="report">Report a vulnerability</h2>
+<p>Do not open a public issue. Use the button <strong>Report a vulnerability</strong> under the Security tab of <a href="https://github.com/tinodo/meternaut/security">the repository</a>. Say what you found, how to reproduce it and what you think it allows. This is a small project with one maintainer. <a href="https://github.com/tinodo/meternaut/blob/main/SECURITY.md">SECURITY.md</a> says what counts as a vulnerability.</p>
+
+<h2 id="limits">What is not covered</h2>
+<ul>
+<li>An approver with broad rights can do anything in Azure outside Meternaut. A person who approves a bad plan approves it.</li>
+<li>Between the last re-check and the write is a short window that no check closes.</li>
+<li>A lower number can cut something off, and setting it back does not bring that back. A deleted disk loses its data.</li>
+<li>The evaluations replay invented cases, and the red team attacks a synthetic copy of the Investigator. Neither shows how an agent behaves on every estate.</li>
+<li>The pilot estate is one estate. What was checked there is on <a href="status.html">the status page</a>.</li>
+</ul>

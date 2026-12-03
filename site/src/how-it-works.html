@@ -1,0 +1,116 @@
+title: How it works
+description: The path of one finding, from a read of the estate to a saving that the bill confirms, and who does each step: code, an agent or a person.
+---
+<h1>How it works</h1>
+<p class="lead">A finding follows a fixed path from a read of the estate to a measured saving. Code, an agent or a person does each step. A change is made only after a person approves.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 420" role="img" aria-labelledby="loop-title loop-desc">
+<title id="loop-title">The loop of one case</title>
+<desc id="loop-desc">Six steps in a ring: read, find, ask, approve, change and measure, and then back to read. In the middle is the case record, to which every step writes.</desc>
+<defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path class="arrowhead" d="M0 0 10 5 0 10z"/></marker></defs>
+<path class="arrow" d="M397 60 Q 528 60 528 105" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M528 165 L 528 255" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M528 315 Q 528 360 399 360" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M243 360 Q 112 360 112 317" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M112 255 L 112 165" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M112 105 Q 112 60 243 60" marker-end="url(#arrowhead)"/>
+<rect class="node hub" x="225" y="185" width="190" height="50" rx="8"/>
+<text class="nt" x="320" y="207">Case record</text><text class="ns" x="320" y="224">evidence, answers, History</text>
+<rect class="node" x="245" y="32" width="150" height="56" rx="8"/>
+<text class="nt" x="320" y="55">Read</text><text class="ns" x="320" y="73">the estate, daily</text>
+<rect class="node" x="453" y="107" width="150" height="56" rx="8"/>
+<text class="nt" x="528" y="130">Find</text><text class="ns" x="528" y="148">agents and code</text>
+<rect class="node" x="453" y="257" width="150" height="56" rx="8"/>
+<text class="nt" x="528" y="280">Ask</text><text class="ns" x="528" y="298">page, e-mail, card</text>
+<rect class="node person" x="245" y="332" width="150" height="56" rx="8"/>
+<text class="nt" x="320" y="355">Approve</text><text class="ns" x="320" y="373">a person decides</text>
+<rect class="node" x="37" y="257" width="150" height="56" rx="8"/>
+<text class="nt" x="112" y="280">Change</text><text class="ns" x="112" y="298">as the approver</text>
+<rect class="node" x="37" y="107" width="150" height="56" rx="8"/>
+<text class="nt" x="112" y="130">Measure</text><text class="ns" x="112" y="148">the bill confirms</text>
+</svg>
+<figcaption class="small muted">Every step writes to the case record, which also holds the answers of people.</figcaption>
+</figure>
+
+<ul class="toc">
+<li><a href="#read">1 Read</a></li>
+<li><a href="#find">2 Find</a></li>
+<li><a href="#price">3 Price</a></li>
+<li><a href="#ask">4 Ask</a></li>
+<li><a href="#change">5 Approve and change</a></li>
+<li><a href="#measure">6 Check and measure</a></li>
+<li><a href="#learn">7 Learn</a></li>
+</ul>
+
+<h2 id="read">1 Read</h2>
+<p>The Watch runs on a daily timer, or when a message is put in its control queue. At the start of a run it asks Azure Resource Manager which subscriptions its own identity can read, at most 1,000, and reads those. One grant of two read roles at the tenant root management group gives it every subscription below.</p>
+<p>It reads resources and tags with Azure Resource Graph, cost lines with Cost Management, metrics with Azure Monitor, management locks, the Activity Log and the cost recommendations of Azure Advisor. The <a href="security.html#access">Security page</a> lists the access that it needs.</p>
+<p>The investigation by the agents runs every seven days. A run that a person starts always investigates.</p>
+
+<h2 id="find">2 Find</h2>
+<p>Three agents run in a Microsoft Foundry project. At the start of an investigation the app makes sure that each has its current definition.</p>
+<div class="table-wrap"><table>
+<caption>The agents</caption>
+<thead><tr><th scope="col">Agent</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="agent">meternaut-investigator</code></th><td>Looks for places where the estate pays for something that it does not use or need. It calls read-only tools that the app runs and ends with a list of findings.</td></tr>
+<tr><th scope="row"><code class="agent">meternaut-skeptic</code></th><td>Has no tools and runs on another model. It tries to break each finding: what would make the resource legitimate, and is the evidence enough?</td></tr>
+<tr><th scope="row"><code class="agent">meternaut-scholar</code></th><td>Reads Microsoft's public documentation about how a kind of resource is billed. Its one tool, <code class="tool">fetch_doc</code>, reads one public page. Code keeps a claim only when the quote that comes with it is on the page.</td></tr>
+</tbody></table></div>
+<p>The Investigator works in beats. Code cuts the estate into parts by what each kind of resource cost in the last 30 days, the dearest first. The Investigator runs once for each part, with its own budget of tool calls, seconds and tokens. It forms a hypothesis, measures, and ends with findings. Each finding has resource handles, a basis (no usage, low usage, oversized, duplicated, unused feature, a commitment that does not fit, or other), a proposal (delete, change or investigate), the measurements that it rests on and a confidence.</p>
+
+<h3>The tools of the Investigator</h3>
+<p>The toolbox has 24 read-only tools.</p>
+<div class="table-wrap"><table>
+<caption>The tools, by what they do</caption>
+<thead><tr><th scope="col">Group</th><th scope="col">Tools</th></tr></thead>
+<tbody>
+<tr><th scope="row">Look at the estate</th><td><code class="tool">estate_overview</code>, <code class="tool">list_resources</code>, <code class="tool">describe</code>, <code class="tool">profile</code>, <code class="tool">children</code>, <code class="tool">neighbors</code>, <code class="tool">changes</code></td></tr>
+<tr><th scope="row">Measure</th><td><code class="tool">metric_names</code>, <code class="tool">metric_summary</code>, <code class="tool">metric_split</code>, <code class="tool">measure</code>, <code class="tool">data_volume</code>, <code class="tool">data_readers</code>, <code class="tool">data_writers</code></td></tr>
+<tr><th scope="row">Read the bill</th><td><code class="tool">cost_lines</code>, <code class="tool">cost_history</code>, <code class="tool">cost_meters</code>, <code class="tool">price_alternatives</code>, <code class="tool">commitments</code>, <code class="tool">advisor_items</code>, <code class="tool">paid_features</code></td></tr>
+<tr><th scope="row">Recall</th><td><code class="tool">recall_lessons</code>, <code class="tool">recall_knowledge</code>, <code class="tool">recall_open_questions</code></td></tr>
+</tbody></table></div>
+
+<h3>What code checks in an answer</h3>
+<ul>
+<li>Every number that an agent cites has to equal a number that a tool returned in the same run. An entry that differs is thrown away, and so is the claim that rests on it.</li>
+<li>A claim of no usage stands only when the cited measurement had a value on at least 20 of the last 30 days and is nil. A 30-day total of 2,900 followed by a one-day total of 0 does not make a resource idle.</li>
+<li>A handle that no tool gave is dropped, and so is a finding with no verified handle.</li>
+<li>Resource names, tags and text that somebody wrote about a resource never enter a tool answer. A resource is a handle such as <code>r1</code>, with a meaning in one run only. A check against the real estate found none of 643 real names and tag values in any answer.</li>
+<li>A lock, a keep tag, a resource that is too new, a group that a platform manages or a guard that cannot be read leaves the resource out of the finding.</li>
+<li>A finding is proposed only when no guard is on, the Skeptic agrees, the confidence is at least 0.7 and code confirmed at least one measurement that the finding rests on. Any other finding goes to a person.</li>
+</ul>
+
+<h2 id="price">3 Price</h2>
+<p>Code works out the saving from the bill lines that a finding names. The figure is a month at the rate of the last 7 days. An agent never writes a figure, and a figure about money in an agent's text is removed.</p>
+<p>A saving that rests on the bill is said as "could save about" until the bill after the change confirms it. A figure that rests on an assumption says so. Azure Advisor's own estimate is shown as Advisor's estimate. Every cost recommendation of Azure Advisor is shown, and a finding of the agents and an Advisor item about the same resource are one decision.</p>
+
+<h2 id="ask">4 Ask</h2>
+<p>A finding that a person can act on becomes one request. The request is built once, as a decision brief, and a web page, an e-mail letter and a Teams card render it, so that the three agree. It states what changes, the saving and what it rests on, what was checked again, what could go wrong, how to undo it and the evidence. See <a href="example.html">an example</a>.</p>
+<ul>
+<li><strong>Who is asked.</strong> The people who may approve are one list in the settings of the app, each with a role: owner, approver or ops. The owner of a resource is read from its tags and from the Activity Log, and the request shows what was read.</li>
+<li><strong>It never times out.</strong> A request that waits is passed on to the next person: the manager that Microsoft Entra names, or the contacts that a tag names. It stays visible until somebody answers.</li>
+<li><strong>The answers.</strong> A person can approve, decline with a reason, say that the resource is not theirs, ask or tell something, or decide later.</li>
+<li><strong>How it arrives.</strong> The web page is behind Microsoft Entra sign-in. One shared mailbox sends the letters through Microsoft Graph. A Teams card goes on a private queue, and a Power Automate flow posts it. A second way, through a bot that only sends, is built and off by default.</li>
+<li><strong>Attention.</strong> A person sets quiet hours, a weekly budget of letters and the channel. An approval letter is the one kind that no budget holds.</li>
+</ul>
+
+<h2 id="change">5 Approve and change</h2>
+<ol>
+<li>The person presses the button that names the change, for example "Delete the private endpoint". A change that cannot be undone asks once more first.</li>
+<li>The page sends the person to Microsoft Entra to sign in to Azure Resource Manager. The sign-in is silent while the person's session meets the tenant's policies.</li>
+<li>The app checks the one-time state of the request, redeems the code and checks the token: issuer, expiry, tenant, client, nonce, and that the person is the one who is signed in to the app.</li>
+<li>With the person's own token the app reads the resource again and checks every precondition again. For a delete: it still exists, it is in the same resource group, it has no lock and it carries no do-not-touch note.</li>
+<li>The app makes the change once and reads until Azure shows the result. Azure checks the person's own rights. If the person may not make the change, Azure refuses it.</li>
+</ol>
+<p>The change is made with the approver's own rights. The token is held in memory for this one request and is not stored.</p>
+<p>For a larger change an owner can require two people: the first confirms the plan, and a different approver approves it and signs in. A person with the role ops can pause all activity, the changes or the messages on the pause page.</p>
+
+<h2 id="measure">6 Check and measure</h2>
+<p>Two checks follow a change. First the app reads the resource again: after a delete it has to be gone. Then, from the third day after the change, code reads the cost lines of the resource's scope. A saving counts as measured only when the bill confirms it and the resource is still gone on the day that the bill is read. A resource that a person deleted by hand is seen as gone and is never counted.</p>
+<p>A request that only advises can be answered "Worth acting on". When Meternaut can make the change, that answer leads to the request of the change. For 120 days after the answer, a later look reads whether the resource is still there, gone or back.</p>
+
+<h2 id="learn">7 Learn</h2>
+<p>Closed requests become lessons: counts of how people answered earlier proposals about a kind of resource. The Investigator reads them with <code>recall_lessons</code>. The claims of the Scholar about how Azure bills are kept the same way and are read with <code>recall_knowledge</code>.</p>
+<p>Whether this improves proposals is not proved. The <a href="status.html#learning">status page</a> says what the check showed.</p>

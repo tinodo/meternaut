@@ -1,0 +1,154 @@
+title: Install
+description: What Meternaut needs, the one manual bootstrap step, the actions of the Hub workflow, the access to grant and how to check each step.
+---
+<h1>Install</h1>
+<p class="lead">Meternaut is deployed into one Azure subscription by a GitHub Actions workflow, the Hub. This page lists what you need, the one manual step, the actions of the Hub, the access to grant and how to check each step.</p>
+
+<div class="notice warning">
+<p class="notice-title">Installed on one estate so far</p>
+<p>Meternaut has been installed on one estate, which grew in steps. A first install on an empty estate has not been run. The descriptions of the actions show a dependency that such an install has to resolve: <code class="action">cases</code> needs the AI Gateway first, the gateway needs <code class="action">foundry</code> and <code class="action">operator</code>, and those need what <code class="action">cases</code> makes, its identity and its control queue. Read <a href="https://github.com/tinodo/meternaut/blob/main/environment/BOOTSTRAP.md">BOOTSTRAP.md</a> for the exact commands before you start, and expect to adapt the order.</p>
+</div>
+
+<ul class="toc">
+<li><a href="#need">What you need</a></li>
+<li><a href="#bootstrap">1 Bootstrap</a></li>
+<li><a href="#settings">2 Secrets and variables</a></li>
+<li><a href="#actions">3 The actions</a></li>
+<li><a href="#access">4 Access</a></li>
+<li><a href="#people">5 Sign-in and mail</a></li>
+<li><a href="#check">6 Check it</a></li>
+<li><a href="#teams">Teams</a></li>
+<li><a href="#remove">Remove it</a></li>
+</ul>
+
+<h2 id="need">What you need</h2>
+<div class="table-wrap"><table>
+<caption>Prerequisites</caption>
+<thead><tr><th scope="col">Need</th><th scope="col">Why</th></tr></thead>
+<tbody>
+<tr><th scope="row">An Azure subscription for the project, and a person who may create resource groups and a managed identity in it and assign roles on one resource group</th><td>The bootstrap makes the deploy identity and its rights. An identity cannot create itself.</td></tr>
+<tr><th scope="row">An Azure landing zone: a policy that registers every private endpoint in the central private DNS zones, and a network manager that connects new virtual networks</th><td>Meternaut creates no private DNS zone, no link to one and no peering.</td></tr>
+<tr><th scope="row">A free address range of 24 bits, its first range of 27 bits for private endpoints, and the DNS server of the landing zone</th><td>The network that the project builds.</td></tr>
+<tr><th scope="row">The resource providers that the templates use, registered in the subscription</th><td>The deploy identity cannot register a provider.</td></tr>
+<tr><th scope="row">Quota in the region for the models in <code class="path">environment/models.json</code></th><td>The agents need them. The deploy identity cannot read quota, so a shortage shows at the first deployment.</td></tr>
+<tr><th scope="row">A GitHub repository of your own, a fork of this one, with GitHub Actions on</th><td>The Hub runs in it and signs in to Azure with OpenID Connect. No credential is stored.</td></tr>
+<tr><th scope="row">A person who may administer Microsoft Entra, and one who may administer Exchange Online</th><td>The app registration for the sign-in and the shared mailbox that sends the letters.</td></tr>
+<tr><th scope="row">A person who may assign roles at the tenant root management group, or at each subscription that the Watch reads</th><td>Meternaut's own read access to the estate.</td></tr>
+</tbody></table></div>
+<p>The guard of the Hub names the GitHub account that may start it: <code>github.actor == 'tinodo'</code>. In a fork, change it to your account in <code class="path">.github/workflows/deploy-hub.yml</code>, <code class="path">.github/workflows/checks.yml</code>, <code class="path">tools/workflow-lint.py</code> and the tests that pin it.</p>
+
+<h2 id="bootstrap">1 Bootstrap, once</h2>
+<p>A person who owns the subscription runs these commands once, signed in to Azure and to GitHub as themselves. They make two resource groups, the deploy identity, its one federated credential and its rights on the project's group only, and the GitHub environment <code>hub</code>, which accepts a deployment from <code>main</code> alone. Fill in the values at the top.</p>
+<pre class="file" role="region" aria-label="Commands of the bootstrap" tabindex="0"><code>$sub      = '&lt;id of the subscription for the project&gt;'
+$owner    = '&lt;an address that gets the budget alerts&gt;'
+$vnet     = '&lt;a free /24 for the network&gt;'
+$subnet   = '&lt;the first /27 of it, for private endpoints&gt;'
+$dns      = '&lt;the DNS server of the landing zone&gt;'
+$region   = '&lt;region&gt;'
+$repo     = '&lt;your account&gt;/meternaut'
+$idGroup  = 'meternaut-bootstrap-rg'
+$hubGroup = 'meternaut-rg'
+$uami     = 'meternaut-deploy-uami'
+
+# 1 Two resource groups: one for the identity, one for the project's resources
+az group create --subscription $sub --name $idGroup  --location $region
+az group create --subscription $sub --name $hubGroup --location $region
+
+# 2 The deploy identity
+az identity create --subscription $sub --resource-group $idGroup --name $uami --location $region
+$principal = az identity show --subscription $sub --resource-group $idGroup --name $uami --query principalId --output tsv
+$client    = az identity show --subscription $sub --resource-group $idGroup --name $uami --query clientId --output tsv
+
+# 3 The credential: only a job bound to the GitHub environment "hub" gets a token that Azure accepts
+$prefix = (gh api "repos/$repo/actions/oidc/customization/sub" | ConvertFrom-Json).sub_claim_prefix
+az identity federated-credential create --subscription $sub --resource-group $idGroup --identity-name $uami --name github-hub `
+  --issuer https://token.actions.githubusercontent.com --subject "${prefix}:environment:hub" --audiences api://AzureADTokenExchange
+
+# 4 The rights, on the project's group only
+$scope = "/subscriptions/$sub/resourceGroups/$hubGroup"
+az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Contributor' --scope $scope
+# Role Based Access Control Administrator, limited by a condition to the roles that the templates give:
+# the condition is in environment/BOOTSTRAP.md, step 4
+
+# 5 The GitHub environment "hub": a deployment from main alone
+gh api -X PUT "repos/$repo/environments/hub" -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+gh api -X POST "repos/$repo/environments/hub/deployment-branch-policies" -f name=main -f type=branch</code></pre>
+<p>The same page has the complete commands, including the condition of step 4 and how to read the result back: <a href="https://github.com/tinodo/meternaut/blob/main/environment/BOOTSTRAP.md#the-commands">BOOTSTRAP.md, The commands</a>. The repository's list of allowed actions also has to hold <code>azure/login</code>, at the full commit that <code class="path">.github/workflows/deploy-hub.yml</code> names.</p>
+
+<h2 id="settings">2 Secrets and variables of the environment</h2>
+<p>Set them on the environment <code>hub</code> and nowhere else. The log of a public repository is public. GitHub masks a secret in it and does not mask a variable, so every identifier of the estate is a secret, although none of them is a credential.</p>
+<div class="table-wrap"><table>
+<caption>Secrets of the environment hub</caption>
+<thead><tr><th scope="col">Secret</th><th scope="col">What it holds</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="secret">AZURE_CLIENT_ID</code>, <code class="secret">AZURE_TENANT_ID</code>, <code class="secret">AZURE_SUBSCRIPTION_ID</code></th><td>The deploy identity, the tenant and the subscription.</td></tr>
+<tr><th scope="row"><code class="secret">ENV_VNET_PREFIX</code>, <code class="secret">ENV_PE_SUBNET_PREFIX</code>, <code class="secret">ENV_DNS_SERVERS</code></th><td>The address range, its first range of 27 bits for private endpoints, and the DNS server.</td></tr>
+<tr><th scope="row"><code class="secret">ENV_OWNER</code>, <code class="secret">ENV_ALERT_EMAILS</code></th><td>The address of the owner of the resources, and the addresses that get the budget alerts.</td></tr>
+<tr><th scope="row"><code class="secret">CONSOLE_APP_CLIENT_ID</code>, <code class="secret">CONSOLE_PEOPLE</code>, <code class="secret">MAIL_SENDER</code></th><td>The sign-in app, the people who may use the console (object id, name, roles and the address for letters), and the shared mailbox that sends letters.</td></tr>
+<tr><th scope="row"><code class="secret">CONSOLE_HOST_NAME</code>, <code class="secret">DRIFT_ACCEPTED_EXEMPTIONS</code>, <code class="secret">DRIFT_ACCEPTED_DENY</code>, <code class="secret">TEAMS_BOT_APP_ID</code>, <code class="secret">REAL_CHANGE_SCOPES</code></th><td>Optional. The host name of a gateway in front of the console, what the drift check accepts, the Teams bot, and the resource groups of real resources in which a real change may be made. Unset, <code>REAL_CHANGE_SCOPES</code> lists none.</td></tr>
+</tbody></table></div>
+<p>The variables are plain configuration: <code>ENV_RESOURCE_GROUP</code>, <code>ENV_LOCATION</code> and <code>ENV_BUDGET_AMOUNT</code>. Optional: <code>TEAMS_DELIVERY</code> (<code>queue</code> or <code>bot</code>), <code>STUDY</code> (<code>on</code> or <code>off</code>) and <code>ESCALATE_TO</code> (<code>contacts</code> or <code>managers</code>).</p>
+
+<h2 id="actions">3 The actions of the Hub</h2>
+<p>Start the Hub from the Actions tab (Hub, Run workflow) or with <code>gh workflow run deploy-hub.yml --ref main -f action=what-if</code>. Every run starts by asking GitHub, read only, whether the checks passed for the exact commit, and stops when they did not. The Hub starts by hand and by nothing else.</p>
+<div class="table-wrap"><table>
+<caption>The actions that build and check an installation, in the order that they ran on the pilot estate</caption>
+<thead><tr><th scope="col">Action</th><th scope="col">What it does</th><th scope="col">Needs first</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="action">what-if</code></th><td>Shows what the next steps would change.</td><td>The bootstrap</td></tr>
+<tr><th scope="row"><code class="action">model-side</code></th><td>The virtual network with its subnets, and the budget.</td><td>The bootstrap</td></tr>
+<tr><th scope="row"><code class="action">base</code></th><td>A Log Analytics workspace, an Application Insights component and a storage account. The storage account has private endpoints, no key and no public network access.</td><td><code class="action">model-side</code></td></tr>
+<tr><th scope="row"><code class="action">cases</code></th><td>The function app that serves the web pages and runs the Watch, with its identities, its control queue and the History workbook. It publishes its code from inside the network.</td><td><code class="action">base</code>, the AI Gateway, and the Operator for the publish</td></tr>
+<tr><th scope="row"><code class="action">operator</code></th><td>The executor that works inside the network for what the workflow cannot do from outside: an identity, the subnet of its container groups and two roles.</td><td><code class="action">base</code>, <code class="action">cases</code></td></tr>
+<tr><th scope="row"><code class="action">foundry</code></th><td>The Foundry resource of the agents: a project, the models, a guardrail, a private endpoint and a connection for traces, with no key.</td><td><code class="action">base</code> and one run of <code class="action">cases</code></td></tr>
+<tr><th scope="row"><code class="action">aigateway</code></th><td>The AI Gateway of Azure, through which every model call goes: its subnet, the gateway, an alias and content safety for each model, and the roles. Its front door is public. The action stops at its first step unless the input <code>public_ai_gateway_requested</code> is set.</td><td><code class="action">foundry</code>, <code class="action">operator</code></td></tr>
+<tr><th scope="row"><code class="action">aigateway-check</code></th><td>Calls each alias once with the Operator's token, once without a token and once with a wrong alias.</td><td><code class="action">aigateway</code>, and about ten minutes, because a new role takes that long</td></tr>
+<tr><th scope="row"><code class="action">agents-ready</code></th><td>Makes the stored version of each of the three agents from the lock file.</td><td><code class="action">operator</code>, <code class="action">cases</code></td></tr>
+<tr><th scope="row"><code class="action">cases-run</code></th><td>Starts one Watch through the control queue and reads its History.</td><td><code class="action">operator</code></td></tr>
+<tr><th scope="row"><code class="action">loop-check</code></th><td>Knocks at the front door without a sign-in and passes only when nobody gets a page.</td><td><code class="action">cases</code></td></tr>
+<tr><th scope="row"><code class="action">plant</code></th><td>Makes waste of Meternaut's own in the project's group, so that the whole loop can be shown on something that belongs to nobody else.</td><td>The bootstrap</td></tr>
+<tr><th scope="row"><code class="action">governance</code></th><td>The policy, the alerts and a workbook of the AI security.</td><td><code class="action">cases</code>, <code class="action">foundry</code>, <code class="action">operator</code></td></tr>
+<tr><th scope="row"><code class="action">drift-check</code></th><td>Reads Azure and says PASS, FAIL or UNKNOWN for each control of the AI security.</td><td>None</td></tr>
+</tbody></table></div>
+<p>The order of a release is <code class="action">cases</code>, <code class="action">agents-ready</code>, <code class="action">foundry-evals</code> on the exact version, then <code class="action">cases-run</code>.</p>
+<h3>Three hand steps</h3>
+<p>The deploy identity may assign only the roles on a list, and only to a service principal. Three actions need a role that is not on the list yet, and a person adds it to the condition of the identity by hand first: <code class="action">foundry</code> (Foundry User), <code class="action">operator</code> (Reader) and <code class="action">aigateway</code> (AI Gateway Models User). Each has a section with the commands in BOOTSTRAP.md that reads the assignment, adds one role id, shows the difference and reads it back.</p>
+
+<h2 id="access">4 The access that Meternaut needs</h2>
+<p>Meternaut's own identity is the system-assigned identity of the function app. It holds two read roles on the estate.</p>
+<div class="table-wrap"><table>
+<caption>Roles of the cases app on the estate</caption>
+<thead><tr><th scope="col">Id</th><th scope="col">Role</th><th scope="col">Where</th><th scope="col">What it lets the Watch read</th></tr></thead>
+<tbody>
+<tr><th scope="row">R1</th><td>Reader</td><td>The tenant root management group, or each subscription</td><td>Subscriptions, resources, tags, management locks, Azure Advisor's cost recommendations, metrics, and what Log Analytics workspaces hold: tables, saved searches and rules.</td></tr>
+<tr><th scope="row">R2</th><td>Cost Management Reader</td><td>The same place</td><td>The cost lines of every resource, the cost by service and by day, the price sheet, and the recommendations of reservations and savings plans.</td></tr>
+</tbody></table></div>
+<p>Four more reads are not Azure roles of a subscription, so a person gives them if the estate needs them: the billing accounts (T1), the reservation orders (T2), the savings plan orders (T3) and the directory profile of a person and their manager (T4, the Microsoft Graph permission <code>User.Read.All</code> with admin consent). Until they are given the app says that a part is not visible with this access.</p>
+<p>The installer refuses to run in a pipeline. Without <code>--apply</code> it only reports:</p>
+<pre class="file" role="region" aria-label="Commands that grant the access" tabindex="0"><code>python tools/access-requirements.py check
+python tools/access-requirements.py grant --estate /providers/Microsoft.Management/managementGroups/&lt;the id of the group&gt; --only R1,R2
+python tools/access-requirements.py grant --estate /providers/Microsoft.Management/managementGroups/&lt;the id of the group&gt; --only R1,R2 --apply</code></pre>
+<p>The second command is a dry run that prints the exact commands. The third assigns the roles with your own sign-in, and <code>check</code> reads them back.</p>
+
+<h2 id="people">5 Sign-in and mail</h2>
+<p>Each of these runs once, as a person who owns the place, with that person's own sign-in. Without <code>--apply</code> a tool only reports, and it refuses to run in a pipeline.</p>
+<ul>
+<li><code class="path">tools/entra-setup.py</code> makes the app registration for the sign-in. It holds no secret and no certificate. It has the one delegated permission to use Azure as the signed-in person, an administrator's consent where the tenant requires it, the return address of the approval and the people who may sign in.</li>
+<li><code class="path">tools/exchange-setup.py</code> makes the shared mailbox that sends the letters, and the one right to send as that mailbox only, for the identity of the cases app.</li>
+<li>Then set <code class="secret">CONSOLE_APP_CLIENT_ID</code>, <code class="secret">CONSOLE_PEOPLE</code> and <code class="secret">MAIL_SENDER</code> on the environment, and run <code class="action">cases</code> again so that the platform's sign-in is switched on.</li>
+</ul>
+
+<h2 id="check">6 Check it</h2>
+<ol>
+<li>Run <code class="action">what-if</code>. It shows what the next steps would change.</li>
+<li>Run <code class="action">loop-check</code>. It passes only when nobody gets a page without signing in, and a forged sign-in header opens nothing.</li>
+<li>Run <code class="action">cases-run</code>. It starts one Watch and prints its History: the subscriptions that it read, the leads that it found and how long it took.</li>
+<li>Open the console and sign in. The Operations page shows the latest runs, the kill switch and what Meternaut may change in Azure.</li>
+<li>Run <code class="action">plant</code> to make test waste, and answer the request that follows. The first approvals can touch only resources that nobody else owns.</li>
+</ol>
+
+<h2 id="teams">Teams cards</h2>
+<p>A card goes on a private queue, and a Power Automate flow posts it. The Hub action <code class="action">powerplatform</code> makes the Azure side: a delegated subnet and an enterprise policy for virtual network support. <code class="path">tools/powerplatform.py</code> and <code class="path">tools/powerplatform-pack.py</code> set up the Power Platform side. <a href="https://github.com/tinodo/meternaut/blob/main/docs/proposals/19-teams-cards-through-power-automate.md">Proposal 19</a> lists each step by hand, in order. A second way, through a bot that only sends, is built and off by default: <a href="https://github.com/tinodo/meternaut/blob/main/docs/proposals/20-teams-cards-through-a-bot.md">proposal 20</a>.</p>
+
+<h2 id="remove">Remove it</h2>
+<p>No Hub action removes an installation. Delete the project's resource group, which takes the network, the base, the apps and the budget with it, and the bootstrap group with the identity and its credential. Remove the grants with <code class="path">tools/access-requirements.py</code> (<code>offboard</code>, built and not yet run against a real estate), and delete the secrets and variables of the environment <code>hub</code>.</p>

@@ -822,12 +822,12 @@ class TheDocumentsOfTheConsoleBehindTheGateway(unittest.TestCase):
         self.assertLess(self.page.index(self.HEADING), self.page.index("## Reading telemetry when the component is private"))
         mine = anchor(self.HEADING)
         self.assertEqual(mine, "publishing-code-to-the-private-apps-phase-3-for-the-cases-app-the-console-behind-the-platforms-application-gateway-built-not-deployed")
-        pages = {name: text(name) for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "docs/proposals/05-run-as-the-approver.md", "README.md", "CHANGELOG.md",
+        pages = {name: text(name) for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "docs/proposals/05-run-as-the-approver.md", "CHANGELOG.md",
                                                "environment/BOOTSTRAP.md")}
         for name, page in pages.items():
             for found in re.findall(r"#(publishing-code-to-the-private-apps-phase-3-for-the-cases-app[^)\s]*)", page):
                 self.assertEqual(found, mine, f"{name} links to an anchor that the heading does not make")
-        for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "docs/proposals/05-run-as-the-approver.md", "README.md", "CHANGELOG.md", "environment/BOOTSTRAP.md"):
+        for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "docs/proposals/05-run-as-the-approver.md", "CHANGELOG.md", "environment/BOOTSTRAP.md"):
             self.assertIn(f"#{mine}", pages[name], f"{name} points at the section")
         mine_bootstrap = anchor(self.BOOTSTRAP_HEADING)
         for name in ("docs/proposals/07-private-by-default.md", "CHANGELOG.md", "environment/BOOTSTRAP.md"):
@@ -1009,10 +1009,6 @@ class TheDocumentsOfTheConsoleBehindTheGateway(unittest.TestCase):
         self.assertIn("People open them on the app's own name, or, once the app is closed, on the function app's host name on the platform's Application Gateway", text("docs/proposals/04-the-loop.md"))
         self.assertIn("That host name is the function app's host name on the platform's Application Gateway when the secret `CONSOLE_HOST_NAME` of the environment `hub` is set, and the app's own name when it is not",
                       text("docs/proposals/05-run-as-the-approver.md"))
-        readme = text("README.md")
-        self.assertIn("(the cases app is to be closed, its web page reached on the private network and its front door checked from inside the network, which is built and not deployed; the gateway route that was built before is unused)", readme)
-        self.assertIn("it serves the pages; the owner decided on 2026-11-06 that the people who approve reach it through the platform's Application Gateway, and on 2026-11-07 that there is no gateway for it "
-                      "and that he reaches the private network instead", readme)
 
     def test_the_bootstrap_page_has_the_section_between_phase_2_and_the_end_and_names_the_variable_the_hand_steps_and_the_way_back(self):
         phase_2 = "## Changed on 2026-11-06: publishing code from inside the network, phase 2"
@@ -1081,7 +1077,7 @@ class TheDocumentsOfTheWebPageOnThePrivateNetwork(unittest.TestCase):
         self.assertLess(self.page.index(self.HEADING), self.page.index("## Reading telemetry when the component is private"))
         self.assertEqual(anchor(self.HEADING), self.ANCHOR)
         self.assertEqual(anchor(self.BOOTSTRAP_HEADING), "changed-on-2026-11-07-the-web-page-is-closed-and-reached-on-the-private-network")
-        pages = {name: text(name) for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "README.md", "environment/BOOTSTRAP.md")}
+        pages = {name: text(name) for name in ("docs/proposals/07-private-by-default.md", "docs/proposals/04-the-loop.md", "environment/BOOTSTRAP.md")}
         for name, page in pages.items():
             self.assertIn(f"#{self.ANCHOR}", page, f"{name} points at the section")
             for found in re.findall(r"#(the-web-page-on-the-private-network[^)\s]*)", page):

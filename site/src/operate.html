@@ -1,0 +1,59 @@
+title: Operate
+description: Who can do what in the console, when the Watch runs, the settings that change its behaviour, the kill switch and what Meternaut costs to run.
+---
+<h1>Operate</h1>
+<p class="lead">Day-to-day use: who can do what, when the Watch runs, the settings that change its behaviour, the kill switch and what Meternaut costs to run.</p>
+
+<h2 id="people">People and roles</h2>
+<p>The people who may use the console are one list in the settings of the app, <code class="secret">CONSOLE_PEOPLE</code>: object id, name, roles and the address that letters go to. A person who is not on the list sees nothing, and no letter goes to an address that is not on it. The platform's sign-in tells the app who someone is. A form field, a link or a cookie never does.</p>
+<div class="table-wrap"><table>
+<caption>The roles</caption>
+<thead><tr><th scope="col">Role</th><th scope="col">What it allows</th></tr></thead>
+<tbody>
+<tr><th scope="row">approver</th><td>Approves a change. The approval records the person, and the change runs with that person's own Azure rights. Answers advice, as the owner does.</td></tr>
+<tr><th scope="row">owner</th><td>Answers advice. Reads Savings found, What the AI looked at and the standing permissions. The only role that changes the rule that makes a larger change need two people.</td></tr>
+<tr><th scope="row">ops</th><td>The platform team. Reads the runs, Savings found and What the AI looked at, and pulls the switches of the kill switch.</td></tr>
+</tbody></table></div>
+<p>Everyone on the list reads the History and manages their own settings, notes and decisions. A person cannot approve for somebody else, and cannot approve a request that is not open or has changed since it was made.</p>
+
+<h2 id="watch">The Watch</h2>
+<ul>
+<li><strong>When it runs.</strong> On a daily timer, and when a message is put in the control queue. The Hub action <code class="action">cases-run</code> puts one there. A redelivery of the message never runs a Watch again.</li>
+<li><strong>The investigation.</strong> The agents investigate every seven days, counted from the last run that investigated (<code class="setting">INVESTIGATE_EVERY_DAYS</code>). A run that a person starts always investigates.</li>
+<li><strong>A large estate.</strong> The Watch reads the subscription of the approval loop first, then the others in the order of their ids, and stops starting new subscriptions when 60 percent of the run's time for reading is used. The History says which subscriptions were not read. The run does not fail.</li>
+<li><strong>Where to look.</strong> The Operations page lists every run of the search and every case that the runs looked at, newest first. The History workbook in Azure Monitor has the lines of each run.</li>
+</ul>
+
+<h2 id="settings">Settings that change its behaviour</h2>
+<div class="table-wrap"><table>
+<caption>Settings of the app and of the environment</caption>
+<thead><tr><th scope="col">Setting</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code class="setting">SCOPE_ALL_SUBSCRIPTIONS</code></th><td>On: the Watch reads every subscription that its identity can read. The parameter builder of the Hub sets it.</td></tr>
+<tr><th scope="row"><code class="setting">SCOPE_SUBSCRIPTIONS</code></th><td>A list of subscription ids. The Watch reads it when the list of readable subscriptions cannot be had, and it is the only list while <code>SCOPE_ALL_SUBSCRIPTIONS</code> is off.</td></tr>
+<tr><th scope="row"><code class="setting">INVESTIGATE_EVERY_DAYS</code></th><td>The days between two investigations that the timer starts.</td></tr>
+<tr><th scope="row"><code class="setting">INVESTIGATE_BEATS</code></th><td>How many parts the investigation cuts the estate into. With 1 there is one session over the whole estate.</td></tr>
+<tr><th scope="row"><code class="setting">STUDY</code></th><td><code>on</code> or <code>off</code>. Whether the Scholar reads Microsoft's documentation about the kinds of resource in the estate.</td></tr>
+<tr><th scope="row"><code class="setting">TEAMS_DELIVERY</code></th><td><code>queue</code> or <code>bot</code>. How a Teams card reaches Teams.</td></tr>
+<tr><th scope="row"><code class="setting">ESCALATE_TO</code></th><td><code>contacts</code> or <code>managers</code>. Whom a request that waits is passed on to after the people it was made for.</td></tr>
+</tbody></table></div>
+
+<h2 id="switch">The kill switch</h2>
+<p>The page of the kill switch has three switches: <code>all</code>, <code>changes</code> and <code>messages</code>. Pulling one stops the work that is written under its name. Pulling <code>changes</code> stops an approval at the press, at the return from the sign-in and right before the delete, so an approval that is in the middle of its sign-in stops. A change that was already sent to Azure is not recalled. A switch that cannot be read counts as pulled. Only the last change of each switch is kept, with the person, the time and the reason.</p>
+
+<h2 id="people-asked">What people can set for themselves</h2>
+<ul>
+<li>The channel: e-mail or Teams.</li>
+<li>Quiet hours, in a time zone of their own. Inside them no letter and no Teams card is sent, whatever its kind, and nothing overrides that.</li>
+<li>A weekly budget of letters. An approval letter is the one kind that no budget holds, because a request that waits for an answer has to reach its approver.</li>
+<li>Notes about a resource, among them the do-not-touch note that every change checks again.</li>
+</ul>
+
+<h2 id="cost">What it costs to run</h2>
+<ul>
+<li>On the pilot estate Meternaut itself cost about $100 in November 2026.</li>
+<li>A Watch of eight beats costs about $0.80 to $4.00 in model calls through the AI Gateway.</li>
+<li>The function app runs on Flex Consumption, which scales to zero. The Basic plan, which is always on, costs about $13 a month.</li>
+<li>The action <code class="action">model-side</code> makes a budget with alerts. The amount is the variable <code>ENV_BUDGET_AMOUNT</code>.</li>
+</ul>
+<p>The cost model of the design is a calculation at list prices and not a measurement: <a href="https://github.com/tinodo/meternaut/blob/main/docs/design/10-cost-and-finops.md">cost and FinOps</a>.</p>

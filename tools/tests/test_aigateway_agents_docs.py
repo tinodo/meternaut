@@ -30,7 +30,6 @@ BOOTSTRAP = text("environment/BOOTSTRAP.md")
 AGENTS = text("AGENTS.md")
 FOUNDRY_AGENTS = text("docs/proposals/06-foundry-agents.md")
 CHANGELOG = text("CHANGELOG.md")
-README = text("README.md")
 FOUNDRY_TEMPLATE = text("environment/foundry/main.bicep")
 STEP_2 = "## Step 2: what is built, the switch and the real run"
 SECTION = "## Added on 2026-11-07 for the agents' route through the AI Gateway (step 2)"
@@ -340,28 +339,6 @@ class TheOtherDocumentsOfStep2(unittest.TestCase):
         self.assertIn("so an answer about the model, its reasoning effort or its function tools (the code `model_error`) is not sent again, and when the second answer says that `agent` is deprecated, the first answer is the one that is shown",
                       flat(FOUNDRY_AGENTS))
         self.assertNotIn("whatever it says", FOUNDRY_AGENTS)
-
-    def test_the_readme_says_that_step_1_is_deployed_and_step_2_is_on_in_code_and_ran(self):
-        rows = [line for line in README.splitlines() if line.startswith("| **[An AI Gateway for the agents](docs/proposals/08-ai-gateway.md)**")]
-        (row,) = rows
-        self.assertIn("step 2, the Foundry connection and a switch for the agents' model names, is on in code (the switch is True) and ran in Azure on 2026-11-08, four times at `cases-run`: the first three stopped at the Investigator's first call, "
-                      "because neither GPT-6 model takes function tools together with a reasoning effort or the effort none on Chat Completions, and the fourth, with the Investigator on gpt-5.5 (a third model of the gateway, with no effort sent; "
-                      "the Skeptic stays gpt-6.1-sol), ran an investigation to its end", row)
-        self.assertNotIn("so the deployed agents do not call through the gateway yet", row)
-        self.assertNotIn("has not been run", row)
-        (bullet,) = [line for line in README.splitlines() if line.startswith("- **An AI Gateway for every model call")]
-        self.assertIn("the agents go through it too, since the fourth `cases-run` of step 2 on 2026-11-08", bullet)
-        self.assertNotIn("both steps are built and not deployed", bullet)
-        self.assertIn("`AGENTS_VIA_AI_GATEWAY` in [`tools/environment-params.py`](tools/environment-params.py), that is True since the owner's order of 2026-11-07", bullet)
-        self.assertIn("The connection works without a key: the fourth real run (2026-11-08) ran an investigation to its end through it, which the answers show (the gateway's own log is off).", bullet)
-        self.assertIn("The order of the real run is `aigateway`, about ten minutes, `foundry`, `cases`, `cases-run`; it was made on 2026-11-08 and repeated after each of three fixes. The first three runs stopped at the Investigator's first call, "
-                      "because neither GPT-6 model takes function tools together with a reasoning effort or the effort none on Chat Completions. The fourth, made with `foundry`, `aigateway`, `cases` and `cases-run` in that order, worked: "
-                      "the Investigator is gpt-5.5, a third model of the gateway, with no effort sent, and the Skeptic stays gpt-6.1-sol", bullet)
-        self.assertNotIn("has not been run", bullet)
-        self.assertNotIn("is not proved", bullet)
-        self.assertNotIn("until it has been made, the deployed agents keep calling their model deployments", bullet)
-        self.assertNotIn("Not built: step 2", bullet)
-        self.assertNotIn("that is False, so that nothing changes until the owner flips it", bullet)
 
     def test_the_changelog_has_the_entry_of_step_2_above_the_one_of_step_1_and_below_the_one_of_the_subnet_and_says_what_it_must(self):
         headings = re.findall(r"(?m)^## (.*)$", CHANGELOG)

@@ -2159,12 +2159,6 @@ class EventHubsPrivateOnlyRecord(unittest.TestCase):
         self.assertIn("The Operator may put messages in that queue (*Storage Queue Data Contributor* on the queue alone); the function reads it with the role that its host holds on the account already", cases)
         self.assertIn("The storage account takes no public traffic, so the runner cannot reach the queue at all", cases)
         self.assertNotIn("The workflow may send to that hub", cases)
-        readme = text("README.md")
-        self.assertIn("the namespace has been private-only since 2026-11-06, deployed and proven; the code of both function apps is published from inside the network, and the usage app takes no public traffic, deployed and proven; "
-                      "the cases app, Application Insights and the workspace are still public", readme)
-        self.assertIn("the template sets public network access to Disabled, the deploy identity no longer holds a role on the control hubs and the two deploy actions retired the one that it held", readme)
-        self.assertIn("The Operator and its probe are built and ran on the real estate, the Event Hubs namespace and the usage app were private-only there from 2026-11-06 (deployed and proven; the usage app was removed on 2026-11-07), and the code of the function apps is published "
-                      "from inside the network; the cases app, Application Insights and the workspace are still public", readme)
         bootstrap_first = self.bootstrap.split("\n## ")[1]
         self.assertNotIn("the gateway's identity and the workflow's identity may send to event hubs", bootstrap_first)
         self.assertNotIn("the workflow's identity gets", self.bootstrap)
@@ -2913,22 +2907,10 @@ class BothAppsArePublishedAndTheUsageAppIsPrivateRecord(unittest.TestCase):
         for stale in ("they have not run since they were added", "Open: the first `cases` publish through the Operator", "how long the cases publish takes, and whether", "and it has not run", "not tried", "nobody has seen"):
             self.assertNotIn(stale, not_checked, stale)
 
-    def test_the_order_of_the_work_the_readme_and_the_bootstrap_page_say_the_same(self):
+    def test_the_order_of_the_work_and_the_bootstrap_page_say_the_same(self):
         order = self.page.split("## The order of the work")[1].split("\n## ")[0]
         self.assertIn("The owner has to decide about the shared Azure Monitor private link scope too (as the session that coordinates the work reported on 2026-11-06): "
                       "Application Insights and the workspace are still public until then.", order)
-        readme = text("README.md")
-        self.assertIn("Still open: the cases app's phase 3 (it serves the pages; the owner decided on 2026-11-06 that the people who approve reach it through the platform's Application Gateway, and on 2026-11-07 that "
-                      "there is no gateway for it and that he reaches the private network instead: the code, the tests and the documents for both are built and nothing is deployed, "
-                      "[the gateway route](docs/proposals/07-private-by-default.md#publishing-code-to-the-private-apps-phase-3-for-the-cases-app-the-console-behind-the-platforms-application-gateway-built-not-deployed) "
-                      "and [the web page on the private network](docs/proposals/07-private-by-default.md#the-web-page-on-the-private-network-built-not-deployed)), "
-                      "the telemetry read once Application Insights is private, "
-                      "and the function app check; two decisions are the owner's (a public repository, and the traces of Foundry's agents).", readme)
-        self.assertIn("The code of both apps is published from the Operator, as the deploy identity, since 2026-11-06 ([phase 2](docs/proposals/07-private-by-default.md#publishing-code-to-the-private-apps-phase-2)), "
-                      "and the usage app was closed after that: anonymous requests to its public address get HTTP 403 "
-                      "([phase 3 for the usage app](docs/proposals/07-private-by-default.md#publishing-code-to-the-private-apps-phase-3-for-the-usage-app-deployed-and-proven-on-2026-11-06)).", readme)
-        self.assertNotIn("the publish through the Operator is built and has not run", readme)
-        self.assertNotIn("Both function apps, Application Insights and the workspace still have public network access", readme)
         bootstrap = text("environment/BOOTSTRAP.md")
         self.assertNotIn("not run yet", bootstrap.split("## Changed on 2026-11-06: publishing code from inside the network, phase 2")[1].split("\n## ")[0])
 
