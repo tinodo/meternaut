@@ -46,6 +46,7 @@ NAV = (
     ("/ops", "Operations", ("ops",)),
     ("/ops/savings", "Savings found", ("ops", "owner")),
     ("/ops/activity", "What the AI looked at", ("ops", "owner")),
+    ("/ops/learned", "What Meternaut has learned", ("ops", "owner")),
 )
 
 

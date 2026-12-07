@@ -17,7 +17,7 @@ description: What Meternaut finds, how it explains and asks, which changes it ca
 <dl class="facts">
 <dt>The whole estate</dt><dd>The Watch reads every subscription that its identity can read, with Azure Resource Graph, Cost Management, Azure Monitor and Azure Advisor.</dd>
 <dt>Waste nobody wrote a query for</dt><dd>The Investigator looks across the estate with generic read-only tools, starting from what costs most. On the pilot estate it found disconnected private endpoints without a hint.</dd>
-<dt>Advisor, compared</dt><dd>Every cost recommendation of Azure Advisor is shown. Code compares the findings of the agents with Advisor's list, and each decision is counted once.</dd>
+<dt>Advisor, compared</dt><dd>Every cost recommendation of Azure Advisor is shown. Code compares the findings of the agents with Advisor's list, and each decision is counted once. The page What Meternaut has learned lists, by kind of resource, what Advisor names that the agents did not find. Advisor's list is a check and is not an input of the agents.</dd>
 <dt>What a workspace takes in</dt><dd><code>data_volume</code>, <code>data_readers</code> and <code>data_writers</code> show, for each kind of data in a Log Analytics workspace, the billed volume, what reads it and what writes it. Meternaut can advise on what to filter.</dd>
 <dt>What depends on a resource</dt><dd>Before it asks for a delete of a private endpoint, it reads what its service says, the other endpoints to that service, its DNS records, what mentions its addresses, its traffic, who last changed it and which automation rewrites it. The result is a verdict with the facts that it rests on.</dd>
 <dt>Held findings</dt><dd>A guard holds back the request and not the finding: a lock, a keep tag, a resource that is too new, a group that a platform manages, or a lookup of who changed it that failed. The Savings found page lists them by reason.</dd>
@@ -72,8 +72,9 @@ description: What Meternaut finds, how it explains and asks, which changes it ca
 <tr><th scope="row">History</th><td>Everyone on the list</td><td>What a person decided, and what became of it.</td></tr>
 <tr><th scope="row">Settings and notes</th><td>Everyone on the list</td><td>The channel (e-mail or Teams), quiet hours, the weekly budget of letters, notes about a resource, and an export of the person's own data.</td></tr>
 <tr><th scope="row">Operations</th><td>ops</td><td>The latest runs of the Watch, what Meternaut may change in Azure, and the kill switch with three switches: all, changes and messages.</td></tr>
-<tr><th scope="row">Savings found</th><td>ops, owner</td><td>Every saving, added up by what became of it.</td></tr>
+<tr><th scope="row">Savings found</th><td>ops, owner</td><td>Every saving, added up by what became of it, and Azure Advisor's list against Meternaut's findings in counts and money.</td></tr>
 <tr><th scope="row">What the AI looked at</th><td>ops, owner</td><td>One record of each investigation, with counts and no resource names.</td></tr>
+<tr><th scope="row">What Meternaut has learned</th><td>ops, owner</td><td>The patterns that an AI stated and what became of each, what Azure Advisor names that Meternaut did not find, and what the owner prefers. Only the owner uses, stops or deletes a pattern.</td></tr>
 <tr><th scope="row">Two people</th><td>ops, owner</td><td>The rule that makes a larger change need two people. Only the owner changes it.</td></tr>
 </tbody></table></div>
 

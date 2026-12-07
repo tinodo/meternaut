@@ -472,14 +472,14 @@ class WhoMayOpenIt(unittest.TestCase):
     def test_the_page_is_in_the_navigation_of_ops_and_owner_only_and_marked_when_it_is_open(self):
         def names(oid):
             return [a.text() for a in self.console.get("/", oid=oid).root.find("nav").find_all("a")]
-        self.assertEqual(names(TINO), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at"])
-        self.assertEqual(names(OPS), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at"])
-        self.assertEqual(names(OWNER), ["Decisions", "History", "Settings", "Savings found", "What the AI looked at"])
+        self.assertEqual(names(TINO), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at", "What Meternaut has learned"])
+        self.assertEqual(names(OPS), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at", "What Meternaut has learned"])
+        self.assertEqual(names(OWNER), ["Decisions", "History", "Settings", "Savings found", "What the AI looked at", "What Meternaut has learned"])
         self.assertEqual(names(MAYA), ["Decisions", "History", "Settings"])
         reply = self.console.get(PATH, oid=OWNER)
         current = [a.text() for a in reply.root.find("nav").find_all("a") if a.attrs.get("aria-current") == "page"]
         self.assertEqual(current, ["Savings found"])
-        self.assertEqual([a.attrs["href"] for a in reply.root.find("nav").find_all("a")][-2:], [PATH, "/ops/activity"], "it comes just before What the AI looked at")
+        self.assertEqual([a.attrs["href"] for a in reply.root.find("nav").find_all("a")][-3:], [PATH, "/ops/activity", "/ops/learned"], "it comes just before What the AI looked at, and What Meternaut has learned is the last")
 
     def test_the_operations_page_links_to_it_beside_every_run_and_every_finding(self):
         links = self.console.get("/ops", oid=OPS).links()
@@ -532,6 +532,55 @@ class TheSavingsOfAzureAdvisor(unittest.TestCase):
         self.assertIn("$120", row["Saving a year"], "Advisor's figure for the finding that has none of its own: 10 a month")
         self.assertNotIn("$480", row["Saving a year"])
         self.assertNotIn("$840", row["Saving a year"])
+
+
+class TheListOfAzureAdvisorAgainstMeternaut(unittest.TestCase):
+    """Azure Advisor's list against Meternaut, in counts and money: the resources that Advisor names and whether a finding that Meternaut made itself is about the same resource. No kind and no name."""
+
+    PLACE = f"/subscriptions/{SUB}/resourceGroups/rg-one/providers/Microsoft.Compute/virtualMachines/vm-"
+    HEADING = "Azure Advisor's list against Meternaut"
+
+    @staticmethod
+    def advisor(case_id: str, resource_id: str, monthly: float, **more):
+        return make_case(case_id=case_id, resource_id=resource_id, resource_name="", detector="advisor-cost", status="needs_human", saving_usd_month=monthly, cost_usd_30d=monthly, **more)
+
+    def console(self) -> Console:
+        console = Console()
+        for case in (self.advisor("a1", self.PLACE + "1", 10.0), self.advisor("a2", self.PLACE + "2", 20.0), self.advisor("a3", self.PLACE + "2", 20.0),
+                     self.advisor("a4", f"/subscriptions/{SUB}", 600.0, resource_type="microsoft.subscriptions/subscriptions"),
+                     make_case(case_id="o1", resource_id=self.PLACE.upper() + "1", detector="investigation", status="needs_human")):
+            console.store.case_put(case)
+        return console
+
+    def test_the_resources_that_advisor_names_are_counted_once_and_by_whether_meternaut_found_them_too(self):
+        reply = self.console().get(PATH)
+        self.assertEqual(reply.status, 200)
+        self.assertIn(self.HEADING, reply.headings(2))
+        self.assertIn("Advisor names 2 resources with a cost recommendation. Meternaut found 1 of them itself. Advisor's list is the reference here and is not an input of the AIs.",
+                      reply.content.replace("&#x27;", "'"))
+        self.assertEqual([(r["Resources that Advisor names"], r["Resources"], r["Advisor's estimate for them"]) for r in reply.table("advisor-gap").rows],
+                         [("Meternaut did not find them", "1", "about $240 a year"), ("Meternaut found them too", "1", "about $120 a year")], "a purchase names no resource, and a resource counts once")
+        self.assertEqual(reply.root.find_all("code"), [], "no kind and no name of the estate")
+
+    def test_a_finding_of_any_check_of_meternauts_own_counts_as_found(self):
+        console = self.console()
+        console.store.case_put(make_case(case_id="o2", resource_id=self.PLACE + "2", detector="orphan-managed-disk", status="proposed"))
+        rows = console.get(PATH).table("advisor-gap").rows
+        self.assertEqual([(r["Resources"], r["Advisor's estimate for them"]) for r in rows], [("0", "No estimate."), ("2", "about $360 a year")])
+
+    def test_with_nothing_named_by_advisor_the_section_is_not_there(self):
+        console = Console()
+        console.store.case_put(make_case(case_id="o1", detector="investigation", status="needs_human"))
+        console.store.case_put(self.advisor("a4", f"/subscriptions/{SUB}", 600.0, resource_type="microsoft.subscriptions/subscriptions"))
+        reply = console.get(PATH)
+        self.assertFalse(reply.has_table("advisor-gap"))
+        self.assertNotIn(self.HEADING, reply.headings(2))
+
+    def test_when_the_findings_cannot_be_read_the_section_says_so_and_the_page_still_shows(self):
+        reply = Console(store=FailingStore(fail={"cases_recent"}, clock=lambda: NOW)).get(PATH)
+        self.assertEqual(reply.status, 200)
+        self.assertIn("Advisor's list cannot be compared", reply.content)
+        self.assertFalse(reply.has_table("advisor-gap"))
 
 
 class TheBasisOfACell(unittest.TestCase):

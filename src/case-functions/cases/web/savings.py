@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from ..brief import BILL_BASIS, HOLD_WORDS, NOT_WORKED_OUT, WITH_WHOM, from_advisor, taken_back, waited_text
 from ..models import ADVISOR, HELD, PlanRecord, started
 from . import words
-from .common import MORE, brief_of, counted, figure_cell, measured_tile, off_notice, read, saving_cell, verified_brief
+from .common import MORE, advisor_coverage, advisor_monthly, brief_of, counted, figure_cell, measured_tile, off_notice, read, saving_cell, verified_brief
 from .core import Ctx, Response, Safe, fmt, join, link_part, number
 from .figures import ADDED_ADVISOR, ADDED_FINDINGS, NO_LINES, WEAKEST_FIRST, Figure, a_year, a_year_text, cost_of, figure_for, title_of
 from .layout import head, kpi, kpis, link, notice, page, paragraph, table
@@ -51,6 +51,9 @@ VIEW_ROWS = (
     ("", "Not compared", "Advisor's list was not read for it, or it is about no one resource."),
 )
 VIEW_NOTE = "A finding that Advisor's list does not show is not a better finding: that needs the two compared change by change."
+GAP_LEAD = "Advisor's list is the reference here and is not an input of the AIs."
+GAP_HEADERS = ["Resources that Advisor names", "Resources", "Advisor's estimate for them"]
+GAP_NOTE = "Advisor's estimate is for the change that Advisor suggests."
 
 
 @dataclass
@@ -256,6 +259,28 @@ def _compared(tally: dict) -> Safe:
                        row_header=True, quiet_caption=True), paragraph(VIEW_NOTE)])
 
 
+def _gap(ctx: Ctx) -> Safe:
+    """Azure Advisor's list against Meternaut, in counts and money: the resources that Advisor's cost recommendations name (a purchase names no resource), and how many of them a finding that Meternaut
+    made itself is about as well. It is the check of what the AIs find, and gives the AIs nothing: Advisor's list is never an input. The kinds of resource are on the page of what was learned. Nothing when
+    Advisor names no resource."""
+    cases, ok = read(lambda: ctx.store.cases_recent(PER), [])
+    if not ok:
+        return join([Safe("<h2>Azure Advisor's list against Meternaut</h2>"), notice("error", "Advisor's list cannot be compared", "The findings cannot be read now.")])
+    items, found = advisor_coverage(cases)
+    if not items:
+        return Safe("")
+    seen = {case.resource_id.lower() for case in found}
+    totals = {True: [0, 0.0], False: [0, 0.0]}
+    for case in items:
+        line = totals[case.resource_id.lower() in seen]
+        line[0] += 1
+        line[1] += advisor_monthly(ctx, case)
+    rows = [[name, f"{totals[known][0]:,}", a_year_text(totals[known][1]) if totals[known][1] > 0 else "No estimate."] for known, name in ((False, "Meternaut did not find them"), (True, "Meternaut found them too"))]
+    return join([Safe("<h2>Azure Advisor's list against Meternaut</h2>"),
+                 paragraph(f"Advisor names {counted(len(items), 'resource')} with a cost recommendation. Meternaut found {len(found):,} of them itself. {GAP_LEAD}"),
+                 table("advisor-gap", "Resources that Azure Advisor names, by whether Meternaut found them too", GAP_HEADERS, rows, row_header=True, quiet_caption=True), paragraph(GAP_NOTE)])
+
+
 def savings_page(ctx: Ctx) -> Response:
     groups = [_read(ctx, *spec) for spec in GROUPS]
     held_group, held = _held_out(ctx, groups[0])
@@ -276,7 +301,7 @@ def savings_page(ctx: Ctx) -> Response:
         title = "The findings cannot be read" if all(group.dead for group in groups) else "Part of the findings cannot be read"
         parts.append(notice("error", title, "Not all of the findings can be read now. Some counts and figures are missing, and some may be higher than shown."))
     headers = ["What became of it", "Findings", "Saving a year", "Findings with no saving figure"]
-    parts += [table("savings", "Savings found, by what became of each finding", headers, [_row(group) for group in groups], row_header=True), _compared(tally), _longest_wait(ctx), paragraph(NOTE)]
+    parts += [table("savings", "Savings found, by what became of each finding", headers, [_row(group) for group in groups], row_header=True), _compared(tally), _gap(ctx), _longest_wait(ctx), paragraph(NOTE)]
     if held_group is not None:
         parts.append(_held_section(ctx, held_group, held))
     if ctx.principal.has("ops"):  # the page of every run is for that role alone

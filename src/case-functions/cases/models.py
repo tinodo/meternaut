@@ -24,6 +24,7 @@ The escalation of a request that waits (docs/proposals/30-escalation.md) added E
 because the digest of a plan covers every field, and is empty in a request made now; a plan of before keeps its value, which nothing reads as a deadline.
 The price book (docs/proposals/28-alternative-prices.md) added PriceBookRecord (its own table, in the Table store only) and no field of an older record.
 The comparison with Azure Advisor (cases/advisor.py compare) added `CaseRecord.advisor_view` (empty: not compared) and no other field.
+The Playbook (docs/proposals/34-playbook.md) added PatternRecord, PolicyRecord and ObservationRecord, each with its own table, the decline reason `policy` and no field of an older record.
 """
 from __future__ import annotations
 
@@ -74,8 +75,9 @@ def can_replace(old: str, new: str) -> bool:
     """Whether a person's new answer on a plan may take the place of the one they gave: a question and a "later" are replaced by any answer; a confirmation only by another confirmation (the
     plan changed and it counts no more), a decline or "not mine", never by an approval: the person who confirmed is not the second person."""
     return old in ("ask", "later") or (old == "confirm" and new in ("confirm", "decline", "not_mine"))
-# Why a person declined, from a short list (the form of a decline offers exactly these; an empty reason is allowed).
-DECLINE_REASONS = ("still-needed", "figure-wrong", "handled", "other")
+# Why a person declined, from a short list (the form of a decline offers exactly these; an empty reason is allowed). `policy` says that the finding may be right and that it is not what the person does
+# (a purchase, for example): it is a preference of the person and says nothing about the finding (cases/playbook.py keeps it apart).
+DECLINE_REASONS = ("still-needed", "figure-wrong", "handled", "policy", "other")
 # What a closed request can have taught (cases/learning.py): the last word of the person (a question and a "later" are the last word of a request that then expired), and what became of
 # the change that a person approved.
 LESSON_ANSWERS = ("approve", "decline", "not_mine", "ask", "later", "expired")
@@ -85,6 +87,21 @@ LESSON_RESULTS = ("", "ran", "failed", "verified")
 CLAIM_KINDS = ("bills-while-idle", "scales-to-zero", "minimum-charge", "retires-on-date", "price-changes-on-date", "commitment-available", "sku-successor", "quota-limit", "other")
 STUDIED = "studied"
 CLAIM_STATES = ("fresh", "stale")
+# The Playbook (docs/proposals/34-playbook.md): what the AI found and stated so that code can check every other resource of the kind, and what the owner prefers.
+# A pattern is `proposed` when the AI stated it and code found it true of the resources that it was found on, `shadow` once code has replayed it over the estate, `active` when the owner has said
+# that it may run as code, and `retired` when the owner stopped it or it expired. `ai` is a pattern that an AI stated; `given` is what the app was given (the detectors for planted waste).
+PATTERN_STATUSES = ("proposed", "shadow", "active", "retired")
+PATTERN_SOURCES = ("ai", "given")
+# What confirms a pattern, each one independent of the AI that stated it: a planted resource of the kind that it fits (the answer is known), an Azure Advisor item on a resource that it fits, a saving that
+# Cost Management showed after a change that it led to, and a resource that it fits that somebody else deleted or lowered.
+CONFIRMATIONS = ("fixture", "advisor", "read-back", "by-hand")
+# Why a pattern that was active runs no more and waits for the owner: a change that it led to was undone, people declined it as wrong, or no change that it led to showed a saving.
+PATTERN_FLAGS = ("undone", "wrong", "no-saving")
+RETIRED_BY = ("owner", "expired")
+# What the Skeptic may say is missing when it is not sure (cases/investigate.py): the next run reads it first. A closed list of kinds of evidence, never a kind of resource.
+MISSING_EVIDENCE = ("longer-window", "finer-grain", "other-measure", "dependencies", "history", "price", "alternative", "documentation")
+# What became of a resource that an investigation or a pattern looked at.
+OBSERVATION_FATES = ("request", "person", "held", "guarded", "dropped", "none")
 # `withdrawn` is the action of an approval whose change a check refused right before it, with nothing written (runner.py): the request is open again, the action keeps the reason, and a new
 # approval takes its place (Store.action_claim).
 ACTION_STATES = ("queued", "running", "done", "failed", "unknown", "verified", "withdrawn")
@@ -519,6 +536,84 @@ class ClaimRecord(Record):
 
 
 @dataclass(frozen=True)
+class PatternRecord(Record):
+    """One pattern of the Playbook (docs/proposals/34-playbook.md): what an AI found, stated as conditions that code can check on every other resource of the kind. Typed values only, never a name and never
+    a text of a person or of an estate. `when` holds one dict for each condition: {"on": "property" or "metric", "name": as a tool showed it, "stat": for a metric the number of the measurement that is
+    compared (total, max, average or daysWithData), "days": for a metric the window, "op": lt, le, gt, ge, eq or ne, "value": a number, a flag or a short word} (cases/playbook.py parses and checks them). The counts
+    say what code made of it: how many resources it replayed the pattern over and how many fitted it (`replayed`, `hits`, and `cursor`, where the next replay goes on), how many planted resources of the
+    kind it met and fitted (`fixture_seen`, `fixture_hits`), and what became of the requests that it led to."""
+
+    pattern_id: str
+    kind: str  # a resource type, as Azure names it, in lower case
+    basis: str = "other"  # one of agents.BASES
+    proposal: str = "investigate"  # delete, change or investigate
+    when: tuple[dict, ...] = ()
+    version: int = 1
+    source: str = "ai"  # one of PATTERN_SOURCES
+    status: str = "proposed"  # one of PATTERN_STATUSES
+    flag: str = ""  # one of PATTERN_FLAGS, or empty: why an active pattern was sent back to the owner
+    proposed_at: str = ""
+    proposed_run: str = ""
+    updated_at: str = ""
+    activated_at: str = ""
+    activated_by: str = ""  # the name of the owner who said that it may run as code
+    retired_at: str = ""
+    retired_by: str = ""  # one of RETIRED_BY
+    refound: int = 0  # how many later runs of the AI stated the same pattern again
+    replayed: int = 0
+    hits: int = 0
+    cursor: int = 0
+    replays: int = 0
+    last_replay_at: str = ""
+    fixture_seen: int = 0
+    fixture_hits: int = 0
+    confirmed: tuple[str, ...] = ()  # of CONFIRMATIONS, in the order that they came
+    confirmed_at: str = ""
+    requests: int = 0  # the requests that the pattern led to (code made, or the AI stated it again), and what became of them
+    approved: int = 0
+    declined: dict = field(default_factory=dict)  # by one of DECLINE_REASONS, "none" for a decline with no reason
+    undone: int = 0
+    measured: int = 0  # the changes of which Cost Management showed the saving, and the sums of what was predicted for them and what was measured, in US dollars a month
+    predicted_usd_month: float | None = None
+    measured_usd_month: float | None = None
+    used_at: str = ""  # when a run last pushed it to the Investigator or ran it as code
+
+
+@dataclass(frozen=True)
+class PolicyRecord(Record):
+    """What the owner prefers, apart from whether something is waste (docs/proposals/34-playbook.md): the scope is a word of the app (a detector, or a resource type) that the owner declined with the reason
+    `policy`, and `count` is how many answers it rests on. It never lowers a pattern; it says what is not asked again."""
+
+    policy_id: str
+    scope: str
+    count: int = 0
+    by: str = ""
+    at: str = ""
+
+
+@dataclass(frozen=True)
+class ObservationRecord(Record):
+    """What one investigation or one pattern concluded about one resource, the newest for each resource and source (docs/proposals/34-playbook.md): the short id of the resource (never its name or id), its kind, what
+    the first AI claimed, what the second said and what it said was missing, and what became of it. Typed values only. It is where the next run finds what to read first (`missing`), and what the Playbook counts
+    to say how often a kind of resource has something to find."""
+
+    obs_id: str  # the hash of the resource (the first 12 hex characters of the SHA-256 of its lower-case id) and the source: `i` for an investigation, or the id of a pattern
+    kind: str
+    source: str
+    at: str
+    run_id: str = ""
+    basis: str = ""
+    proposal: str = ""
+    confidence: float | None = None
+    verdict: str = ""  # agree, disagree or unsure, or empty: no verdict
+    missing: tuple[str, ...] = ()  # of MISSING_EVIDENCE
+    fate: str = "none"  # one of OBSERVATION_FATES
+    cost_usd_30d: float | None = None
+    times: int = 1  # how many runs concluded something about it
+    first_at: str = ""
+
+
+@dataclass(frozen=True)
 class CapabilityRecord(Record):
     """What the app's identity could see in one run, as words of a closed list (cases/capability.py). It holds no id, no name and no address of an estate."""
 
@@ -748,6 +843,16 @@ class Store(Protocol):
     def claim_put(self, claim: ClaimRecord) -> None: ...
     def claims_of(self, resource_type: str) -> list[ClaimRecord]: ...
     def claims_recent(self, limit: int = 500) -> list[ClaimRecord]: ...
+    def pattern_put(self, pattern: PatternRecord) -> None: ...
+    def pattern_get(self, pattern_id: str) -> PatternRecord | None: ...
+    def patterns_all(self, limit: int = 500) -> list[PatternRecord]: ...
+    def pattern_delete(self, pattern_id: str) -> None: ...
+    def policy_put(self, policy: PolicyRecord) -> None: ...
+    def policies_all(self) -> list[PolicyRecord]: ...
+    def policy_delete(self, policy_id: str) -> None: ...
+    def observation_put(self, record: ObservationRecord) -> None: ...
+    def observation_get(self, obs_id: str) -> ObservationRecord | None: ...
+    def observations_recent(self, limit: int = 3000) -> list[ObservationRecord]: ...
     def profile_put(self, profile: CapabilityRecord) -> None: ...
     def profile_latest(self) -> CapabilityRecord | None: ...
     def investigation_put(self, record: InvestigationRecord) -> None: ...  # keeps only the newest KEPT_INVESTIGATIONS

@@ -183,7 +183,7 @@ GUARD_WORDS = {
     "managed-group": "A platform manages the resource group.",
     "unverified": "A guard could not be read, so it counts as on.",
 }
-REASON_WORDS = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "other": "another reason"}
+REASON_WORDS = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "policy": "it is not our policy", "other": "another reason"}
 # What the query of each detector asserts, which code read from Azure: the one fact that says why the resource is a lead (its label and its value in the table of facts), and the same fact as the end of a
 # sentence about the resource, which is what a person who is asked about it reads first (asked_of).
 DETECTOR_STATE = {

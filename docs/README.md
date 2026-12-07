@@ -64,6 +64,7 @@ Each record states one decision, what it changed and what is not proved.
 | [31 What a finding proposes](proposals/31-proposals.md) | The settings to lower and the other ways to save on the same resource |
 | [32 Real changes](proposals/32-real-changes.md) | A family of change that lowers a number of a real resource, behind the owner's line |
 | [33 Real deletes](proposals/33-real-deletes.md) | A family of change that deletes what nothing uses, behind the owner's second line |
+| [34 The Playbook](proposals/34-playbook.md) | What an AI found, kept as a pattern that code checks and the owner decides, and the page that shows what was learned |
 
 ## Research, reviews and history
 

@@ -160,7 +160,7 @@ class TheLineOnEveryRender(unittest.TestCase):
         console = self.console_with(past=self.PAST)
         for path in ("/ok/plan0002", "/why/case0002"):
             with self.subTest(path=path):
-                text = console.get(path).content.replace("What the AI checked and learned", "")  # the name of the ledger in the Details (the rescue plan's own words) is the one place that says it
+                text = console.get(path).content.replace("What the AI checked and learned", "").replace("What Meternaut has learned", "")  # the name of the ledger in the Details (the rescue plan's own words) and the name of the page that lists the patterns are the two places that say it
                 self.assertIn(self.LINE, text)
                 self.assertLess(text.index("Confidence"), text.index(self.LINE))
                 self.assertEqual(text.count("past cases like this"), 1)

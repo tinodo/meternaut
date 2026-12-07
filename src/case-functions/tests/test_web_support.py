@@ -142,7 +142,8 @@ def make_advice(**changes) -> PlanRecord:
 def snapshot(store: MemoryStore) -> dict:
     """Everything that a store holds, except the one-time tokens: a page that only shows something may mint tokens and may change nothing else."""
     return copy.deepcopy({"runs": store.runs, "cases": store.cases, "plans": store.plans, "decisions": store.decisions, "actions": store.actions,
-                          "switches": store.switch_records, "settings": store.settings, "notes": store.notes, "mails": store.mails})
+                          "switches": store.switch_records, "settings": store.settings, "notes": store.notes, "mails": store.mails,
+                          "patterns": store.patterns, "policies": store.policies, "observations": store.observations})
 
 
 # -- deciders ------------------------------------------------------------------------------------------------------------------------------------
