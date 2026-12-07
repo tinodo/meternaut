@@ -118,6 +118,17 @@ Code only: no instruction, tool or lock changed, so no agent has a new version.
 - **A pattern that is in use runs as code** in each investigation over its kind. What it finds goes through the same recheck, guards and pricing as every finding, and opens a case with no second review, as the cases of Advisor's list do: a rule has no sentence to doubt.
 - **The other two confirmations are counted**: an Azure Advisor item for a resource that fits a pattern, and a change by hand, which the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on) sees.
 
+### How the runner works, decided from the three patterns of 2026-12-07
+
+Until it exists, `playbook.RUNS_AS_CODE` is false and the page offers no way to put a pattern in use. Building it turns the switch on and takes out the text that says that nothing runs a pattern.
+
+1. **Which resources.** The resources of the pattern's kind that the toolbox of the run holds (`Toolbox.held`, with `Toolbox.hold` for a kind that no beat listed, as the replay does). For a condition on a measurement, one call of the tool `measure` for the type with the metric names and the window of the conditions, 80 resources a page and 2 pages at most. The first three patterns all rest on measurements, and one call covers the type, which is what the Investigator does. A resource whose value is not known is left out of the count and of the finding, as in the replay.
+2. **What it makes.** One finding for each pattern in a run, built as the raw finding of the AI is (the handles dearest first, 60 at most, the cited totals of the measurements from what the tools recorded, a summary of words that code wrote from the conditions) and read by the same code (`parse_finding`, the check of the cited numbers, the guards, the recheck, the pricing, the places of the cap). A resource that an AI finding of the same run has is left to that finding. The finding is marked as settled: the Skeptic is not asked, and the step of the case says that a pattern that the owner put in use found it.
+3. **What it proposes.** A pattern states no new value and no saving. A pattern whose proposal is `change` makes a finding to investigate, a look by a person. A pattern whose proposal is `delete` is priced from the meters of its dearest hits (the tool `cost_meters`, 10 a run, inside the time that is left), and the other hits are looks. A pattern whose proposal is `investigate` is a look.
+4. **What a person reads.** The case says which pattern found it, in the words of its conditions, and how many resources of the kind it fitted; it states no confidence of an AI, because none was given.
+5. **What stops it.** The guards and the preference of the owner, as for every finding; a resource that was judged lately is not taken up again; a run with less than 60 seconds left does not start it; a fault is a note and costs the run nothing that it found.
+6. **What counts it.** The finding carries the pattern's id, so that the sweep of the lessons counts what became of its requests (part 3a), and the pattern gets the day of the run as the day that it was last used.
+
 ## What is built, and what is not
 
 | Part | State |
