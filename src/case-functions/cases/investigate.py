@@ -816,6 +816,22 @@ def investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str]
         activity.keep(s, out, contexts, trigger=getattr(s, "trigger", ""), opened=opened)  # never raises
 
 
+def _acting_groups(s: "Services") -> frozenset[tuple[str, str]]:
+    """The groups, each as the subscription id and the name in lower case, in which Meternaut may change or delete a real resource now: the groups of the owner's list (REAL_CHANGE_SCOPES) that one of
+    the two families of the real changes is open in (cases/families/gates.py). Empty without the settings of the loop, so that a run with no loop looks at the estate as it always did."""
+    gates = getattr(getattr(getattr(s, "extras", None), "settings", None), "gates", None)
+    scopes = getattr(gates, "real_scopes", ()) or ()
+    return frozenset(scope.key for scope in scopes if gates.why_not_real(scope.subscription, scope.group) is None or gates.why_not_real_delete(scope.subscription, scope.group) is None)
+
+
+def _stands_in(toolbox: object, groups: frozenset[tuple[str, str]]) -> Callable[[str], bool]:
+    """Whether the resource that a handle stands for is in one of the groups; False for a handle that the toolbox has not shown."""
+    def stands(handle: str) -> bool:
+        resource = getattr(toolbox, "handles", {}).get(handle)
+        return resource is not None and (str(resource.subscription_id).lower(), str(resource.resource_group).lower()) in groups
+    return stands
+
+
 def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str], toolbox: Toolbox | None, out: Investigation) -> Investigation:
     h, st = s.history, s.settings
     if not st.investigate:
@@ -843,7 +859,9 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     remembered = activity.earlier(s.extras.store, s.clock()) if s.extras is not None else (frozenset(), frozenset(), frozenset())  # None: the records could not be read
     looked, touched, unrecorded = remembered or (frozenset(), frozenset(), frozenset())
     assumed = dict.fromkeys(unrecorded, beats.SEED_RESOURCES)  # the runs from before the hashes seeded the dearest SEED_RESOURCES of the kinds of their beats: code's reads take them as looked at, in the kinds that the records without a hash touched, beside the hashes
-    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched) if st.investigate_beats > 1 else []) or [beats.Beat()]
+    # The places where Meternaut may change something come first: the kinds of the resources in the groups of the owner's list that no run of the last days looked at have the first beats, whatever they cost.
+    acting_groups = _acting_groups(s)
+    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched, beats.acting(contexts, acting_groups, looked)) if st.investigate_beats > 1 else []) or [beats.Beat()]
     focused = not plan[0].open
     built_here = toolbox is None
     if toolbox is None:
@@ -948,7 +966,8 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         out.beats.append(result)
         if focused:
             h.emit("investigation.beat", beat=result.beat.number, of=result.beat.of, kinds=len(result.beat.kinds), billing=result.beat.billing, seeded=result.seeded, looked=result.looked,
-                   toolCalls=result.calls, tokens=result.tokens, seconds=result.seconds, end=result.end, ok=ok, findings=result.found, **({"salvaged": True} if result.salvaged else {}))
+                   toolCalls=result.calls, tokens=result.tokens, seconds=result.seconds, end=result.end, ok=ok, findings=result.found, **({"salvaged": True} if result.salvaged else {}),
+                   **({"acting": True} if result.beat.acting else {}))
 
     # The time of a tool call is taken from the toolbox's own clock, so that the lines of the calls read no clock of the run.
     tool_clock = getattr(toolbox, "monotonic", time.monotonic)
@@ -1020,6 +1039,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         return warm
 
     seeds: list[float] = []  # the seconds that the reads of each beat took: what the next beat is expected to need before the model starts
+    stands = _stands_in(toolbox, acting_groups)  # for the seed of a beat that was put first for the places where a change may be made
 
     def not_started(rest: list[beats.Beat], end: str, why: str) -> None:
         """The beats that the investigation has no time or no tokens left for are in the record, with their kinds and no number, so that what was not looked at is said and not only missing."""
@@ -1044,7 +1064,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         if focused:
             # Each beat has an allowance of calls of its own on the shared toolbox, whatever the beats before it used: the reads that code makes for it and the calls of its session (the toolbox allows MAX_CALLS and what is added).
             toolbox.extra_calls = max(toolbox.extra_calls, log_before + beats.SEED_CALLS + calls - MAX_CALLS)
-        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number)) if focused else None
+        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), stands) if focused else None
         calls_from = len(toolbox.log) if focused or out.beats else 0  # the calls of the beat's own session are the ones after the reads that code made for it
         if seeded is not None:
             result.seeded = len(seeded.handles)

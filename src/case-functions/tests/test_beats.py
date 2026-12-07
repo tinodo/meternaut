@@ -3,6 +3,7 @@ Investigator starts, what a beat is told of the beats before it, and the investi
 import json
 import re
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
@@ -12,6 +13,8 @@ import test_investigate as ti
 from cases import activity, agents, beats, config, investigate
 from cases import toolbox as tb
 from cases.detectors import Context
+from cases.families import gates
+from cases.families.gates import ChangeScope
 from cases.foundry import AgentRun, FoundryError
 from cases.harness import HarnessRefused
 from cases.store import MAX_DATA
@@ -107,6 +110,49 @@ class TheFocusThatCodeChooses(unittest.TestCase):
                     "s3": Context(costs={a: 999.0, "": 999.0}, currency="EUR"), "s4": Context(costs=None)}
         kinds, unowned = beats.spend(contexts)
         self.assertEqual((kinds, unowned), ({"contoso.compute/rigs": 35.0, "fabrikam.store/vaults": 20.0}, 10.0), "a subscription whose cost is not in dollars or was not read counts for nothing")
+
+    def test_the_kinds_of_the_places_where_a_change_may_be_made_have_the_first_beats_whatever_they_cost_and_the_others_follow_in_their_own_order(self):
+        plan = beats.plan(ESTATE, UNOWNED, 6, first=["litware.b/y", "tailspin.misc/bits"])
+        self.assertEqual(kinds_of(plan), [["litware.b/y"], ["tailspin.misc/bits"], ["contoso.compute/rigs", "contoso.compute/racks"], ["fabrikam.store/vaults", "fabrikam.store/lockers"],
+                                          ["northwind.net/links", "northwind.net/hubs"], ["adatum.data/lakes", "tailspin.misc/things", "woodgrove.tiny/dots", "litware.a/x"]])
+        self.assertEqual([beat.acting for beat in plan], [True, True, False, False, False, False])
+        self.assertEqual([beat.billing for beat in plan], [False] * 5 + [True], "the lines that no resource owns wait in the last beat, as what did not fit")
+        self.assertEqual([(beat.number, beat.of) for beat in plan], [(n, 6) for n in range(1, 7)])
+        self.assertEqual(beats.ACTING_BEATS, 2)
+
+    def test_the_kinds_that_go_first_share_a_beat_when_they_are_of_one_service_and_every_kind_is_in_one_beat_only(self):
+        plan = beats.plan(ESTATE, UNOWNED, 8, first=["contoso.compute/racks", "fabrikam.store/lockers", "contoso.compute/rigs"])
+        self.assertEqual(kinds_of(plan)[:2], [["contoso.compute/racks", "contoso.compute/rigs"], ["fabrikam.store/lockers"]])
+        self.assertEqual([beat.acting for beat in plan], [True, True] + [False] * 6)
+        self.assertEqual(len(plan), 8)
+        placed = [kind for beat in plan for kind in beat.kinds]
+        self.assertEqual((len(placed), set(placed)), (len(ESTATE), set(ESTATE)), "every kind is looked at, and none twice")
+
+    def test_a_kind_that_is_not_on_the_bill_twice_in_the_list_or_the_lines_of_no_resource_is_not_a_beat_that_goes_first(self):
+        plan = beats.plan(ESTATE, UNOWNED, 6, first=["nobody.none/x", "contoso.compute/rigs", "contoso.compute/rigs", beats.BILLING, "litware.a/x"])
+        self.assertEqual((kinds_of(plan)[:2], [beat.acting for beat in plan][:3]), ([["contoso.compute/rigs"], ["litware.a/x"]], [True, True, False]))
+        placed = [kind for beat in plan for kind in beat.kinds]
+        self.assertEqual(len(placed), len(set(placed)))
+
+    def test_a_cheap_kind_below_the_floor_gets_a_beat_when_it_goes_first_and_leaves_the_last_beat(self):
+        costs = {"contoso.compute/a": 95.0, "fabrikam.store/b": 3.0, "northwind.net/c": 2.0}
+        self.assertEqual(kinds_of(beats.plan(costs, 0.0, 6)), [["contoso.compute/a"], ["fabrikam.store/b", "northwind.net/c"]])
+        plan = beats.plan(costs, 0.0, 6, first=["northwind.net/c"])
+        self.assertEqual((kinds_of(plan), [beat.acting for beat in plan]), ([["northwind.net/c"], ["contoso.compute/a"], ["fabrikam.store/b"]], [True, False, False]))
+
+    def test_a_plan_with_room_for_two_beats_puts_the_first_one_for_those_places_and_a_plan_with_room_for_one_leaves_them_out(self):
+        two = beats.plan(ESTATE, UNOWNED, 2, first=["litware.b/y", "tailspin.misc/bits"])
+        self.assertEqual((len(two), kinds_of(two)[0], [beat.acting for beat in two]), (2, ["litware.b/y"], [True, False]))
+        self.assertEqual((two[1].kinds[:2], two[1].rest, two[1].billing), (("contoso.compute/rigs", "fabrikam.store/vaults"), 3, True), "the others are in the last beat, which names 8 and counts the rest")
+        self.assertEqual(beats.plan(ESTATE, UNOWNED, 1, first=["litware.b/y"]), beats.plan(ESTATE, UNOWNED, 1))
+
+    def test_without_kinds_that_go_first_the_plan_is_what_it_was_at_every_size(self):
+        for limit in (1, 2, 3, 6, 8):
+            with self.subTest(limit=limit):
+                plan = beats.plan(ESTATE, UNOWNED, limit)
+                self.assertEqual(beats.plan(ESTATE, UNOWNED, limit, frozenset(), ()), plan)
+                self.assertEqual(beats.plan(ESTATE, UNOWNED, limit, frozenset(), ["nobody.none/x"]), plan, "a kind that the bill does not show is nothing to go first")
+                self.assertFalse(any(beat.acting for beat in plan))
 
 
 class TheTypedWordsOfABeat(unittest.TestCase):
@@ -1357,6 +1403,192 @@ class WhatTheHistorySaysOfEachToolCall(unittest.TestCase):
             self.assertEqual(beats.call_fields(name, {}, "{}", 0)["tool"], name)
         self.assertEqual(beats.call_fields("describe\nx", {}, "{}", 0)["tool"], "unknown")
         self.assertEqual(beats.call_fields("describe", {"handles": ["r1"] * 5000, "metrics": ["m"] * 500}, "{}", 0)["handles"], 999)
+
+
+def placed(group: str, kind: str, name: str, subscription: str = SUBSCRIPTION) -> str:
+    """The id of an invented resource in a group, as the cost lines of the Watch key it: in lower case."""
+    provider, _, type_name = kind.partition("/")
+    return f"/subscriptions/{subscription}/resourcegroups/{group}/providers/{provider}/{type_name}/{name}"
+
+
+OPEN = (SUBSCRIPTION, "rg-open")  # a group in which a change may be made, as the subscription id and the name of the group in lower case
+
+
+class WhereAChangeMayBeMade(unittest.TestCase):
+    """`beats.acting`: the kinds of the resources in the groups of the owner's list that no run of the last days looked at, from the cost lines that the Watch has. A group that no run looked into at
+    all comes first."""
+
+    COSTS = {placed("rg-open", "contoso.compute/rigs", "a"): 30.0, placed("rg-open", "fabrikam.store/vaults", "b"): 50.0, placed("rg-open", "contoso.compute/racks", "c"): 10.0,
+             placed("rg-open", "contoso.compute/rigs", "d"): 5.0, placed("rg-shut", "northwind.net/links", "e"): 999.0, "": 70.0}
+
+    def kinds(self, costs=None, groups=(OPEN,), looked=frozenset(), currency="USD"):
+        return beats.acting({"s1": Context(costs=self.COSTS if costs is None else costs, currency=currency)}, set(groups), looked)
+
+    def test_the_kinds_come_in_the_order_of_their_dearest_resource_in_those_groups_and_nothing_outside_them_counts(self):
+        self.assertEqual(self.kinds(), ["fabrikam.store/vaults", "contoso.compute/rigs", "contoso.compute/racks"])
+        self.assertEqual(self.kinds(groups=[(SUBSCRIPTION, "rg-shut")]), ["northwind.net/links"])
+        self.assertEqual(self.kinds(groups=[OPEN, (SUBSCRIPTION, "rg-shut")])[0], "northwind.net/links")
+
+    def test_a_resource_that_a_run_looked_at_is_left_out_and_its_kind_stays_while_another_resource_of_it_is_not_looked_at(self):
+        vault, rig = placed("rg-open", "fabrikam.store/vaults", "b"), placed("rg-open", "contoso.compute/rigs", "a")
+        self.assertEqual(self.kinds(looked=frozenset({tb.seen_hash(vault)})), ["contoso.compute/rigs", "contoso.compute/racks"])
+        self.assertEqual(self.kinds(looked=frozenset({tb.seen_hash(rig)})), ["fabrikam.store/vaults", "contoso.compute/racks", "contoso.compute/rigs"], "the rigs are still there by their other resource, which costs the least")
+        everything = frozenset(tb.seen_hash(resource_id) for resource_id in self.COSTS if resource_id)
+        self.assertEqual(self.kinds(looked=everything), [], "nothing unseen is no kind")
+
+    def test_a_group_in_which_no_run_looked_at_any_resource_goes_first_even_when_its_resources_cost_less(self):
+        costs = {**self.COSTS, placed("rg-new", "tailspin.misc/bits", "z"): 2.0}
+        groups = [OPEN, (SUBSCRIPTION, "rg-new")]
+        self.assertEqual(self.kinds(costs=costs, groups=groups), ["fabrikam.store/vaults", "contoso.compute/rigs", "contoso.compute/racks", "tailspin.misc/bits"], "nothing was looked at: by cost")
+        looked = frozenset({tb.seen_hash(placed("rg-open", "fabrikam.store/vaults", "b"))})
+        self.assertEqual(self.kinds(costs=costs, groups=groups, looked=looked), ["tailspin.misc/bits", "contoso.compute/rigs", "contoso.compute/racks"],
+                         "a run looked into the first group and into the second none: what nobody has seen comes first, and the rest follows by cost")
+        self.assertEqual(self.kinds(costs=costs, groups=[OPEN], looked=looked), ["contoso.compute/rigs", "contoso.compute/racks"], "a group that is not on the list is not looked into first")
+
+    def test_a_group_of_the_same_name_in_another_subscription_is_not_the_group_and_the_case_of_the_id_does_not_matter(self):
+        other = placed("rg-open", "northwind.net/links", "z", "99999999-2222-3333-4444-555555555555")
+        mixed = f"/Subscriptions/{SUBSCRIPTION}/ResourceGroups/RG-Open/providers/Tailspin.Misc/Bits/Item"
+        self.assertEqual(self.kinds(costs={other: 500.0, mixed: 20.0}), ["tailspin.misc/bits"])
+        self.assertEqual(self.kinds(costs={mixed: 20.0}, looked=frozenset({tb.seen_hash(mixed.lower())})), [], "the hash is of the lower-case id, as the records keep it")
+
+    def test_a_cost_that_is_not_in_dollars_was_not_read_or_is_not_above_nothing_counts_for_nothing(self):
+        self.assertEqual(self.kinds(currency="EUR"), [])
+        self.assertEqual(self.kinds(currency=None)[0], "fabrikam.store/vaults", "a subscription with no currency named is read as dollars, as the plan reads it")
+        self.assertEqual(beats.acting({"s1": Context(costs=None)}, {OPEN}), [])
+        self.assertEqual(self.kinds(costs={placed("rg-open", "contoso.compute/rigs", "a"): 0.0, placed("rg-open", "fabrikam.store/vaults", "b"): -3.0}), [])
+
+    def test_no_group_is_no_kind_and_the_cost_of_a_group_or_of_a_subscription_or_of_no_resource_is_no_kind_either(self):
+        self.assertEqual(self.kinds(groups=()), [])
+        self.assertEqual(self.kinds(costs={f"/subscriptions/{SUBSCRIPTION}/resourcegroups/rg-open": 90.0, f"/subscriptions/{SUBSCRIPTION}": 80.0, "": 70.0, "not an id": 60.0}), [])
+        self.assertEqual(self.kinds(costs={placed("rg-open", "a" * 100 + ".x/y", "n"): 10.0}), [], "a kind that is too long to be kept is left out, as it is in the record")
+
+    def test_the_module_says_nothing_of_what_is_worth_a_look_it_takes_the_groups_and_what_no_run_has_seen(self):
+        source = (APP_ROOT / "cases" / "beats.py").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"""["'][a-z0-9]+\.[a-z0-9]+/[a-z0-9]+["']""", source), [], "a kind still comes from the bill; the code names none")
+
+
+class TheSeedOfABeatThatGoesFirstForThePlacesWhereAChangeMayBeMade(unittest.TestCase):
+    """`beats.seed` with `prefer`: a whole answer of each kind is read, and the resources in those places come first, wherever they stand in the order of the kind."""
+
+    KIND = "contoso.compute/rigs"
+
+    def box(self, kind=None, count=12, cls=SeedToolbox):
+        kind = kind or self.KIND
+        return cls({kind: [resource_of(n, kind, 1000.0 - n) for n in range(1, count + 1)]})
+
+    def test_the_resources_in_those_places_are_listed_first_wherever_they_stand_in_the_order_of_the_kind(self):
+        box = self.box()
+        found = beats.seed(box.call, beats.Beat(1, (self.KIND,), False, 0, 1, True), prefer={"r9", "r3", "r11"}.__contains__)
+        self.assertEqual([(e["name"], e["arguments"]["limit"]) for e in box.log[:1]], [("list_resources", tb.MAX_LISTED)], "a whole answer, as the tool gives at most")
+        self.assertEqual(found.handles, ["r3", "r9", "r11", "r1", "r2"], "the three of those places in the order of the kind, then the dearest of the others")
+        self.assertEqual([e["arguments"] for e in box.log if e["name"] == "profile"], [{"handles": ["r3", "r9", "r11"], "days": None, "grain": "hour"}, {"handles": ["r1", "r2"], "days": None, "grain": "day"}])
+        self.assertEqual((found.counts, found.failed), ({self.KIND: 12}, 0))
+
+    def test_a_beat_that_did_not_go_first_for_those_places_reads_as_it_always_did_whatever_is_preferred(self):
+        box = self.box()
+        found = beats.seed(box.call, beats.Beat(1, (self.KIND,), False, 0, 1), prefer={"r9"}.__contains__)
+        self.assertEqual((box.log[0]["arguments"]["limit"], found.handles), (beats.SEED_RESOURCES, ["r1", "r2", "r3", "r4", "r5"]))
+
+    def test_a_beat_that_goes_first_with_nothing_to_prefer_with_reads_as_it_always_did(self):
+        box = self.box()
+        found = beats.seed(box.call, beats.Beat(1, (self.KIND,), False, 0, 1, True))
+        self.assertEqual((box.log[0]["arguments"]["limit"], found.handles), (beats.SEED_RESOURCES, ["r1", "r2", "r3", "r4", "r5"]))
+
+    def test_when_none_of_the_resources_is_in_those_places_the_order_is_the_one_of_the_listing(self):
+        box = self.box()
+        found = beats.seed(box.call, beats.Beat(1, (self.KIND,), False, 0, 1, True), prefer=lambda handle: False)
+        self.assertEqual((box.log[0]["arguments"]["limit"], found.handles), (tb.MAX_LISTED, ["r1", "r2", "r3", "r4", "r5"]))
+
+    def test_the_kinds_of_a_beat_take_their_resources_in_turn_as_they_did(self):
+        by_kind = {"contoso.compute/rigs": [resource_of(n, "contoso.compute/rigs") for n in (1, 2, 3, 4)], "fabrikam.store/vaults": [resource_of(n, "fabrikam.store/vaults") for n in (5, 6, 7)]}
+        box = SeedToolbox(by_kind)
+        found = beats.seed(box.call, beats.Beat(1, tuple(by_kind), False, 0, 1, True), prefer={"r4", "r7"}.__contains__)
+        self.assertEqual(found.handles, ["r4", "r7", "r1", "r5", "r2"], "the first of each kind, then the next of each: a kind with a resource in those places starts with it")
+
+    def test_the_list_prices_are_read_for_the_first_resource_of_the_beat_that_is_one_in_those_places(self):
+        box = self.box(cls=PricedToolbox)
+        found = beats.seed(box.call, beats.Beat(1, (self.KIND,), False, 0, 1, True), prefer={"r9"}.__contains__)
+        self.assertEqual(found.handles[0], "r9")
+        self.assertEqual(box.log[-1]["arguments"], {"meter": "m17", "within": "product", "offset": None}, "the dearest meter of the picture of r9, the first resource, and not of r1")
+
+
+class TheInvestigationLooksFirstWhereAChangeMayBeMade(unittest.TestCase):
+    """The investigation (cases/investigate.py): the groups of the owner's list, the lines that he holds, and what the runs of the last days looked at decide which kinds have the first beats and which
+    resources are seeded first."""
+
+    CHEAP = "tailspin.misc/bits"
+
+    def estate(self):
+        """Three dear kinds in `rg-app`, and a cheap one with two resources: r7 in `rg-app`, which costs more, and r8 in `rg-open`, the group in which a change may be made."""
+        found, costs = pooled({"contoso.compute/rigs": 3000.0, "fabrikam.store/vaults": 2000.0, "northwind.net/links": 1200.0})
+        resources = []
+        for number, group, usd in ((7, "rg-app", 30.0), (8, "rg-open", 10.0)):
+            made = ti.resource(number, resource_id=f"{RG}/{group}/providers/Tailspin.Misc/bits/item-{number}", resource_type=self.CHEAP, name=f"item-{number}", resource_group=group, cost_usd_30d=usd)
+            resources.append(made)
+            costs[made.resource_id.lower()] = usd
+        found[self.CHEAP] = resources
+        return found, costs
+
+    def go(self, *, scopes=(ChangeScope(SUBSCRIPTION, "rg-open"),), looked=frozenset(), with_loop=True):
+        found, costs = self.estate()
+        extras = ti.loop_for(ti.fixed_clock) if with_loop else None
+        if extras is not None:
+            extras.settings = replace(extras.settings, real_change_scopes=tuple(scopes))
+        values = dict(investigate_beats=3, investigate_max_seconds=1080, investigate_beat_calls=8, investigate_beat_seconds=100)
+        h = ti.Harness(BeatFoundry([script(), script(), script()]), SeedToolbox(found), ti.make_settings(**values), extras=extras)
+        h.contexts = {SUBSCRIPTION: Context(locks=[], recent=set(), managed_groups=set(), costs=costs, currency="USD")}
+        with mock.patch.object(activity, "earlier", return_value=(looked, frozenset(), frozenset())):
+            h.go()
+        return h
+
+    def focus(self, h):
+        return [json.loads(run["input"])["beat"]["focus"] for run in h.foundry.investigator_runs()]
+
+    def listings(self, h):
+        return [e["arguments"]["limit"] for e in h.toolbox.log if e["name"] == "list_resources"]
+
+    def test_the_first_beat_is_for_the_kind_of_a_resource_in_a_group_where_a_change_may_be_made_and_its_resource_there_is_seeded_before_a_dearer_one_of_the_same_kind(self):
+        h = self.go()
+        self.assertEqual(self.focus(h), [[self.CHEAP], ["contoso.compute/rigs"], ["fabrikam.store/vaults", "northwind.net/links"]], "the cheapest kind is the first beat, and the dearest kind that did not fit is in the last")
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [True, None, None], "the line of the History says which beat went first for those places, and no other has the word")
+        first = json.loads(h.foundry.investigator_runs()[0]["input"])
+        self.assertEqual([p["handle"] for answer in first["pictures"] for p in answer["profiles"]], ["r8", "r7"], "r8 stands in the group and costs less: it is read first")
+        self.assertEqual(self.listings(h), [tb.MAX_LISTED, beats.SEED_RESOURCES, beats.SEED_RESOURCES, beats.SEED_RESOURCES], "only the beat that went first reads a whole answer")
+
+    def test_without_a_group_of_the_list_the_investigation_is_ordered_by_cost_as_it_was(self):
+        for h in (self.go(scopes=()), self.go(with_loop=False)):
+            self.assertEqual(self.focus(h), [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]])
+            self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [None, None, None])
+            self.assertEqual(self.listings(h), [beats.SEED_RESOURCES] * 4)
+
+    def test_a_resource_that_a_run_looked_at_does_not_bring_its_kind_first_again(self):
+        found, _ = self.estate()
+        looked = frozenset({tb.seen_hash(found[self.CHEAP][1].resource_id.lower())})
+        h = self.go(looked=looked)
+        self.assertEqual(self.focus(h), [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]])
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [None, None, None])
+
+    def test_the_groups_count_while_one_of_the_two_lines_of_the_owner_is_on_and_stop_counting_when_both_are_off(self):
+        by_cost = [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]]
+        first = [[self.CHEAP], ["contoso.compute/rigs"], ["fabrikam.store/vaults", "northwind.net/links"]]
+        for changes, deletes, wanted in ((True, True, first), (True, False, first), (False, True, first), (False, False, by_cost)):
+            with self.subTest(changes=changes, deletes=deletes), mock.patch.object(gates, "REAL_CHANGES_ALLOWED", changes), mock.patch.object(gates, "REAL_DELETES_ALLOWED", deletes):
+                self.assertEqual(self.focus(self.go()), wanted)
+
+    def test_a_group_that_is_not_on_the_list_does_not_count_and_a_group_of_the_list_in_another_subscription_does_not_either(self):
+        for scope in (ChangeScope(SUBSCRIPTION, "rg-elsewhere"), ChangeScope("99999999-2222-3333-4444-555555555555", "rg-open")):
+            with self.subTest(scope=str(scope)):
+                self.assertEqual(self.focus(self.go(scopes=(scope,)))[0], ["contoso.compute/rigs"])
+
+    def test_the_helpers_of_the_investigation_read_the_lines_of_the_owner_and_nothing_else(self):
+        extras = ti.loop_for(ti.fixed_clock)
+        extras.settings = replace(extras.settings, real_change_scopes=(ChangeScope(SUBSCRIPTION, "Rg-Open"),))
+        self.assertEqual(investigate._acting_groups(SimpleNamespace(extras=extras)), frozenset({OPEN}), "the group is kept in lower case")
+        self.assertEqual(investigate._acting_groups(SimpleNamespace(extras=None)), frozenset())
+        self.assertEqual(investigate._acting_groups(SimpleNamespace()), frozenset())
+        stands = investigate._stands_in(SimpleNamespace(handles={"r1": ti.resource(1, resource_group="RG-OPEN")}), frozenset({OPEN}))
+        self.assertEqual((stands("r1"), stands("r2")), (True, False), "a handle that the toolbox has not shown stands nowhere")
+        self.assertFalse(investigate._stands_in(SimpleNamespace(), frozenset({OPEN}))("r1"))
 
 
 if __name__ == "__main__":
