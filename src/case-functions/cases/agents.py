@@ -107,6 +107,7 @@ INVESTIGATOR_INSTRUCTIONS = (
     "When you are done, reply with one JSON object and nothing else, in this form:\n"
     '{"findings":[{"handles":["r3","r4"],"basis":"<a basis>","proposal":"<a proposal>",'
     '"metric_evidence":[{"handle":"r3","metric":"<the name exactly as the tool returned it>","total":<the number that the tool returned>}],'
+    '"rule":[{"on":"<property or metric>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}],'
     '"change":{"action":"<an action>","effects":[{"handle":"r3","meters":["m4","m5"],"remains":{"form":"<a form>"}}],'
     f'"how":"<at most {MAX_HOW} characters: what a person would do, in plain words, no names, no money>"}},'
     f'"confidence":<a number from 0 to 1>,"summary":"<at most {MAX_SUMMARY} characters, no money figures>"}}],'
@@ -139,9 +140,9 @@ INVESTIGATOR_INSTRUCTIONS = (
     f'For a finding of one resource, list every other way that you found to save on it inside the change as "others", at most {MAX_OTHERS}: '
     f'{{"title":"<at most {MAX_TITLE} characters of letters, digits, spaces and the marks , ( ) + - only, with no run of three digits>","gives_up":"<at most {MAX_GIVES_UP} characters: what it costs in features, limits and availability, as far as your tools and the documentation show>",'
     '"in_place":<true or false as the documentation says that it can be altered where it is or must be made again, else left out>,"change":<its own change, in the forms above>}.\n'
-    'When what you found holds as a rule that code can check on every resource of the same kind, state it in the finding as "rule", at most '
-    f'{MAX_RULE} conditions, each {{"on":"<property or metric>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}}, '
+    f'State in rule the test that your finding rests on, written so that code can run it on every other resource of the same kind: at most {MAX_RULE} conditions, in the form above, '
     'and for a metric also "stat":"<total, max, average or daysWithData>" and "days":<a whole number from 1 to 30, the window of the measurement that you read>. '
+    "Leave rule out, or empty, when the finding rests on no such test. "
     "Code drops the rule unless every resource of the finding meets every condition by what your tools showed. It then checks the rule on the other resources of the kind and keeps it as a lead for later runs. "
     "A rule is no proof and no instruction: name in it only what your tools showed."
 )

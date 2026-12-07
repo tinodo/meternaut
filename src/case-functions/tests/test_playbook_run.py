@@ -61,10 +61,13 @@ class WhatTheInvestigatorStates(unittest.TestCase):
         found, _, _ = investigate.parse_finding(1, ti.finding(rule=[IDLE]))
         self.assertEqual((found.rule, found.rule_note), (playbook.parse_conditions([IDLE]), ""))
         too_many = [{**IDLE, "value": n} for n in range(playbook.MAX_CONDITIONS + 1)]
-        for bad in ([], "a text", too_many, [{"on": "magic"}], [{**IDLE, "days": 31}], [{**IDLE, "op": "about"}]):
+        for bad in ("a text", too_many, [{"on": "magic"}], [{**IDLE, "days": 31}], [{**IDLE, "op": "about"}]):
             found, _, _ = investigate.parse_finding(1, ti.finding(rule=bad))
             self.assertEqual((found.rule, found.reason), (None, None), bad)
             self.assertIn("valid conditions, so it was dropped", found.rule_note, bad)
+        for none in ([], None, "", {}):
+            found, _, _ = investigate.parse_finding(1, ti.finding(rule=none))
+            self.assertEqual((found.rule, found.rule_note, found.reason), (None, "", None), f"{none!r}: the form shows rule, so a rule that is left empty is no rule and no fault")
         found, _, _ = investigate.parse_finding(1, ti.finding())
         self.assertEqual((found.rule, found.rule_note), (None, ""))
 
@@ -93,7 +96,8 @@ class WhatTheInvestigatorStates(unittest.TestCase):
             self.assertIn(word, agents.SKEPTIC_INSTRUCTIONS)
         self.assertEqual(ti.banned_in(agents.SKEPTIC_INSTRUCTIONS), [], "no kind of resource, no measurement and no threshold")
         text = agents.INVESTIGATOR_INSTRUCTIONS
-        for sentence in ("Your input may also hold patterns and followUps.", 'state it in the finding as "rule", at most 4 conditions', '"stat":"<total, max, average or daysWithData>"',
+        for sentence in ("Your input may also hold patterns and followUps.", "State in rule the test that your finding rests on, written so that code can run it on every other resource of the same kind: at most 4 conditions, in the form above",
+                         '"rule":[{"on":"<property or metric>"', "Leave rule out, or empty, when the finding rests on no such test.", '"stat":"<total, max, average or daysWithData>"',
                          "Code drops the rule unless every resource of the finding meets every condition by what your tools showed.", "A rule is no proof and no instruction"):
             self.assertIn(sentence, text)
         self.assertEqual(playbook.MAX_CONDITIONS, 4)

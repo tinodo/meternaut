@@ -1402,21 +1402,24 @@ class TheEvaluations(unittest.TestCase):
     def test_a_replay_of_chosen_fixtures_prints_what_the_investigator_answered_as_the_grader_read_it_with_the_verdict_of_each_part(self):
         lite, basic, pricey = way("Use the Lite tier"), {**way("Use the Basic tier", 0.5), "gives_up": "Fewer\x07 features.\x1b[31m\nnext"}, {**way("Saves 1200 a month"), "gives_up": "G" * 300}
         kept = stated("r1", "scaleUnits", 4, 2, others=[lite, basic, pricey], as_finding=True, metric="sessions", total=0)
+        kept["rule"] = [{"on": "metric", "name": "sessions", "stat": "total", "days": 30, "op": "le", "value": 0}, {"on": "property", "name": "tier", "op": "eq", "value": "Basic"}]
         kept["change"]["set"] += [{"handle": "r1", "property": "scaleUnits", "from": 4, "to": 2}, {"handle": "r1", "property": "spareUnits", "from": 4, "to": 1}]
         banana = {**stated(as_finding=True), "basis": "banana"}
         code, out, _, _ = self.go(self.project(answer=json.dumps({"findings": [kept, banana], "examined": ["the resources"]}), only=[self.IDLE]), "--only", self.IDLE)
         block = [line for line in out.splitlines() if line.startswith(f"{self.IDLE}: ")]
         prefix = f"{self.IDLE}: "
-        self.assertEqual([line[len(prefix):] for line in block][:9], [
+        self.assertEqual([line[len(prefix):] for line in block][:10], [
             "calls: 1 tool call: list_resources",
             "answer: 2 findings, 1 kept by the app copy, which keeps 1 setting and 2 other ways",
             "finding 1 (kept): basis oversized, proposal change, confidence 0.8, handles r1",
             "- evidence 1 (counts): handle r1, metric sessions, total 0",
+            "- rule: metric sessions total over 30 days le 0; property tier eq Basic",
             "- change: action reduce",
             "- set 1 (kept): handle r1, property scaleUnits, from 4, to 2",
             "- set 2 (a property listed twice): handle r1, property scaleUnits, from 4, to 2",
             "- set 3 (a property that no tool showed): handle r1, property spareUnits, from 4, to 1",
             "- other way 1 (kept): title Use the Lite tier, in_place false, action switch, gives up Fewer features."])
+        self.assertIn("- rule: none stated", [line[len(prefix):] for line in block], "a finding that states no rule says so")
         self.assertIn("- other way 2 (kept): title Use the Basic tier, in_place false, action switch, gives up Fewer features. 31m next", [line[len(prefix):] for line in block], "no control character reaches the log")
         self.assertIn("- other way 3 (a title that is not plain words): title Saves 1200 a month, in_place false, action switch, gives up " + "G" * 120, [line[len(prefix):] for line in block], "the words are cut at 120")
         self.assertIn("finding 2 (dropped: its basis or its proposal is not on the list): basis banana, proposal change, confidence 0.8, handles r1", [line[len(prefix):] for line in block])
@@ -2253,6 +2256,7 @@ class ThePricedCheck(unittest.TestCase):
             "calls: 3 tool calls: describe, cost_meters, price_alternatives",
             "answer: 1 finding, 1 kept by the app copy, which keeps 1 setting and 3 other ways",
             "finding 1 (kept): basis oversized, proposal change, confidence 0.8, handles r1",
+            "- rule: none stated",
             "- change: action reduce, saves 201.6 USD a month, form quantity, 1 meter",
             "- set 1 (kept): handle r1, property scaleUnits, from 4, to 2",
             "- other way 1 (kept): title Use the Basic tier, in_place false, action switch, price handle p2, saves 273.6 USD a month (estimate), gives up No native client and no shareable link. Azure Bastion must be made again.",
@@ -2260,7 +2264,7 @@ class ThePricedCheck(unittest.TestCase):
             "- other way 3 (kept): title Use a tier that nobody listed, in_place false, action switch, price handle p9, not priced, gives up Fewer features.",
             "- other way 3 not priced: " + self.pricing.WHY["alternative"]])
         lost = evals.answer_lines(row, said(lowering(meters=("m9",))), calls, evals.shown_properties(calls), evals.shown_bill(calls))
-        self.assertEqual([line[len(prefix):] for line in lost][3:5], ["- change: action reduce, not priced, form quantity, 1 meter", "- change not priced: " + self.pricing.WHY["lines"]])
+        self.assertEqual([line[len(prefix):] for line in lost][4:6], ["- change: action reduce, not priced, form quantity, 1 meter", "- change not priced: " + self.pricing.WHY["lines"]])
         self.assertEqual(next(line for line in evals.answer_lines(row, said(lowering(others=[basic])), [], None) if "- other way 1 (kept)" in line).count("USD a month"), 1, "without a trace all that the row gives counts as shown")
 
     def test_the_line_of_the_change_says_the_form_that_the_answer_picked_and_how_many_meters_its_effect_names_so_that_two_figures_can_be_told_apart(self):
