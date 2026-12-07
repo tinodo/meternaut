@@ -28,6 +28,7 @@ WORDS = (
     f"Learned: an AI stated it, it is in use and it fits at least {round(playbook.BAR_FIXTURE_RECALL * 100)} percent of the planted resources of its kind that it met.",
     "Given: a check that a person wrote. The scoreboard does not count it as learned.",
 )
+NOT_BUILT = "No code runs a pattern yet, so none can be put in use."
 GIVEN_SKIP = ("advisor-cost", "investigation")  # the two detectors of the records that are not checks of the app's own
 GAP_HEADERS = ["Kind of resource", "Advisor names", "Meternaut found it too", "Meternaut did not", "Advisor's estimate for those that Meternaut did not"]
 GAP_LEAD = ("Azure Advisor's cost recommendations about one resource, by kind of resource, and whether a finding that Meternaut made itself is about the same resource. "
@@ -42,8 +43,10 @@ def _board(ctx: Ctx, patterns: list[PatternRecord], cases: list) -> Safe:
     given = sum(1 for name in words.DETECTOR if name not in GIVEN_SKIP)
     board: Scoreboard = playbook.scoreboard(patterns, observations, runs, given, (len(items), len(found)), stamp(ctx.now))
     verdicts = ", ".join(f"{word} {count}" for word, count in board.verdicts if count) or "none yet"
+    states = (f"{board.in_use} in use, {board.waiting} waiting for you, {board.stopped} stopped." if playbook.RUNS_AS_CODE
+              else f"No pattern runs as code yet: that is not built. {board.waiting} checked on the estate or proposed, {board.stopped} stopped.")
     return kpis(
-        kpi("Learned patterns", str(board.learned), "", f"{board.in_use} in use, {board.waiting} waiting for you, {board.stopped} stopped. {board.confirmed} confirmed by an independent check.", good=bool(board.learned)),
+        kpi("Learned patterns", str(board.learned), "", f"{states} {board.confirmed} confirmed by an independent check.", good=bool(board.learned)),
         kpi("Advisor items that Meternaut's own checks found", f"{board.advisor_found} of {board.advisor_items}", "", "Items about one resource. A purchase is about a subscription and is not counted."),
         kpi("What the second review said", str(board.assessed), "resources", f"{verdicts}. {board.followups} not sure and said what was missing."),
         kpi("What an investigation costs", "no run" if board.usd_per_run is None else f"about ${board.usd_per_run:.2f}", "",
@@ -123,8 +126,12 @@ def _actions(ctx: Ctx, pattern: PatternRecord, nonce: str) -> Safe:
     if not (ctx.principal and ctx.principal.has("owner")):
         return Safe("")
     base = (hidden("pattern", pattern.pattern_id), hidden("nonce", nonce))
-    use = (form(ctx.url("/ops/learned/use"), *base, fmt('<div class="acts">{b}</div>', b=button("Use this pattern", kind="primary"))) if pattern.status != "active"
-           else form(ctx.url("/ops/learned/stop"), *base, fmt('<div class="acts">{b}</div>', b=button("Stop using this pattern", kind="secondary"))))
+    if pattern.status == "active":
+        use = form(ctx.url("/ops/learned/stop"), *base, fmt('<div class="acts">{b}</div>', b=button("Stop using this pattern", kind="secondary")))
+    elif playbook.RUNS_AS_CODE:
+        use = form(ctx.url("/ops/learned/use"), *base, fmt('<div class="acts">{b}</div>', b=button("Use this pattern", kind="primary")))
+    else:
+        use = fmt('<p class="muted">{text}</p>', text=NOT_BUILT)
     delete = form(ctx.url("/ops/learned/delete"), *base, fmt('<div class="acts">{b}</div>', b=button("Delete this pattern", kind="destroy")))
     return join([use, delete])
 
@@ -213,6 +220,8 @@ def pattern_use(ctx: Ctx) -> Response:
     ident, refused = _acting(ctx, "pattern", PATTERN_ID)
     if refused is not None:
         return refused
+    if not playbook.RUNS_AS_CODE:
+        return _refuse(ctx, 409, "No pattern can be put in use yet", NOT_BUILT)
     pattern, ok = read(lambda: ctx.store.pattern_get(ident), None)
     if pattern is None:
         return _refuse(ctx, 404 if ok else 503, "The pattern was not found" if ok else "The pattern cannot be read", "No pattern has this id." if ok else "The store did not answer.")

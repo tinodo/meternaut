@@ -1,6 +1,7 @@
 """The page "What Meternaut has learned" (cases/web/learned.py, docs/proposals/34-playbook.md): the scoreboard, the patterns with what code made of them, the buttons that only the owner has and the
 preferences. Every kind, property and name in this file is invented."""
 import unittest
+from unittest import mock
 
 from support import APP_ROOT  # noqa: F401  (puts the app on the path)
 from test_web_support import MAYA, NOW, OPS, OWNER, STRANGER, SUB, TINO, VM, XSS, XSS_ESCAPED, Console, FailingStore, at, make_case, snapshot
@@ -16,6 +17,15 @@ SHADOW, ACTIVE, POLICY = "a" * 12, "b" * 12, "c" * 12
 PATH = "/ops/learned"
 OTHER_VM = VM.replace("oversized-vm-1", "oversized-vm-2")
 THIRD_VM = VM.replace("oversized-vm-1", "oversized-vm-3")
+_RUNS = mock.patch.object(pb, "RUNS_AS_CODE", True)  # the tests of the buttons are those of a page on which code runs a pattern in use
+
+
+def setUpModule():
+    _RUNS.start()
+
+
+def tearDownModule():
+    _RUNS.stop()
 
 
 def pattern(ident=SHADOW, **more):
@@ -161,6 +171,28 @@ class WhoMayDecide(unittest.TestCase):
         self.assertTrue(self.console.store.nonce_use(token, OWNER, "learned"), "the refusals did not use up the token")
         self.assertEqual(self.console.post(PATH, {}, oid=OWNER).status, 405)
         self.assertEqual(self.console.get(PATH + "/use", oid=OWNER).status, 405)
+
+
+class WhileNoCodeRunsAPattern(unittest.TestCase):
+    def setUp(self):
+        self.console = Console()
+        self.console.store.pattern_put(pattern())
+        patch = mock.patch.object(pb, "RUNS_AS_CODE", False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_no_button_offers_what_nothing_does_and_the_page_says_why(self):
+        reply = self.console.get(PATH, oid=OWNER)
+        self.assertEqual({b.text() for b in reply.root.find_all("button")}, {"Delete this pattern"})
+        self.assertIn("No code runs a pattern yet, so none can be put in use.", reply.content)
+        self.assertEqual(tiles(reply)["Learned patterns"][1], "No pattern runs as code yet: that is not built. 1 checked on the estate or proposed, 0 stopped. 1 confirmed by an independent check.")
+
+    def test_a_form_that_puts_a_pattern_in_use_is_refused_and_the_pattern_stays_as_it_was(self):
+        token = self.console.store.nonce_new(OWNER, "learned")
+        reply = self.console.post(PATH + "/use", {"nonce": token, "pattern": SHADOW}, oid=OWNER)
+        self.assertEqual(reply.status, 409)
+        self.assertIn("No code runs a pattern yet, so none can be put in use.", reply.content)
+        self.assertEqual(self.console.store.pattern_get(SHADOW).status, "shadow")
 
 
 class WhatTheButtonsDo(unittest.TestCase):
