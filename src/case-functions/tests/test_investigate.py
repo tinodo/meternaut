@@ -430,6 +430,7 @@ class TheAgentDefinitions(unittest.TestCase):
         # 13,400 since the playbook (docs/proposals/34-playbook.md): 1,026 characters that say what the patterns and followUps in the input of a beat are (a rule that an earlier run stated for a kind of the beat and
         # that code checked; a resource that the second review of an earlier run could not settle, with the words of what it missed), that the one tool that recalls what was learned is the one for the documentation
         # (the sentence about three tools is shorter), and how to state a pattern as a rule that code can check, with the limits of a rule (12,232 to 13,258); nothing names a kind of resource, a property, a limit or an option.
+        # The rule is in the form of the answer too (13,258 to 13,344), because the first real run with these instructions stated none: an optional key that the form does not show is not written.
         # Before that: 12,300 since the limits that the tools show for a count or a size: 249 characters that say that a number in a setting lies within the limits that an answer shows for the property, and that the setting
         # may still be stated where none is shown, with what to say in how (11,983 to 12,232); nothing names a kind of resource, a property, a limit or an option. Before that: 12,200 since the settings that a change proposes and the other ways to save were added to the 10,878 of before: about 1,100 characters (11,983). 135 say how to learn what the smaller options are (item 4),
         # and about 970 say how to state a setting that a person may approve and each other way with what it gives up, and that code checks them; nothing names a kind of resource, a
@@ -538,10 +539,11 @@ class TheAgentDefinitions(unittest.TestCase):
 
     def test_the_form_in_the_instructions_is_json_once_its_placeholders_are_filled(self):
         form = next(line for line in agents.INVESTIGATOR_INSTRUCTIONS.splitlines() if line.startswith('{"findings"'))
-        filled = re.sub(r"<the number that the tool returned>|<a number from 0 to 1>", "1", form)
+        filled = re.sub(r"<the number that the tool returned>|<a number from 0 to 1>|<a number, a flag or one short word>", "1", form)
         document = json.loads(filled)
         self.assertEqual(sorted(document), ["examined", "findings"])
-        self.assertEqual(sorted(document["findings"][0]), ["basis", "change", "confidence", "handles", "metric_evidence", "proposal", "summary"])
+        self.assertEqual(sorted(document["findings"][0]), ["basis", "change", "confidence", "handles", "metric_evidence", "proposal", "rule", "summary"])
+        self.assertEqual(sorted(document["findings"][0]["rule"][0]), ["name", "on", "op", "value"], "the form shows the rule, because the answers of the first real run that held the instructions of the Playbook held none")
         self.assertEqual(len(document["examined"]), 1)
         self.assertTrue(document["examined"][0].startswith("<one short phrase for each service or type that you looked at"), document["examined"])
         verdict_form = next(line for line in agents.SKEPTIC_INSTRUCTIONS.splitlines() if line.startswith('{"verdicts"'))
@@ -2376,6 +2378,30 @@ class TheCaps(unittest.TestCase):
         self.assertEqual({r["resourceName"] for r in results if r["costUsd30d"] > 40}, {f"thing-{n}" for n in range(51, 71)})
         self.assertFalse({f"thing-{n}" for n in range(41, 51)} & {r["resourceName"] for r in results}, "the dearest resources of the second finding were listed")
         self.assertIn("10 resources of the findings are not listed as cases: a run opens at most 60", h.notes)
+
+    def test_a_finding_that_proposes_a_change_and_a_few_resources_to_look_at_take_their_places_before_a_group_that_only_asks_for_a_look(self):
+        raw = [finding(handles=[f"r{n}" for n in range(1, 61)], basis="other", proposal="investigate", confidence=0.45),
+               finding(handles=["r61", "r62"], basis="low-usage", proposal="change", confidence=0.55),
+               finding(handles=["r63", "r64", "r65"], basis="low-usage", proposal="investigate", confidence=0.72)]
+        h = Harness(FakeFoundry(answer(*raw)), many(65))
+        h.go()
+        group, change, few = h.of("investigation.finding")
+        self.assertEqual((group["handles"], group["capped"], change["capped"], few["capped"]), (55, 5, 0, 0), "the group of 60 gets what is left of the 60 places, not all of them")
+        self.assertEqual((h.result.kept, h.result.dropped_findings), (3, 0))
+        self.assertEqual({r["resourceName"] for r in h.of("case.result")} & {f"thing-{n}" for n in range(61, 66)}, {f"thing-{n}" for n in range(61, 66)})
+        self.assertIn("5 resources of the findings are not listed as cases: a run opens at most 60", h.notes)
+
+    def test_a_finding_to_delete_goes_before_a_finding_to_investigate_and_the_findings_of_one_kind_keep_the_order_of_the_answer(self):
+        def parsed(number, **more):
+            found, handles, _ = investigate.parse_finding(number, finding(**more))
+            found.handles = list(handles)  # the handles that the check of the finding kept
+            return found
+
+        order = [parsed(1, handles=["r1"], proposal="investigate"), parsed(2, handles=["r2"], proposal="delete"), parsed(3, handles=["r3"], proposal="change")]
+        self.assertEqual([f.number for f in sorted(order, key=investigate._place_order)], [2, 3, 1])
+        big = [f"r{n}" for n in range(1, investigate.GROUP_MIN + 2)]
+        groups = [parsed(1, handles=big, proposal="investigate"), parsed(2, handles=big, proposal="investigate"), parsed(3, handles=["r9"], proposal="investigate"), parsed(4, handles=big, proposal="delete")]
+        self.assertEqual([f.number for f in sorted(groups, key=investigate._place_order)], [4, 3, 1, 2], "a group of more than GROUP_MIN resources that only asks for a look goes after the findings of a few")
 
     def test_a_finding_that_the_cap_leaves_nothing_of_is_dropped_with_its_reason(self):
         raw = [finding(handles=[f"r{n}" for n in range(1, 41)]), finding(handles=[f"r{n}" for n in range(41, 61)]), finding(handles=[f"r{n}" for n in range(61, 66)])]

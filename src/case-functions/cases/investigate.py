@@ -272,7 +272,7 @@ def parse_finding(number: int, raw: object) -> tuple[Finding, list[str], object]
         finding.note = f"the Investigator gave a confidence of {confidence:g}, which is not a number from 0 to 1, so it counts as 0 and a person has to judge this finding"
     finding.summary = clean_text(raw.get("summary"), agents.MAX_SUMMARY)
     finding.change = pricing.parse(raw.get("change"))
-    if raw.get("rule") is not None:
+    if raw.get("rule"):  # a rule that is left out, null or empty is no rule, and not a fault
         finding.rule = playbook.parse_conditions(raw.get("rule"))
         if finding.rule is None:
             finding.rule_note = f"its rule is not a list of 1 to {playbook.MAX_CONDITIONS} valid conditions, so it was dropped"
@@ -822,6 +822,14 @@ def _groups_lately(s: "Services") -> list[CaseRecord]:
         return [case for case in s.extras.store.cases_recent(GROUP_CASES_READ) if _stands_for_a_group(case)]
     except StoreError:
         return []
+
+
+def _place_order(finding: Finding) -> tuple[bool, bool]:
+    """The order in which the findings of a run take the places of the cap of cases (MAX_CASES): a finding that proposes a deletion or a change before any finding that only asks for a look, and among the
+    findings that ask for a look the ones with a handful of resources before the groups (more than GROUP_MIN resources, which are one case). A group of look-alike resources that the AI could not judge
+    must not leave a finding that a person can approve, or one with a surer look, with no place. The sort is stable: within a kind the order of the answers stays."""
+    asks = finding.proposal == "investigate"
+    return asks, asks and len(finding.handles) > GROUP_MIN
 
 
 def _settle(finding: Finding, marked: set[str]) -> int:
@@ -1417,7 +1425,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     held: dict[str, int] = {}
     open_questions = learning.OpenQuestions(s.extras.store, s.clock()) if s.extras is not None else None  # read once, when the first old case is looked at
     groups = _groups_lately(s)
-    for finding in findings:
+    for finding in sorted(findings, key=_place_order):
         if finding.reason is not None:
             continue
         costs = {handle: _cost(toolbox.handles[handle], contexts.get(toolbox.handles[handle].subscription_id.lower())) for handle in finding.handles}

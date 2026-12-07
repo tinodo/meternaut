@@ -271,7 +271,8 @@ class WhenAFindingToInvestigateCoversManyResources(unittest.TestCase):
         raw = [raw_of(40), quiet_raw([f"r{n}" for n in range(41, 71)])]
         h = watch(raw, endpoints(40) + resources_41_70, evidence={**{f"r{n}": absent() for n in range(1, 41)}, **evidence_41_70})
         first, second = h.of("investigation.finding")
-        self.assertEqual((first["handles"], first["capped"], second["handles"], second["capped"], h.result.cases), (40, 0, 20, 10, 21), "the group takes forty of the sixty places")
+        self.assertEqual((first["handles"], first["capped"], second["handles"], second["capped"], h.result.cases), (30, 10, 30, 0, 31),
+                         "the deletion of 30 disks takes its thirty places first (_place_order), and the group that only asks for a look takes the thirty that are left of the sixty")
         sixty = watch(raw_of(60), endpoints(70))
         self.assertEqual(only_case(sixty).facts[GROUP_FACT]["count"], 60)
 

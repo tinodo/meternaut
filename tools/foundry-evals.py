@@ -1374,6 +1374,14 @@ def _said(value: object, limit: int = 40) -> str:
     return "none" if value is None else f"({type(value).__name__})"
 
 
+def _condition_words(condition: object) -> str:
+    """One condition of a stated rule for a line of the run, in words and typed values only: what it is on, its name, for a metric the number and the window that it reads, the operator and the value."""
+    if not isinstance(condition, dict):
+        return "(it is no object)"
+    window = f" {_said(condition.get('stat'), 12)} over {_said(condition.get('days'))} days" if condition.get("on") == "metric" else ""
+    return f"{_said(condition.get('on'), 10)} {_said(condition.get('name'), 60)}{window} {_said(condition.get('op'), 4)} {_said(condition.get('value'), 32)}"
+
+
 def _capped(lines: list[str], marker: str) -> list[str]:
     """The lines of a block as helpers.say prints them (every character that is not plain replaced, a line at most ANSWER_LINE long), at most ANSWER_CHARS characters of them with their line ends, cut at the
     end of a line and with `marker` as the last line when something was cut."""
@@ -1548,7 +1556,7 @@ def _effect_lines(pricing, market, costs: dict, known: dict, where: str, option,
 
 def answer_lines(row: dict, text: object, trace: list[dict], shown: "dict[str, set[str]] | None" = None, bill: "dict | None" = None) -> list[str]:
     """What the Investigator answered in one replay, as the grader read it, for a person who replays chosen fixtures: the tools that it called, in order (names only), and each finding of its answer with the
-    verdict of the grader's copy of the app's rules next to it (`kept`, or the app's own words for why it drops it), then its measurements, the action of its change, and each entry of `set` and of `others`
+    verdict of the grader's copy of the app's rules next to it (`kept`, or the app's own words for why it drops it), then its measurements, the rule that it states (typed values only, or none), the action of its change, and each entry of `set` and of `others`
     with its own verdict. For a row that gives `meters` the line of the change says what the app would show as its saving (or why it has none), the form that the answer picked for it and how many meters
     its effect names, and each other way says whether it names a price of the list and,
     when the app keeps it, its saving, and lists the effects of the change and of every other way, kept or dropped, with the app's own key for what it could not price and for the rule that dropped an entry (_effect_lines). Words and typed values only: a free text is cut short, no instruction and no text of the answer beyond these fields is printed, every character that is not plain is
@@ -1581,6 +1589,8 @@ def answer_lines(row: dict, text: object, trace: list[dict], shown: "dict[str, s
             what = WEIGHED[_weigh(row, finding["basis"], finding["candidates"], entry)[1]] if "candidates" in finding else "not read: the finding is dropped"
             cited = entry if isinstance(entry, dict) else {}
             lines.append(f"- evidence {place} ({what}): handle {_said(cited.get('handle'), 32)}, metric {_said(cited.get('metric'), 60)}, total {_said(cited.get('total'))}")
+        stated = raw.get("rule") if isinstance(raw.get("rule"), list) else []
+        lines.append("- rule: " + ("none stated" if not stated else "; ".join(_condition_words(condition) for condition in stated[:4]) + (f"; and {len(stated) - 4} more" if len(stated) > 4 else "")))
         change, saves = finding["parsed"], finding.get("saves", {})
         lines.append("- change: " + ("none stated" if change is None else f"action {change.action}"
                                      + "".join(f", {handle + ' ' if len(saves) > 1 else ''}{_saves(figure)}{_rests_on(pricing, change, handle)}" for handle, figure in saves.items())))
