@@ -392,8 +392,8 @@ class WhoMayOpenIt(unittest.TestCase):
     def test_the_page_is_in_the_navigation_of_ops_and_owner_next_to_savings_found_and_marked_when_it_is_open(self):
         def names(oid):
             return [a.text() for a in self.console.get("/", oid=oid).root.find("nav").find_all("a")]
-        self.assertEqual(names(OPS), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at"])
-        self.assertEqual(names(OWNER), ["Decisions", "History", "Settings", "Savings found", "What the AI looked at"])
+        self.assertEqual(names(OPS), ["Decisions", "History", "Settings", "Operations", "Savings found", "What the AI looked at", "What Meternaut has learned"])
+        self.assertEqual(names(OWNER), ["Decisions", "History", "Settings", "Savings found", "What the AI looked at", "What Meternaut has learned"])
         self.assertEqual(names(MAYA), ["Decisions", "History", "Settings"])
         nav = self.console.get(PATH, oid=OWNER).root.find("nav")
         self.assertEqual([a.text() for a in nav.find_all("a") if a.attrs.get("aria-current") == "page"], ["What the AI looked at"])

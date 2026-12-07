@@ -6,7 +6,8 @@ import math
 from typing import Callable, Iterable, TypeVar
 
 from ..brief import ESCALATION_OFF, Brief, also_changed, build_brief, needs as needs_two_people, taken_back  # the pages know the brief, and the brief knows when a change needs two people
-from ..models import ADVISE, SWITCH_NAMES, UNKNOWN, ActionRecord, CaseRecord, DecisionRecord, PlanRecord, Principal, Readiness, RunRecord, SwitchRecord, escalated_to, may_answer
+from ..costs import is_container
+from ..models import ADVISE, ADVISOR, SWITCH_NAMES, UNKNOWN, ActionRecord, CaseRecord, DecisionRecord, PlanRecord, Principal, Readiness, RunRecord, SwitchRecord, escalated_to, may_answer
 from . import words
 from .core import Ctx, Safe, esc, fmt, join, link_part, number, parse_time, usd
 from .figures import Figure, a_year, a_year_text, chip, cost_of, dollars, figure_for
@@ -76,6 +77,26 @@ def verified_brief(ctx: Ctx, plan: PlanRecord | None, action: ActionRecord | Non
 
 def counted(n: int, noun: str) -> str:
     return f"{n:,} {noun}{'' if n == 1 else 's'}"
+
+
+def advisor_coverage(cases: Iterable[CaseRecord]) -> tuple[list[CaseRecord], list[CaseRecord]]:
+    """The items of Azure Advisor that are about one resource (a purchase is about a subscription, and names no resource to find), one for each resource, and those of them whose resource a finding that
+    Meternaut made itself (any detector but Advisor's) is about as well. Both the Savings page and the page of what was learned say it, so that they cannot disagree."""
+    every = list(cases)
+    own = {case.resource_id.lower() for case in every if case.detector != ADVISOR and case.resource_id}
+    items: dict[str, CaseRecord] = {}
+    for case in every:
+        key = case.resource_id.lower()
+        if case.detector == ADVISOR and key and key not in items and not is_container(case.resource_id):
+            items[key] = case
+    return list(items.values()), [case for key, case in items.items() if key in own]
+
+
+def advisor_monthly(ctx: Ctx, case: CaseRecord) -> float:
+    """What Azure Advisor estimates that one of its items would save in a month, as the page of the item says it (the figure of its brief), or 0.0 when it has no estimate."""
+    brief = brief_of(ctx, None, case)
+    figure = figure_for([brief], [cost_of(brief, case)])
+    return (figure.monthly or 0.0) if figure.state == "save" else 0.0
 
 
 def measured_tile(total: float, count: int, lower: bool = False) -> Safe:

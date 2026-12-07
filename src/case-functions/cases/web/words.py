@@ -84,7 +84,7 @@ DECISION = {
     "later": "Decided to decide later",
 }
 # The reasons that a decline may give, as the form offers them (the first has no value: no reason).
-DECLINE_REASON = (("", "No reason"), ("still-needed", "It is still needed"), ("figure-wrong", "The figure is wrong"), ("handled", "It is already handled"),
+DECLINE_REASON = (("", "No reason"), ("still-needed", "It is still needed"), ("figure-wrong", "The figure is wrong"), ("handled", "It is already handled"), ("policy", "It is not our policy"),
                   ("other", "Another reason (say it in the note)"))
 
 # level -> (what the level is called, what it stops, the word for the button)

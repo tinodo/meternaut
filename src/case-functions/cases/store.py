@@ -18,7 +18,7 @@ from urllib.parse import quote
 from .http import Client, HttpError, Refused
 from .memory_store import parse, stamp, utc_now
 from .models import (ActionRecord, CapabilityRecord, CaseRecord, CheckRecord, ClaimRecord, DecisionRecord, EscalationRecord, InvestigationRecord, KEPT_INVESTIGATIONS, LessonRecord, MailRecord, NoteRecord,
-                     PlanRecord, PriceBookRecord, Record, RunRecord, SettingsRecord, StoreError, SwitchRecord, SWITCH_NAMES, TIME_FORMAT, TwoPeopleRule, can_replace)
+                     ObservationRecord, PatternRecord, PlanRecord, PolicyRecord, PriceBookRecord, Record, RunRecord, SettingsRecord, StoreError, SwitchRecord, SWITCH_NAMES, TIME_FORMAT, TwoPeopleRule, can_replace)
 
 RESOURCE = "https://storage.azure.com/"
 VERSION = "2020-12-06"
@@ -32,6 +32,8 @@ RUNS, CASES, PLANS, DECISIONS, ACTIONS, SWITCHES, SETTINGS, NOTES, NONCES, MAILS
     "mnruns", "mncases", "mnplans", "mndecisions", "mnactions", "mnswitches", "mnsettings", "mnnotes", "mnnonces", "mnmail")
 # What the system learns (docs/proposals/15-learning.md): the lessons of closed requests, the claims of the documentation and what the identity could see in each run.
 LESSONS, CLAIMS, PROFILES = "mnlessons", "mnclaims", "mnprofiles"
+# The Playbook (docs/proposals/34-playbook.md): the patterns that the AI found, what the owner prefers, and what each run concluded about each resource.
+PATTERNS, POLICIES, OBSERVATIONS = "mnpatterns", "mnpolicy", "mnobservations"
 # The latest drift check of the app (cases/drift.py): one row.
 CHECKS = "mnchecks"
 # What each investigation looked at (cases/activity.py): one row each, the newest KEPT_INVESTIGATIONS.
@@ -46,7 +48,7 @@ PRICEBOOK = "mnpricebook"
 # The lists of plans that the ladder, the pages, the letters and the Watch depend on: the filter that reads each, and the states that belong to it. Inside `reading()` each is read once.
 PLAN_LISTS = {"open": ("(state eq 'open' or state eq 'approved')", lambda state: state in ("open", "approved")), "held": ("state eq 'held'", lambda state: state == "held"),
               "recent": ("state ne 'held'", lambda state: state != "held"), "expired": ("state eq 'expired'", lambda state: state == "expired")}
-TABLES = (RUNS, CASES, PLANS, DECISIONS, ACTIONS, SWITCHES, SETTINGS, NOTES, NONCES, MAILS, LESSONS, CLAIMS, PROFILES, CHECKS, INVESTIGATIONS, ESCALATIONS, PRICEBOOK)
+TABLES = (RUNS, CASES, PLANS, DECISIONS, ACTIONS, SWITCHES, SETTINGS, NOTES, NONCES, MAILS, LESSONS, CLAIMS, PROFILES, PATTERNS, POLICIES, OBSERVATIONS, CHECKS, INVESTIGATIONS, ESCALATIONS, PRICEBOOK)
 
 KEY = r"[A-Za-z0-9_.-]{1,120}"
 VALUE = re.compile(r"^[A-Za-z0-9_.@:-]{0,200}$")
@@ -535,6 +537,40 @@ class TableStore:
     def claims_recent(self, limit: int = 500) -> list[ClaimRecord]:
         found = self._records(self._query(CLAIMS, "PartitionKey eq 'k'", PAGE), ClaimRecord)
         return sorted(found, key=lambda c: (c.read_at, c.claim_id), reverse=True)[:limit]
+
+    def pattern_put(self, pattern: PatternRecord) -> None:
+        self._upsert(PATTERNS, "p", pattern.pattern_id, pattern, rtype=self._quoted(type_key(pattern.kind)), status=self._quoted(pattern.status))
+
+    def pattern_get(self, pattern_id: str) -> PatternRecord | None:
+        row, _ = self._get(PATTERNS, "p", pattern_id)
+        return None if row is None else self._records([row], PatternRecord)[0]
+
+    def patterns_all(self, limit: int = 500) -> list[PatternRecord]:
+        found = self._records(self._query(PATTERNS, "PartitionKey eq 'p'", PAGE), PatternRecord)
+        return sorted(found, key=lambda p: (p.updated_at, p.pattern_id), reverse=True)[:limit]
+
+    def pattern_delete(self, pattern_id: str) -> None:
+        self._delete(PATTERNS, "p", pattern_id)
+
+    def policy_put(self, policy: PolicyRecord) -> None:
+        self._upsert(POLICIES, "o", policy.policy_id, policy)
+
+    def policies_all(self) -> list[PolicyRecord]:
+        return sorted(self._records(self._query(POLICIES, "PartitionKey eq 'o'", PAGE), PolicyRecord), key=lambda p: (p.at, p.policy_id), reverse=True)
+
+    def policy_delete(self, policy_id: str) -> None:
+        self._delete(POLICIES, "o", policy_id)
+
+    def observation_put(self, record: ObservationRecord) -> None:
+        self._upsert(OBSERVATIONS, "o", record.obs_id, record, rtype=self._quoted(type_key(record.kind)), at=record.at)
+
+    def observation_get(self, obs_id: str) -> ObservationRecord | None:
+        row, _ = self._get(OBSERVATIONS, "o", obs_id)
+        return None if row is None else self._records([row], ObservationRecord)[0]
+
+    def observations_recent(self, limit: int = 3000) -> list[ObservationRecord]:
+        found = self._records(self._query(OBSERVATIONS, "PartitionKey eq 'o'", min(max(limit, 1), PAGE * MAX_PAGES)), ObservationRecord)
+        return sorted(found, key=lambda o: (o.at, o.obs_id), reverse=True)[:limit]
 
     def profile_put(self, profile: CapabilityRecord) -> None:
         self._upsert(PROFILES, "p", f"{reverse_key(parse(profile.at))}_{profile.run_id}", profile)

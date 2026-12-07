@@ -1,0 +1,377 @@
+"""The Playbook: what the AI found, stated so that code can check it on every other resource of the kind (docs/proposals/34-playbook.md).
+
+A pattern is the unit that is learned. The AI states it with a finding: conditions on typed values that the tools showed (a property of a resource, or a number of a measurement over some days) and
+the change that the finding proposes. Code keeps only a pattern that is true of the resources that the finding was made on, replays it over the other resources of the kind, and counts what it meets;
+an independent check confirms it (a planted resource, an Azure Advisor item, a saving that Cost Management showed, a resource that somebody else deleted or lowered), and only the owner says that it
+may run as code. What the owner prefers (a purchase that is not done here) is kept apart from whether something is waste.
+
+Nothing here names a kind of resource, a measurement or a limit: a kind comes in as the word that the tools gave and goes out as the same word, a condition names a property or a metric as a tool
+showed it, and the numbers are the AI's. The pure functions only: no store call is made here, no model is asked and nothing of Azure is read.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, replace
+from typing import Callable, Iterable, Mapping, Sequence
+
+from .models import (CONFIRMATIONS, DECLINE_REASONS, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, ObservationRecord, PatternRecord, PolicyRecord)
+
+OPS = ("lt", "le", "gt", "ge", "eq", "ne")
+STATS = ("total", "max", "average", "daysWithData")
+ONS = ("property", "metric")
+MAX_CONDITIONS = 4  # the conditions of one pattern
+MAX_DAYS = 30  # the longest window of a measurement (the tools read 30 closed days at most)
+MAX_PER_KIND = 6  # the patterns of one kind that are not retired: a pattern beyond it is not kept, and the AI that states it again is not counted
+MAX_PROPOSED = 3  # the patterns that one run keeps
+EXPIRE_DAYS = 90  # a pattern that nobody activated expires after this many days without a new reason to keep it
+FLAG_UNDONE = 2  # an active pattern whose changes were undone this many times goes back to the owner
+FLAG_WRONG = 3  # and one that people declined as wrong this many times, with no change that was approved
+FLAG_DAYS = 180  # and one with approved changes and no saving that Cost Management showed, this many days after it was activated
+METRIC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/%()-]{0,98}")  # the name of a metric exactly as a tool returned it
+PROPERTY_PATH = re.compile(r"[A-Za-z][A-Za-z0-9.]{0,100}")  # the key path of a property exactly as a tool returned it
+WORD = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+KIND = re.compile(r"[a-z0-9][a-z0-9.]{0,59}(?:/[a-z0-9][a-z0-9._-]{0,49}){1,4}")  # a resource type as Azure names it, in lower case; no part is a run of dots
+HASH = re.compile(r"[0-9a-f]{12}")
+# The bars that a pattern has to pass to count as learned, written before any pattern was measured (2026-12-07): the share of the planted resources of its kind that it fits, when it has met any. A pattern that
+# met none is not failed by them, and is not counted as passed: the page says that it has no planted resource to be measured on.
+BAR_FIXTURE_RECALL = 0.8
+USD_PER_MILLION_TOKENS = 5.0  # what the AI costs for a million tokens, about: the estimate that the scoreboard shows for a run (its tokens are counted, the price is not read)
+
+OP_WORDS = {"lt": "is below", "le": "is at most", "gt": "is above", "ge": "is at least", "eq": "equals", "ne": "does not equal"}
+STAT_WORDS = {"total": "the total", "max": "the highest value", "average": "the average", "daysWithData": "the number of days with data"}
+PROPOSAL_WORDS = {"delete": "Delete the resource.", "change": "Change the resource, for example to a smaller size or count.", "investigate": "A person looks at the resource."}
+STATUS_WORDS = {"proposed": "Proposed", "shadow": "Checked on the estate", "active": "In use", "retired": "Stopped"}
+CONFIRMATION_WORDS = {"fixture": "a planted resource", "advisor": "an Azure Advisor item", "read-back": "a saving that Cost Management showed", "by-hand": "a change that somebody else made by hand"}
+FLAG_WORDS = {"undone": "a change that it led to was undone", "wrong": "people declined its requests as wrong", "no-saving": "no change that it led to showed a saving"}
+MISSING_WORDS = {"longer-window": "a longer window of a measurement", "finer-grain": "a measurement at a finer grain", "other-measure": "another measurement", "dependencies": "what depends on the resource",
+                 "history": "the age and the last changes of the resource", "price": "a price for the saving", "alternative": "what would carry the load after the change",
+                 "documentation": "what the documentation says of its limits and billing"}
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
+def parse(text: str) -> dt.datetime:
+    """A time of the records (`YYYY-MM-DDTHH:MM:SSZ`) as a moment in UTC."""
+    return dt.datetime.strptime(text, TIME_FORMAT).replace(tzinfo=dt.timezone.utc)
+
+
+def stamp(moment: dt.datetime) -> str:
+    return moment.astimezone(dt.timezone.utc).strftime(TIME_FORMAT)
+
+
+def _plain(value: float | int) -> int | float:
+    """A number as the pattern keeps it: a whole number stays whole, any other is rounded to six places, so that the same number gives the same id."""
+    if isinstance(value, int):
+        return value
+    return int(value) if float(value).is_integer() and abs(value) < 1e15 else round(float(value), 6)
+
+
+# -- the conditions ------------------------------------------------------------------------------------------------------------------------------------
+
+def _condition(raw: object) -> dict | None:
+    """One condition as the pattern keeps it, or None when it is not valid. A property is named by its key path as a tool showed it and compared with a number, a flag or a short word; a metric by its name
+    as a tool showed it, the number of its measurement that is compared (`stat`) and the window in days, and is compared with a number."""
+    if not isinstance(raw, Mapping):
+        return None
+    on, op, name, value = raw.get("on"), raw.get("op"), raw.get("name"), raw.get("value")
+    if on not in ONS or op not in OPS or not isinstance(name, str):
+        return None
+    if on == "metric":
+        stat, days = raw.get("stat"), raw.get("days", MAX_DAYS)
+        number = _number(value)
+        if not METRIC_NAME.fullmatch(name) or stat not in STATS or number is None or isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
+            return None
+        return {"on": "metric", "name": name, "stat": stat, "days": days, "op": op, "value": _plain(number)}
+    if not PROPERTY_PATH.fullmatch(name):
+        return None
+    if isinstance(value, bool):
+        kept: object = value
+    elif (number := _number(value)) is not None:
+        kept = _plain(number)
+    elif isinstance(value, str) and WORD.fullmatch(value):
+        kept = value
+    else:
+        return None
+    if op in ("lt", "le", "gt", "ge") and (isinstance(kept, bool) or isinstance(kept, str)):
+        return None
+    return {"on": "property", "name": name, "op": op, "value": kept}
+
+
+def parse_conditions(raw: object) -> tuple[dict, ...] | None:
+    """The conditions of a pattern from the AI's list, in a fixed order, or None when there are none, too many, or one is not valid: a pattern is kept whole or not at all."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_CONDITIONS:
+        return None
+    found: list[dict] = []
+    for item in raw:
+        condition = _condition(item)
+        if condition is None:
+            return None
+        if condition not in found:
+            found.append(condition)
+    return tuple(sorted(found, key=lambda c: json.dumps(c, sort_keys=True)))
+
+
+def holds(condition: Mapping, value: object) -> bool | None:
+    """Whether a value satisfies a condition: True or False, and None when the value is not known or is not of the kind that the condition compares (a text with a number). A value that is not known is never
+    taken for a value that fails the condition."""
+    if value is None:
+        return None
+    op, want = condition["op"], condition["value"]
+    if isinstance(want, bool):
+        if not isinstance(value, bool) or op not in ("eq", "ne"):
+            return None
+        return (value == want) if op == "eq" else (value != want)
+    if isinstance(want, (int, float)):
+        number = _number(value)
+        if number is None:
+            return None
+        wanted = float(want)
+        return {"lt": number < wanted, "le": number <= wanted, "gt": number > wanted, "ge": number >= wanted, "eq": number == wanted, "ne": number != wanted}[op]
+    if isinstance(value, bool) or op not in ("eq", "ne"):
+        return None
+    same = str(value).strip().lower() == str(want).strip().lower()
+    return same if op == "eq" else not same
+
+
+def fits(conditions: Iterable[Mapping], lookup: Callable[[Mapping], object]) -> bool | None:
+    """Whether a resource fits all the conditions: False as soon as one is known to fail, None when none fails and some value is not known, else True. `lookup` gives the value that a condition
+    compares, as the tools showed it for the resource, or None."""
+    unknown = False
+    for condition in conditions:
+        held = holds(condition, lookup(condition))
+        if held is False:
+            return False
+        if held is None:
+            unknown = True
+    return None if unknown else True
+
+
+def _condition_text(condition: object) -> str | None:
+    """One condition in words, or None when it is not of the shape that `_condition` keeps (a record from another version, or a record that somebody edited)."""
+    if not isinstance(condition, Mapping):
+        return None
+    op, name, value, stat = condition.get("op"), condition.get("name"), condition.get("value"), condition.get("stat")
+    if not isinstance(op, str) or op not in OP_WORDS or not isinstance(name, str):
+        return None
+    if isinstance(value, bool):
+        value = "yes" if value else "no"
+    elif not isinstance(value, (int, float, str)):
+        return None
+    if condition.get("on") == "property":
+        return f"the property {name} {OP_WORDS[op]} {value}"
+    days = condition.get("days")
+    if condition.get("on") == "metric" and isinstance(stat, str) and stat in STAT_WORDS and isinstance(days, int) and not isinstance(days, bool):
+        return f"{STAT_WORDS[stat]} of the metric {name} over {days} days {OP_WORDS[op]} {value}"
+    return None
+
+
+def conditions_text(conditions: Sequence[Mapping]) -> str:
+    """The conditions in plain words, for the page: each says what it compares and with what. A condition that cannot be read is said so, and never hides the others."""
+    return "; ".join(_condition_text(c) or "a condition that cannot be read" for c in conditions) or "no condition"
+
+
+# -- the pattern ---------------------------------------------------------------------------------------------------------------------------------------
+
+def pattern_id(kind: str, proposal: str, when: Sequence[Mapping]) -> str:
+    """The id of a pattern: the first 12 hex characters of the SHA-256 of its kind, its proposal and its conditions, so that the AI that states the same pattern again finds the same one."""
+    text = json.dumps({"kind": kind, "proposal": proposal, "when": list(when)}, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def propose(known: Mapping[str, PatternRecord], kind: str, basis: str, proposal: str, when: Sequence[Mapping], run_id: str, now: str) -> tuple[PatternRecord, bool] | None:
+    """What a run keeps of a pattern that the AI stated: the pattern (new, or the one that is kept already with `refound` counted) and whether it is new; None when the kind is not a kind, or
+    when the kind has MAX_PER_KIND patterns that are not retired already. A pattern that was retired and is stated again stays retired: the owner stopped it."""
+    if not KIND.fullmatch(kind or ""):
+        return None
+    ident = pattern_id(kind, proposal, when)
+    old = known.get(ident)
+    if old is not None:
+        return replace(old, refound=old.refound + 1, updated_at=now), False
+    if sum(1 for p in known.values() if p.kind == kind and p.status != "retired") >= MAX_PER_KIND:
+        return None
+    return PatternRecord(pattern_id=ident, kind=kind, basis=basis, proposal=proposal, when=tuple(dict(c) for c in when), source="ai", status="proposed", proposed_at=now, proposed_run=run_id,
+                         updated_at=now), True
+
+
+def replayed(pattern: PatternRecord, seen: int, hits: int, cursor: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0) -> PatternRecord:
+    """The pattern after code replayed it over `seen` resources of its kind, `hits` of which fit, and went on to `cursor`. A proposed pattern is now checked on the estate."""
+    return replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=pattern.replayed + max(0, seen), hits=pattern.hits + max(0, hits), cursor=max(0, cursor),
+                   replays=pattern.replays + 1, last_replay_at=now, fixture_seen=pattern.fixture_seen + max(0, fixture_seen), fixture_hits=pattern.fixture_hits + max(0, fixture_hits), updated_at=now)
+
+
+def confirmed_by(pattern: PatternRecord, how: str, now: str) -> PatternRecord:
+    """The pattern with one more independent confirmation, when it is a kind of confirmation and the pattern has not got it yet."""
+    if how not in CONFIRMATIONS or how in pattern.confirmed:
+        return pattern
+    return replace(pattern, confirmed=pattern.confirmed + (how,), confirmed_at=now, updated_at=now)
+
+
+def used(pattern: PatternRecord, now: str) -> PatternRecord:
+    return replace(pattern, used_at=now)
+
+
+def activate(pattern: PatternRecord, who: str, now: str) -> PatternRecord | None:
+    """The pattern when the owner says that it may run as code, or None when it is active already. A pattern that was stopped may be used again: the owner decides."""
+    if pattern.status == "active":
+        return None
+    return replace(pattern, status="active", flag="", activated_at=now, activated_by=who[:80], retired_at="", retired_by="", updated_at=now)
+
+
+def stop(pattern: PatternRecord, now: str, by: str = "owner") -> PatternRecord | None:
+    """The pattern after the owner stopped it (or it expired), or None when it is stopped already."""
+    if pattern.status == "retired":
+        return None
+    return replace(pattern, status="retired", retired_at=now, retired_by=by if by in ("owner", "expired") else "owner", updated_at=now)
+
+
+def expired(pattern: PatternRecord, now: str) -> PatternRecord | None:
+    """The pattern, stopped, when nobody activated it and it is older than EXPIRE_DAYS since the last time that it was stated again, replayed or changed."""
+    if pattern.status not in ("proposed", "shadow"):
+        return None
+    last = parse(pattern.updated_at or pattern.proposed_at) if (pattern.updated_at or pattern.proposed_at) else None
+    return stop(pattern, now, "expired") if last is not None and (parse(now) - last).days >= EXPIRE_DAYS else None
+
+
+def request_made(pattern: PatternRecord) -> PatternRecord:
+    return replace(pattern, requests=pattern.requests + 1)
+
+
+def answered(pattern: PatternRecord, answer: str, reason: str = "") -> PatternRecord:
+    """The pattern after a person answered a request that it led to: an approval, or a decline with its reason (`policy` is the person's preference, and counts against nothing)."""
+    if answer == "approve":
+        return replace(pattern, approved=pattern.approved + 1)
+    if answer == "decline":
+        key = reason if reason in DECLINE_REASONS else "none"
+        return replace(pattern, declined={**pattern.declined, key: int(pattern.declined.get(key, 0)) + 1})
+    return pattern
+
+
+def measured(pattern: PatternRecord, predicted: float | None, saving: float | None) -> PatternRecord:
+    """The pattern after Cost Management showed the saving of a change that it led to, in US dollars a month."""
+    return replace(pattern, measured=pattern.measured + 1, predicted_usd_month=round((pattern.predicted_usd_month or 0.0) + (predicted or 0.0), 2),
+                   measured_usd_month=round((pattern.measured_usd_month or 0.0) + (saving or 0.0), 2))
+
+
+def undone(pattern: PatternRecord) -> PatternRecord:
+    return replace(pattern, undone=pattern.undone + 1)
+
+
+def wrong(pattern: PatternRecord) -> int:
+    """How many requests that the pattern led to people declined as wrong."""
+    return sum(int(pattern.declined.get(reason, 0)) for reason in ("still-needed", "figure-wrong"))
+
+
+def review(pattern: PatternRecord, now: str) -> PatternRecord | None:
+    """An active pattern that has gone wrong goes back to the owner, checked on the estate and no longer run as code, with the reason: its changes were undone FLAG_UNDONE times, people declined FLAG_WRONG of
+    its requests as wrong and none was approved, or FLAG_DAYS days after it was activated changes had been approved and none showed a saving. None when it is fine, or is not active."""
+    if pattern.status != "active" or pattern.flag:
+        return None
+    flag = ""
+    if pattern.undone >= FLAG_UNDONE:
+        flag = "undone"
+    elif wrong(pattern) >= FLAG_WRONG and pattern.approved == 0:
+        flag = "wrong"
+    elif pattern.approved >= 2 and pattern.measured == 0 and pattern.activated_at and (parse(now) - parse(pattern.activated_at)).days >= FLAG_DAYS:
+        flag = "no-saving"
+    return replace(pattern, status="shadow", flag=flag, updated_at=now) if flag else None
+
+
+def fixture_recall(pattern: PatternRecord) -> float | None:
+    """The share of the planted resources of its kind that the pattern fitted, or None when it met none."""
+    return None if pattern.fixture_seen <= 0 else pattern.fixture_hits / pattern.fixture_seen
+
+
+def passed(pattern: PatternRecord) -> bool | None:
+    """Whether the pattern passes the bar for what it met: True or False by BAR_FIXTURE_RECALL, None when it met no planted resource."""
+    recall = fixture_recall(pattern)
+    return None if recall is None else recall >= BAR_FIXTURE_RECALL
+
+
+def learned(pattern: PatternRecord) -> bool:
+    """Whether a pattern counts as learned: an AI stated it, the owner said that it may run, and it did not fail the bar. What the app was given is never learned."""
+    return pattern.source == "ai" and pattern.status == "active" and passed(pattern) is not False
+
+
+def usable(pattern: PatternRecord) -> bool:
+    """Whether a run may hand the pattern to the Investigator: it is checked on the estate or in use."""
+    return pattern.status in ("shadow", "active")
+
+
+# -- what the owner prefers ------------------------------------------------------------------------------------------------------------------------------
+
+def policy_id(scope: str) -> str:
+    return hashlib.sha256(scope.encode("utf-8")).hexdigest()[:12]
+
+
+def policy_for(known: Iterable[PolicyRecord], scope: str, who: str, now: str) -> PolicyRecord:
+    """The preference of the owner for a scope (a detector, or a resource type), with one more answer counted. It lowers no pattern and drops no finding: it says what the owner does not do."""
+    old = next((p for p in known if p.scope == scope), None)
+    return PolicyRecord(policy_id=policy_id(scope), scope=scope, count=(old.count if old else 0) + 1, by=who[:80], at=now)
+
+
+# -- what a run concluded --------------------------------------------------------------------------------------------------------------------------------
+
+def observation_id(resource_hash: str, source: str) -> str:
+    return f"{resource_hash}-{source}"
+
+
+def observe(old: ObservationRecord | None, *, resource_hash: str, kind: str, source: str, at: str, run_id: str, basis: str = "", proposal: str = "", confidence: float | None = None, verdict: str = "",
+            missing: Iterable[str] = (), fate: str = "none", cost_usd_30d: float | None = None) -> ObservationRecord:
+    """What a run concluded about one resource, as the record that replaces the earlier one for the same resource and source, with `times` counted."""
+    return ObservationRecord(obs_id=observation_id(resource_hash, source), kind=kind, source=source, at=at, run_id=run_id, basis=basis, proposal=proposal,
+                             confidence=None if confidence is None else round(float(confidence), 2), verdict=verdict if verdict in ("agree", "disagree", "unsure") else "",
+                             missing=tuple(word for word in dict.fromkeys(missing) if word in MISSING_EVIDENCE), fate=fate if fate in OBSERVATION_FATES else "none",
+                             cost_usd_30d=None if cost_usd_30d is None else round(float(cost_usd_30d), 2), times=(old.times + 1) if old else 1, first_at=old.first_at if old and old.first_at else at)
+
+
+# -- the scoreboard --------------------------------------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Scoreboard:
+    """What the page shows at its top: the numbers that say whether the system learns. All of them are counts of the records, and none is a claim."""
+
+    learned: int = 0  # patterns that count as learned (`learned`)
+    in_use: int = 0  # patterns that the owner said may run, learned or not
+    waiting: int = 0  # proposed or checked on the estate, not yet approved
+    stopped: int = 0
+    confirmed: int = 0  # patterns with at least one independent confirmation
+    given: int = 0  # what the app was given: not learned
+    advisor_items: int = 0  # the Advisor items about one resource
+    advisor_found: int = 0  # of them, the items whose resource a check of Meternaut's own found as well
+    assessed: int = 0  # the resources that investigations concluded something about
+    verdicts: tuple[tuple[str, int], ...] = ()  # agree, unsure, disagree, none
+    followups: int = 0  # resources whose second review was not sure and said what was missing
+    runs: int = 0  # the investigations that the figures below are of
+    tokens: int = 0  # their tokens in all
+    usd_per_run: float | None = None
+
+
+def followups(observations: Iterable[ObservationRecord], now: str, days: int = 21) -> list[ObservationRecord]:
+    """The observations that say what to read first next time: the second review was not sure and said what was missing, nobody has decided, and the run was not longer ago than `days`."""
+    since = stamp(parse(now) - dt.timedelta(days=days))
+    return [o for o in observations if o.verdict == "unsure" and o.missing and o.fate in ("person", "held") and o.at >= since]
+
+
+def scoreboard(patterns: Iterable[PatternRecord], observations: Iterable[ObservationRecord], investigations: Iterable, given: int, advisor: tuple[int, int], now: str) -> Scoreboard:
+    """The scoreboard from the records. `investigations` are the records of the latest runs (their tokens give what a run cost, about), `given` how many detectors the app was given and `advisor` the
+    items of Azure Advisor about one resource and how many of them a check of Meternaut's own found as well."""
+    patterns, observations, runs = list(patterns), list(observations), [r for r in investigations if getattr(r, "tokens", 0) > 0]
+    verdicts = Counter(o.verdict or "none" for o in observations if o.source == "i")
+    tokens = sum(int(r.tokens) for r in runs)
+    return Scoreboard(
+        learned=sum(1 for p in patterns if learned(p)), in_use=sum(1 for p in patterns if p.status == "active"), waiting=sum(1 for p in patterns if p.status in ("proposed", "shadow")),
+        stopped=sum(1 for p in patterns if p.status == "retired"), confirmed=sum(1 for p in patterns if p.confirmed and p.status != "retired"), given=given, advisor_items=advisor[0],
+        advisor_found=advisor[1], assessed=sum(1 for o in observations if o.source == "i"), verdicts=tuple((word, verdicts.get(word, 0)) for word in ("agree", "unsure", "disagree", "none")),
+        followups=len(followups(observations, now)), runs=len(runs), tokens=tokens, usd_per_run=round(tokens / len(runs) / 1_000_000 * USD_PER_MILLION_TOKENS, 2) if runs else None)

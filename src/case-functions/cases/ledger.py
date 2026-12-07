@@ -20,7 +20,7 @@ RECOMMENDED = {"delete": "to delete it", "change": "to change it", "investigate"
 ANSWER_ADVICE = {"approve": "that it is worth acting on", "decline": "that it is not worth it", "ask": "something about it", "not_mine": "that it is not theirs", "later": "that they will decide later"}
 ANSWER_CHANGE = {"approve": "yes, make the change", "decline": "no, do not make it", "ask": "something about it", "not_mine": "that it is not theirs", "later": "that they will decide later",
                  "confirm": "that they confirm the change"}
-DECLINE = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "other": "another reason"}
+DECLINE = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "policy": "it is not our policy", "other": "another reason"}
 CHANGED = ("approved", "running", "done", "unchanged", "verified", "failed", "expired")  # what a brief says of a change that was answered or of a request that Meternaut took back
 RECORDED = ("Answers are recorded with the name of the person. No independent comparison of a later decision has been made, so no change in what Meternaut decides is shown.")
 ADVISOR_VIEW = {"named": "On {day}, Azure Advisor's list also named this resource, and no later reading says otherwise. That does not mean that it suggests the same change: nobody has compared the two.",

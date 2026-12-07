@@ -7,7 +7,7 @@ import secrets
 from typing import Callable
 
 from .models import (ActionRecord, CapabilityRecord, CaseRecord, CheckRecord, ClaimRecord, DecisionRecord, EscalationRecord, InvestigationRecord, KEPT_INVESTIGATIONS, LessonRecord, MailRecord, NoteRecord,
-                     PlanRecord, RunRecord, SettingsRecord, SwitchRecord, SWITCH_NAMES, TIME_FORMAT, TwoPeopleRule, can_replace)
+                     ObservationRecord, PatternRecord, PlanRecord, PolicyRecord, RunRecord, SettingsRecord, SwitchRecord, SWITCH_NAMES, TIME_FORMAT, TwoPeopleRule, can_replace)
 
 
 def utc_now() -> dt.datetime:
@@ -38,6 +38,9 @@ class MemoryStore:
         self.mails: list[MailRecord] = []
         self.lessons: dict[str, LessonRecord] = {}
         self.claims: dict[str, ClaimRecord] = {}
+        self.patterns: dict[str, PatternRecord] = {}
+        self.policies: dict[str, PolicyRecord] = {}
+        self.observations: dict[str, ObservationRecord] = {}
         self.profiles: list[CapabilityRecord] = []
         self.investigations: dict[str, InvestigationRecord] = {}
         self.escalations: dict[tuple[str, str, int], EscalationRecord] = {}
@@ -253,6 +256,36 @@ class MemoryStore:
 
     def claims_recent(self, limit: int = 500) -> list[ClaimRecord]:
         return sorted(self.claims.values(), key=lambda c: (c.read_at, c.claim_id), reverse=True)[:limit]
+
+    def pattern_put(self, pattern: PatternRecord) -> None:
+        self.patterns[pattern.pattern_id] = pattern
+
+    def pattern_get(self, pattern_id: str) -> PatternRecord | None:
+        return self.patterns.get(pattern_id)
+
+    def patterns_all(self, limit: int = 500) -> list[PatternRecord]:
+        return sorted(self.patterns.values(), key=lambda p: (p.updated_at, p.pattern_id), reverse=True)[:limit]
+
+    def pattern_delete(self, pattern_id: str) -> None:
+        self.patterns.pop(pattern_id, None)
+
+    def policy_put(self, policy: PolicyRecord) -> None:
+        self.policies[policy.policy_id] = policy
+
+    def policies_all(self) -> list[PolicyRecord]:
+        return sorted(self.policies.values(), key=lambda p: (p.at, p.policy_id), reverse=True)
+
+    def policy_delete(self, policy_id: str) -> None:
+        self.policies.pop(policy_id, None)
+
+    def observation_put(self, record: ObservationRecord) -> None:
+        self.observations[record.obs_id] = record
+
+    def observation_get(self, obs_id: str) -> ObservationRecord | None:
+        return self.observations.get(obs_id)
+
+    def observations_recent(self, limit: int = 3000) -> list[ObservationRecord]:
+        return sorted(self.observations.values(), key=lambda o: (o.at, o.obs_id), reverse=True)[:limit]
 
     def profile_put(self, profile: CapabilityRecord) -> None:
         self.profiles.append(profile)

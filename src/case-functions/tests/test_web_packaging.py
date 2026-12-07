@@ -38,7 +38,7 @@ def imported(path):
 class ThePackage(unittest.TestCase):
     def test_the_files_are_where_they_should_be_and_nothing_else_is(self):
         self.assertEqual([p.name for p in modules()], ["__init__.py", "activity.py", "approval.py", "brief_page.py", "common.py", "core.py", "figures.py", "history.py", "home.py", "layout.py",
-                                                       "notebook.py", "notes.py", "ops.py", "router.py", "savings.py", "settings.py", "style.py", "words.py"])
+                                                       "learned.py", "notebook.py", "notes.py", "ops.py", "router.py", "savings.py", "settings.py", "style.py", "words.py"])
         self.assertEqual(sorted(p.name for p in WEB.iterdir() if p.name != "__pycache__"), [p.name for p in modules()])
 
     def test_it_imports_the_standard_library_only_and_the_modules_of_the_contract(self):
@@ -49,16 +49,18 @@ class ThePackage(unittest.TestCase):
                     if level == 0:
                         self.assertIn(module.split(".")[0], standard)
                     elif level == 1:
-                        self.assertIn(module.split(".")[0], {"", "core", "layout", "common", "words", "activity", "approval", "brief_page", "figures", "history", "home", "notebook", "notes", "ops",
+                        self.assertIn(module.split(".")[0], {"", "core", "layout", "common", "words", "activity", "approval", "brief_page", "figures", "history", "home", "learned", "notebook", "notes", "ops",
                                                              "router", "savings", "settings", "style"})
                     else:
                         self.assertEqual(level, 2)
                         # `usage` joined the three modules of the contract with the chart of use: a table of data and a few pure functions that reads nothing (the test below pins that). `costs` and
                         # `estimate` joined them with the cost of a whole subscription and the estimate at list price: the words and the address of the cost, and a table of prices (the test after it
                         # pins that they are of the same kind). `cardlinks` joined them with the buttons of a Teams card: the shape of their addresses and of their link tokens (pinned the same way).
-                        self.assertIn(module, {"brief", "models", "people", "usage", "costs", "estimate", "cardlinks"}, "the pages know the records, the people, the decision brief, the table of the use "
-                                                                                                                         "that is drawn, the words of the cost and the addresses of the buttons of a "
-                                                                                                                         "card, and nothing of how they are kept")
+                        # `playbook` joined them with the page of what Meternaut has learned: the rules that read a pattern, the words for it and the scoreboard, which read and write nothing (pinned the same way).
+                        self.assertIn(module, {"brief", "models", "people", "usage", "costs", "estimate", "cardlinks", "playbook"}, "the pages know the records, the people, the decision brief, the table of "
+                                                                                                                                  "the use that is drawn, the words of the cost, the addresses of the "
+                                                                                                                                  "buttons of a card and the rules of the patterns, and nothing of how "
+                                                                                                                                  "they are kept")
 
     def test_the_table_of_use_that_the_pages_know_is_data_and_pure_functions_over_the_standard_library_and_nothing_of_the_app(self):
         self.check_that_a_module_is_pure("usage")
@@ -69,8 +71,8 @@ class ThePackage(unittest.TestCase):
 
     def check_that_a_module_is_pure(self, name):
         path = APP_ROOT / "cases" / f"{name}.py"
-        # The table of prices says its money in the words of the cost (`costs`), which is pure too (the test above).
-        found = [(module, level) for module, level in imported(path) if (module, level, name) != ("costs", 1, "estimate")]
+        # The table of prices says its money in the words of the cost (`costs`), which is pure too (the test above). The rules of the patterns hold the records (`models`) and nothing else of the app.
+        found = [(module, level) for module, level in imported(path) if (module, level, name) not in (("costs", 1, "estimate"), ("models", 1, "playbook"))]
         self.assertEqual({level for _, level in found}, {0}, "it imports no module of the app: the pages must not reach the client, the store or the network through it")
         self.assertLessEqual({module.split(".")[0] for module, _ in found}, set(sys.stdlib_module_names))
         self.assertEqual({module for module, _ in found} & NOT_FOR_A_PAGE, set())
@@ -82,6 +84,9 @@ class ThePackage(unittest.TestCase):
 
     def test_the_addresses_of_the_buttons_of_a_card_that_the_pages_know_are_data_and_pure_functions_over_the_standard_library_and_nothing_of_the_app(self):
         self.check_that_a_module_is_pure("cardlinks")
+
+    def test_the_rules_of_the_patterns_that_the_pages_know_are_pure_functions_over_the_standard_library_and_the_records_and_nothing_else_of_the_app(self):
+        self.check_that_a_module_is_pure("playbook")
 
     def test_a_page_does_not_touch_a_network_a_process_or_a_file(self):
         for path in modules():
@@ -157,13 +162,16 @@ class ThePackage(unittest.TestCase):
             ("POST", "/ok/<id>/not-mine"), ("GET", "/arm/return"), ("GET", "/why/<id>"),
             ("GET", "/history"), ("GET", "/me/decisions"), ("GET", "/me/activity"), ("GET", "/me/settings"), ("POST", "/me/settings"), ("POST", "/me/settings/export"),
             ("POST", "/me/settings/delete"), ("GET", "/me/notes"), ("POST", "/me/notes"), ("POST", "/me/notes/<id>/delete"), ("GET", "/ops"), ("GET", "/ops/runs"),
-            ("GET", "/ops/permissions"), ("GET", "/ops/savings"), ("GET", "/ops/activity"), ("GET", "/ops/pause"), ("POST", "/ops/pause"), ("GET", "/ops/two-people"), ("POST", "/ops/two-people"),
+            ("GET", "/ops/permissions"), ("GET", "/ops/savings"), ("GET", "/ops/activity"), ("GET", "/ops/learned"), ("POST", "/ops/learned/use"), ("POST", "/ops/learned/stop"),
+            ("POST", "/ops/learned/delete"), ("POST", "/ops/learned/forget"), ("GET", "/ops/pause"), ("POST", "/ops/pause"), ("GET", "/ops/two-people"), ("POST", "/ops/two-people"),
             ("POST", "/ops/drift"), ("POST", "/ops/answers"), ("GET", "/ops/research/<id>")})
         self.assertNotIn(("POST", "/ok/<id>/withdraw"), shown, "an approval cannot be cancelled: the change is made right after the sign-in")
         self.assertEqual({method for method, *_ in router.ROUTES}, {"GET", "POST"}, "a page that shows something is a GET and a change is a POST")
         needs = {(method, re.sub(r"\(\?P<\w+>[^)]*\)", "<id>", pattern)): tuple(roles) for method, pattern, _, roles in router.ROUTES if roles}
         self.assertEqual(needs, {("GET", "/ops"): ("ops",), ("GET", "/ops/runs"): ("ops",), ("GET", "/ops/permissions"): ("ops", "owner"), ("GET", "/ops/savings"): ("ops", "owner"),
-                                 ("GET", "/ops/activity"): ("ops", "owner"), ("GET", "/ops/pause"): ("ops",), ("POST", "/ops/pause"): ("ops",), ("GET", "/ops/two-people"): ("ops", "owner"),
+                                 ("GET", "/ops/activity"): ("ops", "owner"), ("GET", "/ops/learned"): ("ops", "owner"), ("POST", "/ops/learned/use"): ("owner",), ("POST", "/ops/learned/stop"): ("owner",),
+                                 ("POST", "/ops/learned/delete"): ("owner",), ("POST", "/ops/learned/forget"): ("owner",), ("GET", "/ops/pause"): ("ops",), ("POST", "/ops/pause"): ("ops",),
+                                 ("GET", "/ops/two-people"): ("ops", "owner"),
                                  ("POST", "/ops/two-people"): ("owner",), ("POST", "/ops/drift"): ("ops",), ("POST", "/ops/answers"): ("ops",), ("GET", "/ops/research/<id>"): ("ops",)})
         self.assertNotIn(("GET", "/arm/return"), needs, "any listed person may come back from the sign-in: the delegate checks that the sign-in was started by this person")
 

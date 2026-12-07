@@ -144,7 +144,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual(form.fields["code"], "7F3K92QD")
         self.assertEqual(form.buttons, [(name, value, text) for name, value, text in ANSWERS])
         self.assertEqual([o.text() for o in form.node.find("select").find_all("option")],
-                         ["No reason", "It is still needed", "The figure is wrong", "It is already handled", "Another reason (say it in the note)"])
+                         ["No reason", "It is still needed", "The figure is wrong", "It is already handled", "It is not our policy", "Another reason (say it in the note)"])
         self.assertIn('Note Optional, up to 300 characters. Required for "Ask or tell". Reason, if you decline', self.reply.content)
         self.assertNotIn("It approves nothing", self.reply.content)
 

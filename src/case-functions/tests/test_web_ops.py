@@ -42,7 +42,7 @@ class TheOperationsPage(unittest.TestCase):
         self.assertIn("The app holds no standing permission to change Azure.", self.reply.content)
         self.assertIn(f"and only this change: {ACTS_ON}.", self.reply.content)
         self.assertEqual([l for l in self.reply.links() if l.startswith("/ops")],
-                         ["/ops", "/ops/savings", "/ops/activity", "/ops/pause", "/ops/two-people", "/ops/runs", "/ops/savings", "/ops/activity", "/ops/permissions"])
+                         ["/ops", "/ops/savings", "/ops/activity", "/ops/learned", "/ops/pause", "/ops/two-people", "/ops/runs", "/ops/savings", "/ops/activity", "/ops/permissions"])
 
     def test_the_state_of_a_pulled_switch_is_in_words(self):
         self.console.store.switch_put(SwitchRecord("changes", True, "Otto", at(minutes=-5), "drill"))

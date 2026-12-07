@@ -1,0 +1,100 @@
+# The Playbook: what an AI found, kept as a pattern that code checks and the owner decides — a decision record
+
+**Status: decided on 2026-12-07. Part 1 is built and tested against fakes: the records, the page "What Meternaut has learned" and Azure Advisor's list against Meternaut's findings. Parts 2 and 3 are decided and not built. No AI states a pattern yet and no code runs one.**
+
+## What was asked
+
+On 2026-12-07 the owner asked whether the AI really learns where to save money, what it has learned and where he can see it, and pointed at Azure Advisor's list, which names items that Meternaut had not found. The same question went to four models, each answering without seeing the others. They agreed on the shape below, and the owner ordered it built ("yes. do it al.... now"). This record is that shape, decided.
+
+## What was measured
+
+Read from the telemetry and the records on 2026-12-07, before any change.
+
+| What | Measured |
+| --- | --- |
+| Tool calls of the Investigator in 27 runs over 35 days | 422 |
+| Of them: `recall_knowledge`, `recall_lessons` and `recall_open_questions` | 21, 0 and 0 |
+| Findings since 20 November 2026 | 132 |
+| What the second review said of them: agree, unsure, disagree, no verdict | 3, 78, 13 and 38 |
+| Findings that change a setting, and how many of them the second review agreed with | 14 and 0 |
+| Saving that Cost Management confirmed | about $86 a year |
+| What the learning of [proposal 15](15-learning.md) does | It lowers the confidence of a finding after enough declines. It cannot raise it or add a finding. Its hold (`LEARNING_HOLD`) is off, because the check of the hold missed 2 of 5 thresholds. |
+
+What this shows: nothing that an AI found is kept in a form that the next run or the owner can use. The memory tools were called 21 times in 422 calls, the learning only lowers, and a second review that is not sure in 78 of 132 does not say what it would need to be sure.
+
+## The decision
+
+### What a pattern is
+
+A pattern is what an AI found about one resource, stated as conditions that code can check on every other resource of the same kind. It holds typed values only: never a name, a tag, an id or a text of the estate.
+
+| Field | Holds |
+| --- | --- |
+| `kind` | The type of the resource, as Azure names it, in lower case. |
+| `basis`, `proposal` | One word of each closed list of a finding: why it is waste, and delete, change or investigate. |
+| `when` | 1 to 4 conditions. Each names `on` (a `property` or a `metric`), `name` exactly as a tool showed it, `op` (below, at most, above, at least, equals, does not equal) and `value` (a number, a flag or one short word). A metric also names `stat` (total, max, average or days with data) and `days`, 1 to 30. |
+| `pattern_id` | The first 12 hex characters of the SHA-256 of kind, proposal and conditions, so that the same pattern stated again is the same record. |
+| `status` | `proposed`, `shadow` (shown as "Checked on the estate"), `active` ("In use") or `retired` ("Stopped"). |
+| Counts | The resources that code read and how many fit (`replayed`, `hits`), the planted resources of the kind that it met and fitted, what confirmed it, the requests that it led to and what became of them, and the saving that Cost Management showed. |
+
+A pattern is kept whole or not at all: one condition that does not parse, a name that is not a plain name or a number that is not finite drops the pattern. Up to 6 patterns of a kind are kept that are not stopped, and one run keeps at most 3. A stopped pattern that is stated again stays stopped.
+
+### How a pattern becomes learned
+
+1. **An AI states it** with a finding (part 2). Code checks that the finding's own resource fits the conditions, as the tools showed it in the same run. A rule that it does not fit is dropped.
+2. **Code replays it** over the other resources of the kind with the tools that the AI used, a page at a time, and counts the resources that it read and the ones that fit. The pattern is now "Checked on the estate".
+3. **Independent checks confirm it.** There are four: a planted resource of its kind that fits it (planted waste has a known answer), an Azure Advisor item for a resource that fits it, a saving that Cost Management showed after a change that the pattern led to, and a change that somebody made by hand on a resource that fits it. Each is counted once.
+4. **Only the owner says that it runs.** The button "Use this pattern" sets it in use. In use, code runs it in every investigation over its kind (part 3).
+5. **It goes back to the owner** as "Checked on the estate", with the reason, when two changes that it led to were undone; when people declined three of its requests as wrong and none was approved; or when, 180 days after it was in use, at least two changes were approved and none showed a saving.
+6. **It expires** when it was not in use and nothing changed for 90 days.
+
+A pattern counts as *learned* when an AI stated it, it is in use, and it fits at least 80 percent of the planted resources of its kind that it met (`BAR_FIXTURE_RECALL`). The 80 percent was written before any pattern was measured. A pattern that met no planted resource is shown with no recall figure. What the app was given (the six detectors that a person wrote for planted waste) is listed apart and never counted as learned.
+
+### What the owner prefers
+
+The decline reason "It is not our policy" is new. It says something about the owner and nothing about the finding, so it counts against no pattern and lowers no confidence (`learning.WRONG_REASONS` stays "still needed" and "the figure is wrong"). Part 3 keeps it as a preference for the scope that it was said about (a detector or a resource type), which the owner can delete on the page.
+
+### What stays out
+
+Azure Advisor's list is a check, never an input ([rule 30](../../AGENTS.md)). No instruction, tool or document names a kind, a metric or a threshold, and nothing of Advisor's list reaches an AI. A pattern is the exception that the owner ordered: it is what an AI found, kept, and it runs only after the owner says so (part 3 amends rule 30 (c) to say it).
+
+## Part 1: what is built
+
+- **Three records**, each with a table of its own, `mnpatterns`, `mnpolicy` and `mnobservations`: [`PatternRecord`, `PolicyRecord` and `ObservationRecord`](../../src/case-functions/cases/models.py) with the two stores. A record from before a field existed still reads.
+- **The pure rules** in [`cases/playbook.py`](../../src/case-functions/cases/playbook.py): how conditions are parsed and compared (a value that is not known is never a value that fails), the ids, the steps from proposed to stopped, what sends a pattern back, the follow-ups and the scoreboard. It imports the standard library and `models` only, so that the console can load it.
+- **The page** [What Meternaut has learned](../../src/case-functions/cases/web/learned.py), `/ops/learned`, for the roles ops and owner. It shows four tiles (learned patterns; Advisor items that Meternaut's own checks found, as n of m; what the second review said; what an investigation costs, estimated from its tokens at $5 for a million), every pattern with what became of it, what Advisor names that Meternaut did not find by kind of resource, the preferences and what the app was given. Only the owner has buttons: "Use this pattern", "Stop using this pattern", "Delete this pattern" (solid red) and "Delete this preference" (solid red). One token covers a page view, and each button is refused with a token that was used.
+- **Azure Advisor's list against Meternaut's findings**, in counts and money, on the page [Savings found](21-savings-found.md): the resources that Advisor's cost recommendations name (a purchase names no resource), and how many of them a finding that Meternaut made itself is about as well. The Savings page shows no kind of resource, so the kinds are on the page of what was learned. Both pages use one function (`web/common.py advisor_coverage`), so the two numbers cannot differ.
+- **The decline reason `policy`**, "It is not our policy", on the page of a request, the letter and the ledger.
+
+## Part 2: decided, not built
+
+- **The Investigator may state a rule** with a finding. The instructions say what the entry is and how code treats it, and name no kind, metric or threshold.
+- **Each beat is given what is known**: the patterns of its kinds and the open follow-ups, put in by code. The Investigator is not asked to remember. `recall_lessons` and `recall_open_questions`, which were called 0 times, go; `recall_knowledge` stays.
+- **The order of the beats** puts first the kinds where a change may be made ([proposal 25](25-beats.md)), then the kinds with an open follow-up, then the rest by what a read is expected to find (the cost of the kind times how often earlier runs found something in it). With no statistics it is the order by cost that it is now.
+- **The second review says what it is missing** when it is not sure, in words of a closed list: a longer window of a measurement, a finer grain, another measurement, what depends on the resource, history, a price, an alternative, documentation. A run that has a resource with such a word reads it first next time, for 21 days while nobody decided it.
+- **Every assessed resource is recorded** as an observation (its short hash, kind, what the first review claimed, what the second said, what became of it), so that a kind with nothing found is read less and a kind with something found is read first.
+- **The calibration and the hold of proposal 15 go.** They are part of the agent lock, so they go with the release of part 2 ([rule 40](../../AGENTS.md)).
+
+## Part 3: decided, not built
+
+- **A pattern that is in use runs as code** in each investigation over its kind. What it finds goes through the same recheck, guards and pricing as every finding, and opens a case with no second review, as the cases of Advisor's list do: a rule has no sentence to doubt.
+- **The four confirmations and the refutations are counted** from the records, as the steps of "What a pattern is" say. A change by hand is seen by the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on).
+- **A decline with the reason `policy` is kept as a preference**, and the page lists it.
+- **Rule 30 (c) is amended** with the owner's words of 2026-12-07 ("yes. do it al.... now"): beside the detectors for planted waste, a pattern that an AI stated and the owner said may run is run as code.
+- **What goes**: the check `tools/learning-check.py` with its thresholds, the setting `LEARNING_HOLD`, and the download of the answers on the Operations page.
+
+## What is built, and what is not
+
+| Part | State |
+| --- | --- |
+| 1. The records, the page and Azure Advisor's list against Meternaut | Built and tested against fakes. Not deployed when this was written. |
+| 2. What the AI states, and what each run is given | Decided, not built. |
+| 3. Patterns that run as code, and what confirms or refutes them | Decided, not built. |
+
+## What is not proved
+
+- That an AI states a pattern that code can check. No pattern exists yet.
+- That a pattern that fits the resource that it came from fits other resources of the kind. That is what the replay counts, and nothing was replayed.
+- That 80 percent of the planted resources is the right bar. It was written before any measurement, and nothing was measured.
+- That the cost of an investigation is $5 for a million tokens. The price is an estimate, and the page says so.
+- That the 1,000 newest cases that the pages read hold every Advisor item.
