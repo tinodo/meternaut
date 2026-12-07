@@ -291,7 +291,7 @@ class TheWorthOfARequest(unittest.TestCase):
                 self.assertEqual(self.store.plans, {})
                 kept = self.store.case_get(case.case_id)
                 self.assertEqual((kept.status, kept.plan_id), (case.status, None), "the finding stays what it was")
-                self.assertTrue(OpenQuestions(self.store, NOW).is_open(kept), "the Investigator is given it again by recall_open_questions")
+                self.assertTrue(OpenQuestions(self.store, NOW).is_open(kept), "the case is still an open question")
 
     def test_the_same_finding_with_a_saving_that_code_priced_is_asked_about_however_little_the_resource_costs(self):
         for name, changes in (("a saving", dict()), ("a cheap resource", dict(cost_usd_30d=3.0)), ("a measurement and both AIs agree", dict(status="proposed", objections=(), confidence=0.9))):
@@ -318,7 +318,7 @@ class TheWorthOfARequest(unittest.TestCase):
                 self.assertEqual(self.store.plans, {})
                 kept = self.store.case_get(case.case_id)
                 self.assertEqual((kept.status, kept.plan_id), (case.status, None), "the finding stays what it was")
-                self.assertTrue(OpenQuestions(self.store, NOW).is_open(kept), "the Investigator is given it again by recall_open_questions")
+                self.assertTrue(OpenQuestions(self.store, NOW).is_open(kept), "the case is still an open question")
 
     def test_a_switch_to_another_price_of_the_list_is_asked_about_only_when_the_second_ai_agreed(self):
         for forms, switch in ((("alternative",), True), (("alternative", "alternative"), True), (("alternative", "none"), True), (("none", "alternative"), True), (("assumed switch",), True),

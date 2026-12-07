@@ -68,8 +68,8 @@ class WhatTheToolsTouched(unittest.TestCase):
         self.assertEqual(found, {WIDGETS: "lm", GADGETS: "lm", GIZMOS: "l"})
 
     def test_a_tool_that_shows_a_list_touches_no_kind_and_neither_does_a_call_that_failed_or_that_names_nothing_that_exists(self):
-        found = self.touched(call("estate_overview"), call("metric_names", type=WIDGETS), call("advisor_items"), call("paid_features"), call("commitments"), call("recall_lessons", type=WIDGETS),
-                             call("recall_open_questions"), call("list_resources", ok=False, type=WIDGETS), call("describe", handle="r99"), call("list_resources", type="Not A Type!"),
+        found = self.touched(call("estate_overview"), call("metric_names", type=WIDGETS), call("advisor_items"), call("paid_features"), call("commitments"),
+                             call("list_resources", ok=False, type=WIDGETS), call("describe", handle="r99"), call("list_resources", type="Not A Type!"),
                              call("list_resources", type=[GIZMOS]), {"name": "describe", "arguments": {"truncated": True}, "ok": True}, {"name": "describe", "ok": True},
                              call("a_tool_that_is_not_there", type=WIDGETS), "not a call")
         self.assertEqual(found, {})
@@ -88,7 +88,7 @@ class WhatTheToolsTouched(unittest.TestCase):
         self.assertEqual(activity.known(None, {}), set())
 
     def test_every_tool_of_the_toolbox_touches_kinds_or_shows_a_list_and_a_new_tool_has_to_be_put_in_one_of_the_two(self):
-        shows_a_list = {"estate_overview", "metric_names", "advisor_items", "paid_features", "commitments", "recall_lessons", "recall_knowledge", "recall_open_questions", "price_alternatives"}
+        shows_a_list = {"estate_overview", "metric_names", "advisor_items", "paid_features", "commitments", "recall_knowledge", "price_alternatives"}
         self.assertEqual(set(TOOLS) - set(activity.VERBS), shows_a_list)
         self.assertLessEqual(set(activity.VERBS) - set(TOOLS), set(), "no tool is named that the toolbox has not")
         self.assertLessEqual(set("".join(activity.VERBS.values())), set(INVESTIGATION_TOUCHES))

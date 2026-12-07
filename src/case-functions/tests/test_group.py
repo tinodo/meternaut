@@ -326,7 +326,7 @@ class WhenTheRuleOfTheSavingMeetsAGroup(unittest.TestCase):
         case = only_case(h)
         self.assertEqual((case.cost_usd_30d, case.saving_usd_month, case.status, case.facts[GROUP_FACT]["count"]), (1830.0, None, "needs_human", 60))
         self.assertEqual((why_not_ask(case), h.store.plans_open(), case.plan_id), (UNPRICED, [], None))
-        self.assertTrue(learning.OpenQuestions(h.store, h.clock()).is_open(case), "the Investigator is given it again by recall_open_questions")
+        self.assertTrue(learning.OpenQuestions(h.store, h.clock()).is_open(case), "the case is still an open question")
         self.assertEqual(unasked(h), ["no request was made for 1 case because no saving was priced from the bill"])
 
 
@@ -335,7 +335,7 @@ class WhenTheRuleOfTheSavingMeetsAGroup(unittest.TestCase):
         case = only_case(h)
         self.assertEqual((case.saving_usd_month, case.facts[GROUP_FACT]["count"], case.objections), (1830.0, 60, (NO_MEASUREMENT,)))
         self.assertEqual((why_not_ask(case), h.store.plans_open(), case.plan_id), (UNMEASURED, [], None))
-        self.assertTrue(learning.OpenQuestions(h.store, h.clock()).is_open(case), "the Investigator is given it again by recall_open_questions")
+        self.assertTrue(learning.OpenQuestions(h.store, h.clock()).is_open(case), "the case is still an open question")
         self.assertEqual(unasked(h), ["no request was made for 1 case because nothing was measured of its use"])
 
     def test_a_group_is_judged_by_the_fields_of_its_case_which_are_those_of_the_resource_that_it_belongs_to(self):

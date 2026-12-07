@@ -102,6 +102,7 @@ class SkepticAnswer:
     verdict: str
     objections: tuple[str, ...]
     summary: str
+    missing: tuple[str, ...] = ()  # when the second review is not sure: which of the words of models.MISSING_EVIDENCE it would need to decide (the older Detective's Skeptic names none)
 
 
 def _near_money(text: str, start: int, end: int) -> bool:

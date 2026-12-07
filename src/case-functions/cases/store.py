@@ -568,8 +568,11 @@ class TableStore:
         row, _ = self._get(OBSERVATIONS, "o", obs_id)
         return None if row is None else self._records([row], ObservationRecord)[0]
 
-    def observations_recent(self, limit: int = 3000) -> list[ObservationRecord]:
-        found = self._records(self._query(OBSERVATIONS, "PartitionKey eq 'o'", min(max(limit, 1), PAGE * MAX_PAGES)), ObservationRecord)
+    def observations_recent(self, limit: int = 3000, since: str = "") -> list[ObservationRecord]:
+        """The newest observations, at most `limit`, and with `since` only those of that time or later, which the service filters itself: the rows come in the order of their keys, so a read of the first
+        `limit` rows of the whole table would hold an arbitrary part of it once it is larger."""
+        flt = "PartitionKey eq 'o'" + (f" and at ge '{self._quoted(since)}'" if since else "")
+        found = self._records(self._query(OBSERVATIONS, flt, min(max(limit, 1), PAGE * MAX_PAGES)), ObservationRecord)
         return sorted(found, key=lambda o: (o.at, o.obs_id), reverse=True)[:limit]
 
     def profile_put(self, profile: CapabilityRecord) -> None:

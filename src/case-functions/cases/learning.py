@@ -3,7 +3,7 @@
 A request that has come to its end (a person said yes, no, not mine, or never answered, and a change was made or not) leaves one `LessonRecord`: the resource type, the family, a few
 signals of the case in buckets, what the first AI said and whether the second agreed, the person's last word and, for a change that was made, the saving that was predicted and the one
 that the cost lines showed some days later. The record holds typed values only: no name of a person or of a resource, no text, no id of an estate. Nothing here calls a model, and nothing
-of it is ever a text that a model reads: the Investigator gets counts and rates through the tool `recall_lessons` (cases/toolbox.py) and nothing else.
+of it is ever a text that a model reads: the Investigator is given no lesson (the tool that gave it counts, `recall_lessons`, was removed on 2026-12-07 after it was called 0 times in 422 calls).
 
 What is made of the lessons, all of it by code and all of it explainable:
 
@@ -21,9 +21,8 @@ What is made of the lessons, all of it by code and all of it explainable:
 * `replay_rows` turns the lessons into the rows of tools/learning-check.py, so that the check can be made on real requests (the console gives them as a file); nothing in a row names a
   person or a resource.
 * `OpenQuestions` says which earlier findings are still open questions: the case of the investigation is `needs_human` or `proposed`, and either no request to a person is open for the resource
-  or the first AI was not sure enough, and no person answered lately or marked the resource do-not-touch. The Investigator gets them through the tool `recall_open_questions`, as a typed row
-  for each (the resource, how often it was seen, for how long, how sure the last judgement was, and why the rules of asking hold it back, if they do), and the Watch takes such a resource up again at once when the Investigator cites it again
-  (investigate._judged_lately), so that an open question comes back with the tools until it is decision-ready or dropped.
+  or the first AI was not sure enough, and no person answered lately or marked the resource do-not-touch. The Watch takes such a resource up again at once when the Investigator cites it again
+  (investigate._judged_lately), so that an open question comes back with the tools until it is decision-ready or dropped. The Investigator is not given the list (the tool `recall_open_questions` was removed on 2026-12-07 after it was called 0 times in 422 calls); the Study reads it for the kinds that it studies.
 
 The starting values below were written before anything was measured, and tools/learning-check.py holds them against evaluation/learning-thresholds.json: on its first run, on the invented replay set,
 updated memory held back 7 of the 9 proposals that people declined as wrong, and also 9 of the 23 that they approved, and the calibration error fell by 0.017 where 0.02 was asked.
@@ -69,7 +68,6 @@ SYNC_EVERY_MINUTES = 5  # the timer of the loop runs a sweep in each minute that
 SIGNAL_KEYS = ("cost", "usage", "evidence", "window", "age", "owner")
 RESOURCE_TYPE = re.compile(r"[a-z0-9.]{1,60}(?:/[a-z0-9._-]{1,50}){1,4}")
 WORD = re.compile(r"[a-z][a-z0-9-]{0,39}")
-ZERO = "no history yet"
 
 
 def _number(value: object) -> float | None:
@@ -393,45 +391,6 @@ def remember(store: Store | None, case: CaseRecord, plan: PlanRecord, **more: ob
         return case
 
 
-# -- what the Investigator may ask --------------------------------------------------------------------------------------------------------------------
-
-def recall(lessons: Iterable[LessonRecord], resource_type: str) -> dict:
-    """The answer of the tool `recall_lessons`: counts and rates of the lessons of one type, by family, and the share that was approved in each band of confidence. Typed values and fixed
-    words only: no text of a person, no name, nothing that was written by anybody. A family that is not one of the families of change or advise is counted as `other`, whatever a stored
-    record says."""
-    from .families import registry  # imported here: the registry loads the families, which the other users of this module do not need
-
-    known = {*registry.names(), ADVISE}
-    found = [replace(lesson, family=lesson.family if lesson.family in known else "other") for lesson in lessons if lesson.resource_type == resource_type]
-    answer: dict = {"type": resource_type, "closed": len(found),
-                    "source": "how people answered past requests of this type: counts, not facts about this estate"}
-    if not found:
-        answer["history"] = ZERO
-        return answer
-    families = []
-    for family in sorted({lesson.family for lesson in found}):
-        past = past_of(found, resource_type, family)
-        row: dict = {"family": family, "answered": past.answered, "approved": past.approved, "declined": past.declined, "not_mine": past.not_mine, "unanswered": past.unanswered}
-        if past.reasons:
-            row["declined_for"] = dict(past.reasons)
-        if past.measured:
-            row["measured_changes"] = past.measured
-        if past.ratio is not None:
-            row["saving_vs_estimate"] = past.ratio
-        if past.boomerangs:
-            row["undone_within_weeks"] = past.boomerangs
-        families.append(row)
-    answer["families"] = families
-    bands = []
-    for index, name in enumerate(BAND_NAMES):
-        labelled = [label for lesson in found if lesson.confidence is not None and band_of(lesson.confidence) == index for label in (label_of(lesson),) if label is not None]
-        if len(labelled) >= MIN_BAND:
-            bands.append({"stated_confidence": name, "labelled": len(labelled), "approved_share": round(sum(1 for label in labelled if label) / len(labelled), 2)})
-    if bands:
-        answer["bands"] = bands
-    return answer
-
-
 # -- the replay of real requests ----------------------------------------------------------------------------------------------------------------------
 
 REPLAY_ROWS = 400  # the most rows that tools/learning-check.py takes in one file (its MAX_ROWS): the newest lessons are the ones that are exported
@@ -446,7 +405,7 @@ def replay_rows(store: Store, limit: int = REPLAY_ROWS) -> list[dict]:
     number of this file, and `subject` is another: the requests about one resource and one family share it, so that the replay can weigh a later answer against an earlier one (superseded_ids);
     it names no resource. A lesson that the tool would refuse (no stated confidence, a type that is not one, a family that is not known, a time that cannot be read or is too far away) is
     left out, and the rows are in the order in which the requests closed. Nothing of a person or of an estate is in them."""
-    from .families import registry  # imported here, as `recall` does: the registry loads the families
+    from .families import registry  # imported here: the registry loads the families
 
     families = {*registry.names(), ADVISE}
     usable: list[tuple[LessonRecord, dt.datetime, dt.datetime]] = []
@@ -581,12 +540,12 @@ INVESTIGATION = "investigation"  # the detector of the cases that the investigat
 OPEN_STATUSES = ("needs_human", "proposed")
 OPEN_CASES = 300  # the cases of each status that are looked at, the most lately updated first
 OPEN_PLANS = 200  # the plans that are looked at for the answers that people gave lately (the same number as approvals.advise reads)
-OPEN_POOL = 45  # the open questions that one answer starts from: some of their resources may be gone, and the answer shows OPEN_SHOWN of those that are not
+OPEN_POOL = 45  # the open questions that one read starts from: some of their resources may be gone
 
 
 @dataclass(frozen=True)
 class OpenQuestion:
-    """One earlier finding that is still an open question, as typed values: the resource (an id of an estate, which only code reads: the tool gives the Investigator a handle for it), its type
+    """One earlier finding that is still an open question, as typed values: the resource (an id of an estate, which only code reads), its type
     as Azure names it, in how many Watches it was seen, for how many days, how sure the last judgement was, whether a request to a person waits, and why the rules of asking hold the finding back, if
     they do (a word of code's). No text of the case and no name of a person."""
 

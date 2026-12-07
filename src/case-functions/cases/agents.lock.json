@@ -2,7 +2,7 @@
   "agents": {
     "meternaut-investigator": {
       "connection": "aigateway",
-      "instructionsSha256": "b4705c012d394fc58ca898a96fc741a4f4f12a355ad176efab27f240127e5642",
+      "instructionsSha256": "0add6877a2b9222829dbcb8b1830fa3cbb297acffd8474e778b9f2a5b01b4f73",
       "kind": "prompt",
       "model": "gpt-5.5",
       "options": {
@@ -31,11 +31,9 @@
         "paid_features",
         "price_alternatives",
         "profile",
-        "recall_knowledge",
-        "recall_lessons",
-        "recall_open_questions"
+        "recall_knowledge"
       ],
-      "toolsSha256": "1a8dfddbb42d9be33eb7e7c1d06c9f3421dd36f55e1bce72524e07f7708f8c51"
+      "toolsSha256": "5c0cdece6fd18caca9c14c9e53e054c876a02f665967f1ebe4a7c7c406d20ec0"
     },
     "meternaut-scholar": {
       "connection": "aigateway",
@@ -53,7 +51,7 @@
     },
     "meternaut-skeptic": {
       "connection": "aigateway",
-      "instructionsSha256": "a57e5efe6e34601f05c4bb773421684dfa29ee878f8e3796141eab11c303b060",
+      "instructionsSha256": "3941829144103a21dd57afcbfc4435339e2d6429ba9d05ac8b4cf0fb092add31",
       "kind": "prompt",
       "model": "gpt-6.1-sol",
       "options": {
@@ -71,7 +69,7 @@
   ],
   "schema": 1,
   "toolbox": {
-    "moduleSha256": "93996155c8f0c0b9de1d52ead49f57f58d9309a4362920a53dfd4513dd3d0e24"
+    "moduleSha256": "793c39f47f34c0c14c19f88f2928ed6917670bc2c9db497b6406f6c961d1bb63"
   },
   "tools": {
     "advisor_items": {
@@ -165,14 +163,6 @@
     "recall_knowledge": {
       "implementationSha256": "6230a3ea466a3c69e7da014d0429b36bc62144d0e47eaabb0e70531323ac0661",
       "schemaSha256": "19fd2cc238fd75f75643f6d10cf57c034368744bfe5cf085464d80b1c9c94ad9"
-    },
-    "recall_lessons": {
-      "implementationSha256": "ca83322b4ec6dc2b0b24671b54ac47ba6fd80d8f03773d75e760a7eb56a9e853",
-      "schemaSha256": "d85009112ab9a7ce9169b7aa7326d0b973ec30eff43822909a0c6f377fb1e2de"
-    },
-    "recall_open_questions": {
-      "implementationSha256": "080960865fcf47449b986a9b6b5056f20e46c422d260356a760802c2c183a446",
-      "schemaSha256": "5348823e235897d43417f27bff03425226d6ead33c6a33043cb46e02cf65d1aa"
     }
   }
 }

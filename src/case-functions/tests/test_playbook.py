@@ -108,12 +108,21 @@ class WhatARunKeeps(unittest.TestCase):
 
 
 class WhatBecomesOfAPattern(unittest.TestCase):
-    def test_a_replay_makes_a_proposed_pattern_checked_on_the_estate_and_counts_what_it_met(self):
-        shadow = pb.replayed(pattern(), seen=10, hits=3, cursor=10, now=LATER, fixture_seen=2, fixture_hits=2)
-        self.assertEqual((shadow.status, shadow.replayed, shadow.hits, shadow.cursor, shadow.replays, shadow.fixture_seen, shadow.fixture_hits), ("shadow", 10, 3, 10, 1, 2, 2))
-        more = pb.replayed(shadow, seen=5, hits=0, cursor=0, now=LATER)
-        self.assertEqual((more.replayed, more.hits, more.cursor), (15, 3, 0))
-        self.assertEqual(pb.replayed(pattern(status="active"), 1, 1, 1, NOW).status, "active", "a pattern in use stays in use")
+    def test_a_replay_makes_a_proposed_pattern_checked_on_the_estate_and_its_counts_are_those_of_the_latest_replay(self):
+        shadow = pb.replayed(pattern(), seen=10, hits=3, now=LATER, fixture_seen=2, fixture_hits=2)
+        self.assertEqual((shadow.status, shadow.replayed, shadow.hits, shadow.replays, shadow.fixture_seen, shadow.fixture_hits), ("shadow", 10, 3, 1, 2, 2))
+        again = pb.replayed(shadow, seen=5, hits=0, now=LATER)
+        self.assertEqual((again.replayed, again.hits, again.replays), (5, 0, 2), "the same resource is never counted twice: the latest replay replaces the counts")
+        self.assertEqual((again.fixture_seen, again.fixture_hits), (2, 2), "a replay that met no planted resource takes nothing from what an earlier one met")
+        more = pb.replayed(again, seen=9, hits=4, now=LATER, fixture_seen=3, fixture_hits=1)
+        self.assertEqual((more.fixture_seen, more.fixture_hits), (3, 1), "the replay that met the most planted resources decides")
+        self.assertEqual(pb.replayed(pattern(status="active"), 1, 1, NOW).status, "active", "a pattern in use stays in use")
+
+    def test_an_attempt_that_counted_nothing_keeps_the_counts_and_the_status_and_stamps_the_day(self):
+        counted = pb.replayed(pattern(), seen=10, hits=3, now=NOW, fixture_seen=2, fixture_hits=2)
+        tried = pb.attempted(counted, LATER)
+        self.assertEqual((tried.replayed, tried.hits, tried.replays, tried.status, tried.fixture_seen, tried.updated_at, tried.last_replay_at), (10, 3, 1, "shadow", 2, counted.updated_at, LATER))
+        self.assertEqual(pb.attempted(pattern(), LATER).status, "proposed", "a pattern that no resource was counted for is not checked on the estate")
 
     def test_a_confirmation_counts_once_and_only_of_the_kinds_that_there_are(self):
         done = pb.confirmed_by(pb.confirmed_by(pattern(), "advisor", NOW), "advisor", LATER)
@@ -212,6 +221,45 @@ class WhatTheOwnerPrefers(unittest.TestCase):
         second = pb.policy_for([first], "advisor-cost", "Olga", LATER)
         self.assertEqual((first.count, second.count, second.policy_id, second.at), (1, 2, first.policy_id, LATER))
         self.assertNotEqual(pb.policy_id("advisor-cost"), pb.policy_id("investigation"))
+
+
+class WhatARunIsTold(unittest.TestCase):
+    def test_a_pattern_is_given_to_a_beat_as_typed_values_with_what_checked_it(self):
+        p = pattern(status="active", replayed=12, hits=3, confirmed=("fixture", "advisor"))
+        self.assertEqual(pb.known(p), {"kind": KIND, "basis": "no-usage", "proposal": "delete", "when": [dict(IDLE)], "state": "in use", "fitted": {"of": 12, "fit": 3},
+                                       "confirmedBy": ["fixture", "advisor"]})
+        self.assertEqual(pb.known(pattern(status="shadow"))["state"], "checked")
+        self.assertNotIn("confirmedBy", pb.known(pattern()))
+
+    def test_a_beat_is_given_the_patterns_of_its_kinds_that_are_checked_or_in_use_the_best_first_and_three_at_most_for_a_kind(self):
+        other = "contoso.compute/racks"
+        patterns = [pattern(pattern_id="1" * 12, status="proposed"), pattern(pattern_id="2" * 12, status="shadow", hits=9), pattern(pattern_id="3" * 12, status="active", hits=1),
+                    pattern(pattern_id="4" * 12, status="shadow", confirmed=("advisor",), hits=2), pattern(pattern_id="5" * 12, status="shadow", hits=5),
+                    pattern(pattern_id="6" * 12, status="retired"), pattern(pattern_id="7" * 12, status="active", kind=other)]
+        self.assertEqual([p.pattern_id[0] for p in pb.chosen_for(patterns, [KIND])], ["3", "4", "2"], "in use first, then the ones that more confirm and that more resources fit")
+        self.assertEqual([p.pattern_id[0] for p in pb.chosen_for(patterns, [other, KIND, other])], ["7", "3", "4", "2"])
+        self.assertEqual(pb.chosen_for(patterns, ["contoso.compute/none"]), [])
+        self.assertEqual(len(pb.known_for(patterns, [KIND])), 3)
+
+    def test_how_often_a_kind_had_something_to_find_counts_investigations_only_and_only_the_last_days(self):
+        seen = [observation("a" * 12, fate="request"), observation("b" * 12, fate="person"), observation("c" * 12, fate="none"), observation("d" * 12, fate="dropped"),
+                observation("e" * 12, fate="held"), observation("f" * 12, fate="request", source="1" * 12), observation("0" * 12, fate="request", at="2026-01-01T10:00:00Z")]
+        self.assertEqual(pb.rates(seen, "2026-12-01T00:00:00Z"), {KIND: (3, 5)})
+        self.assertEqual(pb.rates([], NOW), {})
+
+    def test_what_a_read_of_a_kind_is_worth_is_its_cost_times_how_often_something_was_found_and_a_kind_with_no_record_has_the_rate_of_a_coin(self):
+        for seen in (None, (0, 0), (1, 2)):
+            self.assertEqual(pb.worth(100.0, seen), 50.0, seen)
+        self.assertAlmostEqual(pb.worth(100.0, (0, 10)), 100 / 12)
+        self.assertAlmostEqual(pb.worth(100.0, (9, 10)), 100 * 10 / 12)
+
+    def test_the_follow_ups_are_the_kinds_with_the_most_and_the_words_of_each_resource(self):
+        follow = [observation("a" * 12, "unsure", ("price",), "person"), observation("b" * 12, "unsure", ("history", "price"), "person"),
+                  pb.observe(None, resource_hash="c" * 12, kind="contoso.compute/racks", source="i", at=NOW, run_id="r", verdict="unsure", missing=("price",), fate="held")]
+        self.assertEqual(pb.followup_kinds(follow), [KIND, "contoso.compute/racks"])
+        self.assertEqual(pb.followup_words(follow), {"a" * 12: ("price",), "b" * 12: ("history", "price"), "c" * 12: ("price",)})
+        broken = ObservationRecord(obs_id="not-a-hash-i", kind=KIND, source="i", at=NOW, verdict="unsure", missing=("price",), fate="person")
+        self.assertEqual(pb.followup_words([broken]), {})
 
 
 if __name__ == "__main__":

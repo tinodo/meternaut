@@ -32,9 +32,9 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping
 
-from . import activity, agents, beats, capability, decide, guards, impact, learning, pricing, proposals, ranges, restore, roles, upkeep, wiring
+from . import activity, agents, beats, capability, decide, guards, impact, learning, playbook, pricing, proposals, ranges, replay, restore, roles, upkeep, wiring
 from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
@@ -46,10 +46,10 @@ from .guards import Guards
 from .harness import HarnessRefused
 from .http import HttpError
 from .memory_store import parse, stamp
-from .models import ADVISE, AUTOMATED, GROUP_FACT, CaseRecord, StoreError
+from .models import ADVISE, AUTOMATED, GROUP_FACT, MISSING_EVIDENCE, CaseRecord, StoreError
 from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm, writer_of
 from .roles import DetectiveAnswer, RoleError, SkepticAnswer, clean_text
-from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word
+from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word, seen_hash, type_word
 
 if TYPE_CHECKING:
     from .run import Services
@@ -106,6 +106,7 @@ class Item:
     shown: bool = False  # the Skeptic was given a row for the resource
     earlier: CaseRecord | None = None  # the case that an earlier Watch opened for the resource, when there is one
     marked: bool = False  # a person marked the resource do-not-touch
+    fate: str = ""  # what became of its case (`_open_case`): a request, a question to a person, a held finding, or dropped; empty until a case was opened
 
 
 @dataclass
@@ -152,6 +153,9 @@ class Finding:
     ways: proposals.Checked | None = None  # what code kept of the settings and the other ways that the change proposes, and what it dropped (cases/proposals.py)
     fates: dict[str, int] = field(default_factory=dict)  # its resources by what became of them: request, person, dropped, or why the request was held back (cases/activity.py)
     beat: int = 1  # the beat of the investigation whose session wrote it (cases/beats.py)
+    rule: tuple[dict, ...] | None = None  # the rule that the Investigator stated (cases/playbook.py parse_conditions), and after `_rule_fits` only a rule that every resource of the finding meets by what the tools showed
+    rule_note: str = ""  # why a rule that was stated was dropped, for the notes of the run
+    pattern: str = ""  # the id of the pattern that the rule was kept as (`_keep_patterns`)
 
     @property
     def total_differs(self) -> int:
@@ -268,6 +272,10 @@ def parse_finding(number: int, raw: object) -> tuple[Finding, list[str], object]
         finding.note = f"the Investigator gave a confidence of {confidence:g}, which is not a number from 0 to 1, so it counts as 0 and a person has to judge this finding"
     finding.summary = clean_text(raw.get("summary"), agents.MAX_SUMMARY)
     finding.change = pricing.parse(raw.get("change"))
+    if raw.get("rule") is not None:
+        finding.rule = playbook.parse_conditions(raw.get("rule"))
+        if finding.rule is None:
+            finding.rule_note = f"its rule is not a list of 1 to {playbook.MAX_CONDITIONS} valid conditions, so it was dropped"
     handles = list(dict.fromkeys(h for h in listed if isinstance(h, str)))
     finding.claimed = len(handles)
     return finding, handles[: agents.MAX_HANDLES], raw.get("metric_evidence")
@@ -296,7 +304,9 @@ def parse_verdicts(text: object, count: int) -> dict[int, SkepticAnswer]:
         objections = entry.get("objections", [])
         kept = tuple(clean_text(o, roles.MAX_OBJECTION) for o in (objections if isinstance(objections, list) else [])[: roles.MAX_OBJECTIONS]
                      if isinstance(o, str) and o.strip())
-        found[index] = SkepticAnswer(verdict, kept, clean_text(entry.get("summary"), agents.MAX_VERDICT_SUMMARY))
+        wanted = entry.get("missing")
+        missing = tuple(dict.fromkeys(word for word in (wanted if isinstance(wanted, list) else []) if isinstance(word, str) and word in MISSING_EVIDENCE))[: agents.MAX_MISSING]
+        found[index] = SkepticAnswer(verdict, kept, clean_text(entry.get("summary"), agents.MAX_VERDICT_SUMMARY), () if verdict == "agree" else missing)
     return {index: answer for index, answer in found.items() if answer is not None}
 
 
@@ -529,6 +539,188 @@ def _hold_delete(finding: Finding, toolbox: Toolbox) -> None:
     finding.asked, finding.proposal = finding.proposal, "investigate"
     said = HELD_SHARED if others else HELD_UNPROVEN
     finding.note = f"{said}; {finding.note}" if finding.note else said
+
+
+# -- the rule of a finding, the patterns that it becomes and what a run concluded ------------------------------------------------------------------------------
+
+MAX_OBSERVED = 150  # the resources of one run that are recorded as assessed: the dearest findings first, then the pictures that were read
+MAX_REPLAYED = 12  # the patterns that one run replays
+MAX_LOADS = 3  # the kinds that a run reads for a replay when the beats did not list them
+REPLAY_SECONDS = 60.0  # a replay does not start with less time than this left in the investigation
+
+
+def _stated(evidence: Mapping[str, dict], handle: str, condition: Mapping) -> object:
+    """What the tools showed for one condition of a rule on one resource: a typed property under its key path, or one number of a measurement (its total, highest value, average or days with data) over exactly
+    the window that the condition names. None when no tool showed it, which is not a value that fails the condition."""
+    if condition["on"] == "property":
+        properties = _block(evidence, handle).get("properties")
+        return properties.get(condition["name"]) if isinstance(properties, dict) else None
+    found = _aggregates(evidence, handle).get(condition["name"])
+    return None if found is None or found["days"] != condition["days"] else found[condition["stat"]]
+
+
+def _rule_fits(finding: Finding, toolbox: Toolbox) -> None:
+    """Keeps the rule of a finding only when code can stand behind it: its resources are of one kind, every measurement that it names was shown, and every resource of the finding meets every condition by what the
+    tools showed of it in this run (a measurement is read under the name that the tools recorded). One that does not is dropped, with the reason in `rule_note`: the rule never changes the finding."""
+    if not finding.rule:
+        return
+    handles = [handle for handle in finding.handles if handle in toolbox.handles]
+    kinds = {type_word(toolbox.handles[handle].resource_type) for handle in handles}
+    if len(kinds) != 1 or not next(iter(kinds)):
+        finding.rule, finding.rule_note = None, "its rule was dropped: its resources are not of one kind"
+        return
+    recorded = {handle: _aggregates(toolbox.evidence, handle) for handle in handles}
+    named: list[dict] = []
+    for condition in finding.rule:
+        if condition["on"] == "metric":
+            name = next((found for handle in handles if (found := _metric_of(recorded[handle], condition["name"]))), None)
+            if name is None:
+                finding.rule, finding.rule_note = None, "its rule was dropped: a measurement that it names was not shown by the tools"
+                return
+            condition = {**condition, "name": name}
+        named.append(condition)
+    for handle in handles:
+        held = playbook.fits(named, lambda condition, handle=handle: _stated(toolbox.evidence, handle, condition))
+        if held is not True:
+            finding.rule, finding.rule_note = None, ("its rule was dropped: a resource of the finding does not meet it" if held is False
+                                                     else "its rule was dropped: the tools did not show every value that it compares for each resource of the finding")
+            return
+    finding.rule = playbook.parse_conditions(named)
+
+
+def _keep_patterns(s: "Services", findings: list[Finding], toolbox: Toolbox, note: Callable[[str], None]) -> int:
+    """Keeps the rule of each finding that stood as a pattern of its kind (cases/playbook.py propose): the finding opened a case, its rule held for every resource of it (`_rule_fits`) and the second review did not
+    disagree, MAX_PROPOSED at most in a run. A rule that is stated again counts for the pattern that it is. Returns how many patterns were kept; a store that cannot be read or written keeps none, and says so."""
+    ex = s.extras
+    wanted = [f for f in findings if f.rule and f.reason is None and f.items and not (f.verdict is not None and f.verdict.verdict == "disagree")]
+    if ex is None or not wanted:
+        return 0
+    try:
+        known = {pattern.pattern_id: pattern for pattern in ex.store.patterns_all()}
+    except StoreError as error:
+        note(f"the patterns could not be read, so the rules of the findings were not kept ({clean_text(error, 80)})")
+        return 0
+    kept, now = 0, stamp(s.clock())
+    for finding in wanted:
+        if kept >= playbook.MAX_PROPOSED:
+            note(f"finding {finding.number}: its rule was not kept, because a run keeps {playbook.MAX_PROPOSED} patterns at most")
+            continue
+        kind = type_word(toolbox.handles[finding.handles[0]].resource_type)
+        made = playbook.propose(known, kind, finding.basis, finding.proposal, finding.rule or (), s.history.run_id, now)
+        if made is None:
+            note(f"finding {finding.number}: its rule was not kept, because its kind has {playbook.MAX_PER_KIND} patterns that are not stopped")
+            continue
+        pattern, new = made
+        try:
+            ex.store.pattern_put(pattern)
+        except StoreError as error:
+            note(f"finding {finding.number}: its rule could not be kept ({clean_text(error, 80)})")
+            continue
+        known[pattern.pattern_id] = pattern
+        finding.pattern = pattern.pattern_id
+        kept += 1
+        note(f"finding {finding.number}: its rule is {'a new' if new else 'a known'} pattern of its kind")
+    return kept
+
+
+def _safely(note: Callable[[str], None], what: str, step: Callable[..., int], *args: object) -> int:
+    """One step of the Playbook, which never fails an investigation: what it keeps is a lead for later runs, and a fault of its own must not cost this run what it found. 0, and a note, when the step raises."""
+    try:
+        return step(*args)
+    except Exception as error:  # noqa: BLE001 (the playbook never stops the run)
+        note(f"the playbook stopped while {what} ({type(error).__name__}: {clean_text(error, 80)})")
+        return 0
+
+
+def _loaded(toolbox: Toolbox) -> Callable[[str], None]:
+    """The way that a replay reads a kind that no beat listed: one query of Resource Graph through the toolbox (`Toolbox.hold`), which keeps the kind's resources for the rest of the run. It is no call of a tool,
+    so it is not in the log, takes none of the allowance of the calls and is no look at the kind."""
+    def load(kind: str) -> None:
+        toolbox.hold(kind)
+    return load
+
+
+def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: Callable[[str], None], left: float, pushed: Iterable[str] = ()) -> int:
+    """Replays the patterns that are not stopped over the resources that the run holds (cases/replay.py) and keeps the counts, the day of the attempt for a pattern that none could be counted for, and the day that
+    each pattern that a beat was given was last used. Nothing is replayed with less than REPLAY_SECONDS left. Returns how many patterns were counted."""
+    ex = s.extras
+    if ex is None:
+        return 0
+    try:
+        patterns = {pattern.pattern_id: pattern for pattern in ex.store.patterns_all() if pattern.status != "retired"}
+    except StoreError:
+        return 0
+    now = stamp(s.clock())
+    settings = ex.approvals.settings
+    changed = replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS) if patterns and left >= REPLAY_SECONDS else []
+    written = {pattern.pattern_id: pattern for pattern in changed}
+    for ident in pushed:
+        if ident in patterns:
+            written[ident] = playbook.used(written.get(ident, patterns[ident]), now)
+    try:
+        for pattern in written.values():
+            ex.store.pattern_put(pattern)
+    except StoreError as error:
+        note(f"the replay of the patterns could not be kept ({clean_text(error, 80)})")
+        return 0
+    return sum(1 for pattern in changed if pattern.replays > patterns[pattern.pattern_id].replays)
+
+
+def _fate_word(fate: str) -> str:
+    """What became of a resource that an investigation assessed, as a word of models.OBSERVATION_FATES: `request` (a request was made), `person` (a question to a person), `held` (a finding that the rules of asking
+    held back until something is checked), `dropped` (also a finding that cannot say what to look at), or `none` when no case was opened for it."""
+    if not fate:
+        return "none"
+    if fate in ("request", "managed"):
+        return "request"
+    if fate in ("person", "dropped"):
+        return fate
+    return "dropped" if fate == "nothing" else "held"
+
+
+def _observe(s: "Services", findings: list[Finding], toolbox: Toolbox, note: Callable[[str], None]) -> int:
+    """Records what this run concluded about the resources that it assessed (cases/playbook.py observe), one record for each resource, never its name or id: the resources of its findings, with what the second review
+    said and what it was missing and what became of their cases, and the resources whose picture was read and that no finding names, as looked at with nothing found. A later run looks first where a second review was
+    not sure, and less where a kind has had nothing to find. A resource that led to a request, a question or a held finding keeps that record until a run opens a case for it again: a run that only met it again,
+    or looked at it and said nothing, reached no conclusion that replaces it. At most MAX_OBSERVED are kept, the dearest first. Returns how many were recorded; a store that fails stops it with a note."""
+    ex = s.extras
+    if ex is None:
+        return 0
+    now, run_id = stamp(s.clock()), s.history.run_id
+    seen: dict[str, tuple[str, dict, bool, float]] = {}  # the short hash -> its kind, what to record, whether a case was opened for it in this run, and what it costs
+    for finding in findings:
+        verdict = finding.verdict
+        items = {item.handle: item for item in finding.items}
+        for handle in finding.handles:
+            resource = toolbox.handles.get(handle)
+            if resource is None:
+                continue
+            item = items.get(handle)
+            judged = item is not None and item.shown and verdict is not None
+            seen[seen_hash(resource.resource_id.lower())] = (type_word(resource.resource_type), {
+                "basis": finding.basis, "proposal": finding.proposal, "confidence": finding.confidence, "verdict": verdict.verdict if judged else "", "missing": verdict.missing if judged else (),
+                "fate": _fate_word(item.fate) if item is not None else ("guarded" if finding.guarded else "dropped"), "cost_usd_30d": item.lead.cost_usd_30d if item is not None else None},
+                item is not None and bool(item.fate), float(getattr(resource, "cost_usd_30d", None) or 0.0))
+    for call in toolbox.log:
+        if isinstance(call, dict) and call.get("name") == "profile":
+            for handle in call.get("read", ()):
+                resource = toolbox.handles.get(handle)
+                if resource is not None:
+                    seen.setdefault(seen_hash(resource.resource_id.lower()), (type_word(resource.resource_type), {}, False, float(getattr(resource, "cost_usd_30d", None) or 0.0)))
+    written = 0
+    for key, (kind, fields, concluded, _) in sorted(seen.items(), key=lambda entry: -entry[1][3])[:MAX_OBSERVED]:
+        if not kind:
+            continue
+        try:
+            old = ex.store.observation_get(playbook.observation_id(key, "i"))
+            if not concluded and old is not None and old.fate in playbook.FOUND_FATES:
+                continue
+            ex.store.observation_put(playbook.observe(old, resource_hash=key, kind=kind, source="i", at=now, run_id=run_id, **fields))
+        except StoreError as error:
+            note(f"what the run concluded could not be kept after {written} resources ({clean_text(error, 80)})")
+            break
+        written += 1
+    return written
 
 
 # -- the guards and the recheck ----------------------------------------------------------------------------------------------------------------------
@@ -832,6 +1024,33 @@ def _stands_in(toolbox: object, groups: frozenset[tuple[str, str]]) -> Callable[
     return stands
 
 
+def _playbook_of(s: "Services", note: Callable[[str], None]) -> tuple[list, list]:
+    """The patterns and the observations that the store holds, for a run to start from: none when the run has no store, and none, with a note, when the store cannot be read (the run then looks at the estate as it
+    did before the Playbook)."""
+    ex = s.extras
+    if ex is None:
+        return [], []
+    try:
+        return ex.store.patterns_all(), ex.store.observations_recent(3000, stamp(s.clock() - dt.timedelta(days=playbook.RATE_DAYS)))
+    except StoreError as error:
+        note(f"what earlier runs concluded could not be read, so this run starts without it ({clean_text(error, 80)})")
+        return [], []
+
+
+def _followed(toolbox: object, words: Mapping[str, tuple[str, ...]]) -> Callable[[str], bool]:
+    """Whether the resource that a handle stands for has a follow-up: its short hash is one of those that earlier runs were not sure of. False for a handle that the toolbox has not shown."""
+    def followed(handle: str) -> bool:
+        resource = getattr(toolbox, "handles", {}).get(handle)
+        return resource is not None and seen_hash(resource.resource_id.lower()) in words
+    return followed
+
+
+def _follow_ups(toolbox: object, handles: list[str], words: Mapping[str, tuple[str, ...]]) -> list[dict]:
+    """The follow-ups of a beat, for its input: each resource that the seed listed and that an earlier second review was not sure of, as its handle and the words of what that review was missing."""
+    shown = getattr(toolbox, "handles", {})
+    return [{"handle": handle, "missing": list(words[key])} for handle in handles if handle in shown and (key := seen_hash(shown[handle].resource_id.lower())) in words]
+
+
 def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str], toolbox: Toolbox | None, out: Investigation) -> Investigation:
     h, st = s.history, s.settings
     if not st.investigate:
@@ -861,12 +1080,19 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     assumed = dict.fromkeys(unrecorded, beats.SEED_RESOURCES)  # the runs from before the hashes seeded the dearest SEED_RESOURCES of the kinds of their beats: code's reads take them as looked at, in the kinds that the records without a hash touched, beside the hashes
     # The places where Meternaut may change something come first: the kinds of the resources in the groups of the owner's list that no run of the last days looked at have the first beats, whatever they cost.
     acting_groups = _acting_groups(s)
-    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched, beats.acting(contexts, acting_groups, looked)) if st.investigate_beats > 1 else []) or [beats.Beat()]
+    # What earlier runs concluded (cases/playbook.py): the patterns that an AI stated and code checked, which a beat is given for its kinds, the resources that a second review was not sure of and said what it was
+    # missing for (the follow-ups: their kinds have the beats after the places where a change may be made), and how often each kind had something to find (the order of the other beats).
+    patterns, observations = _playbook_of(s, note)
+    follow = playbook.followups(observations, stamp(s.clock()))
+    follow_words = playbook.followup_words(follow)
+    found = playbook.rates(observations, stamp(s.clock() - dt.timedelta(days=playbook.RATE_DAYS)))
+    pushed: dict[str, None] = {}  # the patterns that a beat was given, once each: their `used_at` is kept at the end
+    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched, beats.acting(contexts, acting_groups, looked), playbook.followup_kinds(follow), found) if st.investigate_beats > 1 else []) or [beats.Beat()]
     focused = not plan[0].open
     built_here = toolbox is None
     if toolbox is None:
         toolbox = Toolbox(s.arm, st.subscriptions, s.clock(), [])
-        toolbox.memory = s.extras.store if s.extras is not None else None  # what the tools that recall read: the lessons, the claims and the open questions of the store of the loop
+        toolbox.memory = s.extras.store if s.extras is not None else None  # what the tool that recalls reads: the claims of the store of the loop
         if getattr(s, "docs", None) is not None:
             s.docs.deadline = deadline
             toolbox.ranges = ranges.Reader(s.docs, s.monotonic)  # the limits that the tools show for a count or a size: the reference page of a kind of resource, read once in the run
@@ -1040,6 +1266,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
 
     seeds: list[float] = []  # the seconds that the reads of each beat took: what the next beat is expected to need before the model starts
     stands = _stands_in(toolbox, acting_groups)  # for the seed of a beat that was put first for the places where a change may be made
+    followed = _followed(toolbox, follow_words)  # for the seed of a beat that was put next for the resources that a second review was not sure of
 
     def not_started(rest: list[beats.Beat], end: str, why: str) -> None:
         """The beats that the investigation has no time or no tokens left for are in the record, with their kinds and no number, so that what was not looked at is said and not only missing."""
@@ -1064,7 +1291,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         if focused:
             # Each beat has an allowance of calls of its own on the shared toolbox, whatever the beats before it used: the reads that code makes for it and the calls of its session (the toolbox allows MAX_CALLS and what is added).
             toolbox.extra_calls = max(toolbox.extra_calls, log_before + beats.SEED_CALLS + calls - MAX_CALLS)
-        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), stands) if focused else None
+        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), followed if beat.followup else stands) if focused else None
         calls_from = len(toolbox.log) if focused or out.beats else 0  # the calls of the beat's own session are the ones after the reads that code made for it
         if seeded is not None:
             result.seeded = len(seeded.handles)
@@ -1091,7 +1318,10 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             note(f"beat {beat.number}: {result.note}; the other beats go on")
             close(result, False, at, log_before)
             continue
-        what = beats.beat_input(beat, calls, seeded, beats.carry(out.beats))
+        chosen = playbook.chosen_for(patterns, beat.kinds) if focused else []
+        pushed.update(dict.fromkeys(pattern.pattern_id for pattern in chosen))
+        ups = _follow_ups(toolbox, seeded.handles, follow_words) if seeded is not None and follow_words else []
+        what = beats.beat_input(beat, calls, seeded, beats.carry(out.beats), {"patterns": [playbook.known(pattern) for pattern in chosen], "followUps": ups})
         who = f"beat {beat.number}: " if focused else ""
         handler = recorded(beat, "agent", number)
         if harness is not None and out.beats:
@@ -1168,6 +1398,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             if finding.reason is None:
                 _verify(finding, handles, entries, toolbox, taken, holders)
                 _hold_delete(finding, toolbox)
+                _rule_fits(finding, toolbox)
                 if finding.unknown and harness is not None:
                     harness.guard_failed(spec_i.name, "unknown-handle")  # an answer that cites a handle that no tool returned is a failure of the run, and a third failure trips the brake
                 if finding.reason is None:
@@ -1311,6 +1542,9 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             note(f"{hidden} resource{'' if hidden == 1 else 's'} of the findings {'was' if hidden == 1 else 'were'} not shown to the Skeptic, whose input is limited to "
                  f"{SKEPTIC_CHARS} characters, so a person has to judge {'it' if hidden == 1 else 'them'}")
 
+    # 3b. A rule that the Investigator stated and that held for every resource of a finding that the Skeptic did not disagree with is kept as a pattern of its kind (cases/playbook.py).
+    patterns_kept = _safely(note, "keeping the rules of the findings", _keep_patterns, s, survivors, toolbox, note)
+
     # 4. One line for each finding, then one case for each resource that is left.
     for finding in findings:
         saved = [point for item in finding.items if (point := pricing.point(item.lead.facts, item.lead.cost_usd_30d)) is not None]
@@ -1355,6 +1589,13 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     if out.unmeasured:
         note(f"{out.unmeasured} resource{'' if out.unmeasured == 1 else 's'} of the findings {'has' if out.unmeasured == 1 else 'have'} no measurement that backs the "
              f"finding, so a person has to judge {'it' if out.unmeasured == 1 else 'them'}")
+    for finding in findings:
+        if finding.rule_note:
+            note(f"finding {finding.number}: {finding.rule_note}")
+    observed = _safely(note, "recording what the run concluded", _observe, s, findings, toolbox, note)
+    replayed = _safely(note, "replaying the patterns", _replay, s, toolbox, note, _loaded(toolbox), deadline - s.monotonic(), tuple(pushed))
+    if patterns_kept or replayed or observed:
+        note(f"the playbook kept {patterns_kept} pattern{'' if patterns_kept == 1 else 's'}, replayed {replayed} and recorded {observed} resource{'' if observed == 1 else 's'} that this run assessed")
     finished(True, examined=out.examined, findingsKept=out.kept, findingsDropped=out.dropped_findings, cases=out.cases, guarded=out.guarded)
     note(f"the investigation made {out.tool_calls} tool call{'' if out.tool_calls == 1 else 's'}, kept {out.kept} of {raw_total} finding"
          f"{'' if raw_total == 1 else 's'} and opened {out.cases} case{'' if out.cases == 1 else 's'}")
@@ -1526,6 +1767,8 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
     store = s.extras.store if s.extras is not None and s.settings.learning_hold else None
     outcome, held = learning.hold(store, learning.type_word(lead.resource_type), ADVISE, detective.confidence, outcome)
     learned = {"skeptic": judged.verdict if judged is not None else "none", **({"held": "history"} if held else {})}
+    if finding.pattern:
+        learned["pattern"] = finding.pattern  # the pattern that the rule of the finding was kept as: what became of the request is counted for it (cases/playbook.py)
     access = capability.access_code(out.profile, finding.basis)
     if access:
         learned["access"] = access  # what the identity cannot see of the commitments, as the one sentence that the brief of a finding about a commitment carries
@@ -1597,5 +1840,11 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
                 elif (reason := why_not_ask(record)) and not ex.approvals.has_request(record):  # a request that is open for it stays, and nobody is asked about no case
                     out.not_asked[reason] = out.not_asked.get(reason, 0) + 1
         finding.fates[fate] = finding.fates.get(fate, 0) + len(group or [item])
+        for member in (group or [item]):
+            member.fate = fate
+        if fate in ("request", "managed") and finding.pattern:
+            counted = ex.store.pattern_get(finding.pattern)
+            if counted is not None:
+                ex.store.pattern_put(playbook.request_made(counted))  # a request was made for what the pattern stated: what becomes of it is counted for the pattern
     except (StoreError, ValueError) as error:
         h.emit("run.note", note=clean_text(s.redact(f"the case could not be kept in the store: {error}"), 300))

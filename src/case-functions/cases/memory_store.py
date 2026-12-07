@@ -284,8 +284,8 @@ class MemoryStore:
     def observation_get(self, obs_id: str) -> ObservationRecord | None:
         return self.observations.get(obs_id)
 
-    def observations_recent(self, limit: int = 3000) -> list[ObservationRecord]:
-        return sorted(self.observations.values(), key=lambda o: (o.at, o.obs_id), reverse=True)[:limit]
+    def observations_recent(self, limit: int = 3000, since: str = "") -> list[ObservationRecord]:
+        return sorted((o for o in self.observations.values() if o.at >= since), key=lambda o: (o.at, o.obs_id), reverse=True)[:limit]
 
     def profile_put(self, profile: CapabilityRecord) -> None:
         self.profiles.append(profile)

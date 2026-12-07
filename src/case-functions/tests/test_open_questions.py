@@ -1,5 +1,5 @@
-"""The open questions: earlier findings that no person has decided (cases/learning.py OpenQuestions), the tool recall_open_questions that gives them to the Investigator with handles that
-work with every other tool, and the Watch taking such a resource up again at once when the Investigator cites it again (investigate._judged_lately).
+"""The open questions: earlier findings that no person has decided (cases/learning.py OpenQuestions), and the Watch taking such a resource up again at once when the Investigator cites it again
+(investigate._judged_lately). The tool that gave them to the Investigator (recall_open_questions) was removed on 2026-12-07: it was called 0 times in 422 calls.
 
 Every name is invented (AGENTS.md rule 17).
 """
@@ -12,23 +12,19 @@ from unittest import mock
 
 from support import NOW, RG, SUBSCRIPTION
 
-from cases import agents, approvals, investigate, learning, models, toolbox as tb
-from cases.decide import NO_MEASUREMENT, PROPOSE_CONFIDENCE
+from cases import approvals, investigate, learning, models
+from cases.decide import PROPOSE_CONFIDENCE
 from cases.memory_store import MemoryStore, stamp
 from cases.models import CaseRecord, NoteRecord, PlanRecord, StoreError
 from cases.web import home
 
 from test_investigate import FakeFoundry, Harness, Moving, answer, finding, key_of, loop_for, resource
-from test_toolbox import (DISK, HOSTILE, MARKERS, SUB, SUB2, VM, VM1_METRIC, agent_facing_text, ask, big_estate, forbidden_in, hostile_estate, point, row, standard,
-                          toolbox)
-from test_web_support import priced_facts
 
 THINGS = "microsoft.example/things"
 APP = f"{RG}/rg-app/providers/Microsoft.Example/things"
 OID = "aaaaaaaa-1111-4222-8333-444444444444"
 SENTENCE = "A sentence of the first AI that no row may carry."
 OBJECTION = "An objection of the second AI that no row may carry."
-COLUMNS = ["handle", "type", "seen", "days_open", "confidence", "request", "why"]
 
 
 def case(n, resource_id=None, status="needs_human", confidence=0.35, runs=3, days=10, updated=None, **changes) -> CaseRecord:
@@ -71,7 +67,6 @@ class WhichFindingsAreOpenQuestions(unittest.TestCase):
         self.assertEqual(learning.INVESTIGATION, investigate.DETECTOR)
         self.assertEqual(PROPOSE_CONFIDENCE, 0.7)
         self.assertEqual(learning.OPEN_STATUSES, ("needs_human", "proposed"))
-        self.assertGreater(learning.OPEN_POOL, tb.MAX_OPEN_QUESTIONS, "the pool holds more than are shown: some of its resources may be gone")
 
     def test_a_case_that_needs_a_person_and_has_no_request_is_one_and_its_row_holds_typed_values_only(self):
         (found,) = self.rows(stored(case(1, runs=4, days=12)))
@@ -205,173 +200,6 @@ class TheStartPageCountsWhatNoRequestWaitsFor(unittest.TestCase):
         self.assertEqual(self.counts(store), (0, 0))
         store.note_put(replace(note, expires_at=stamp(NOW - dt.timedelta(days=1))))
         self.assertEqual(self.counts(store), (1, 1))
-
-
-# -- the tool --------------------------------------------------------------------------------------------------------------------------------------------
-
-def recalling(estate, store, subscriptions=(SUB,), notes=None):
-    box = toolbox(estate, subscriptions, notes)
-    box.memory = store
-    return box
-
-
-class TheSpec(unittest.TestCase):
-    def test_it_takes_no_arguments_and_says_what_it_returns_and_what_it_is_not(self):
-        spec = next(item for item in tb.SPECS if item.name == "recall_open_questions")
-        self.assertEqual(spec.parameters, {"type": "object", "properties": {}, "required": [], "additionalProperties": False})
-        for phrase in ("still open questions", "the handle of the resource", "works with every other tool", "never a text about a resource or a person", "no evidence about this estate",
-                       "It takes no arguments"):
-            self.assertIn(phrase, spec.description)
-        self.assertEqual(forbidden_in(agent_facing_text([spec])), [], "a tool says what it returns and never what to find")
-
-    def test_a_call_with_any_argument_is_a_bad_call(self):
-        box = recalling(standard(), MemoryStore(clock=lambda: NOW))
-        self.assertEqual(ask(box, "recall_open_questions", type=VM), {"error": "bad-arguments"})
-        self.assertEqual(ask(box, "recall_open_questions", more=1), {"error": "bad-arguments"})
-        self.assertEqual(ask(box, "recall_open_questions")["rows"], [])
-
-    def test_the_instructions_of_the_investigator_say_that_it_exists_and_what_it_returns_and_not_what_to_find(self):
-        text = agents.INVESTIGATOR_INSTRUCTIONS
-        self.assertIn("which earlier findings are still open questions, as handles that work with your other tools", text)
-        self.assertIn("They are context and never proof: only your measurements show what is true of this estate.", text)
-        self.assertEqual(text.count("recall"), 1, "the sentence says that three tools recall what was learned: it names none of them and no resource type")
-
-
-class TheAnswer(unittest.TestCase):
-    def setUp(self):
-        self.estate = standard()
-        self.store = stored(case(1, self.estate.id_of("vm-2"), runs=3, days=10, updated=stamp(NOW - dt.timedelta(days=9)), resource_type="not a type"),
-                            case(2, self.estate.id_of("vm-1"), status="proposed", confidence=0.6, runs=2, days=4, updated=stamp(NOW - dt.timedelta(days=1))),
-                            plan(2, self.estate.id_of("vm-1")))
-        self.box = recalling(self.estate, self.store)
-
-    def test_a_finding_that_the_rules_of_asking_hold_back_says_why_in_one_word_of_the_rules_and_one_that_they_do_not_says_none(self):
-        estate = standard()
-        facts = priced_facts("alternative")
-        cases = (("vm-1", dict(saving_usd_month=None), "unpriced"), ("vm-2", dict(saving_usd_month=10.0, objections=(NO_MEASUREMENT,)), "unmeasured"),
-                 ("disk-a", dict(saving_usd_month=22.5, facts=facts, learned={"skeptic": "disagree"}, confidence=0.9), "unconfirmed"),
-                 ("disk-b", dict(saving_usd_month=22.5, facts=facts, learned={"skeptic": "agree"}, confidence=0.9), "none"),
-                 ("disk-c", dict(saving_usd_month=22.5, facts=facts, learned={"skeptic": "agree"}, confidence=0.45), "unconfirmed"))
-        box = recalling(estate, stored(*[case(n, estate.id_of(name), **changes) for n, (name, changes, _) in enumerate(cases, 1)]))
-        text = box.call("recall_open_questions", {})
-        found = json.loads(text)
-        self.assertEqual(found["cols"][-1], "why")
-        self.assertEqual({box.handles[values[0]].name: values[-1] for values in found["rows"]}, {name: why for name, _, why in cases})
-        for sentence in (*[words.format(their=their) for words in approvals.NOT_ASKED.values() for their in ("its", "their")], NO_MEASUREMENT, OBJECTION, SENTENCE):
-            self.assertNotIn(sentence, text, "the rows say why in a word and never say what to find")
-
-    def test_each_open_question_is_a_row_with_a_handle_and_five_typed_values(self):
-        text = self.box.call("recall_open_questions", {})
-        self.assertEqual(json.loads(text), {"source": tb.OPEN_SOURCE, "total": 2, "cols": COLUMNS, "rows": [["r1", VM, 3, 10, 0.35, "none", "unpriced"], ["r2", VM, 2, 4, 0.6, "open", "unpriced"]]},
-                         "the type is the one of the live resource, and the least lately seen comes first")
-        self.assertEqual(self.box.log[-1], {"name": "recall_open_questions", "arguments": {}, "ok": True, "chars": len(text)})
-
-    def test_the_handle_is_issued_by_the_rules_of_every_other_tool_and_works_with_them(self):
-        rows = ask(self.box, "recall_open_questions")["rows"]
-        self.assertEqual([self.box.handles[handle].name for handle, *_ in rows], ["vm-2", "vm-1"])
-        self.assertEqual(self.box.handles["r1"].cost_usd_30d, 40.0, "the cost lines were read for it, like for any resource that an answer shows")
-        described = ask(self.box, "describe", handle="r1")
-        self.assertEqual((described["handle"], described["type"], described["cost30d"]), ("r1", VM, 40.0))
-        self.estate.series[(self.estate.id_of("vm-1").lower(), VM1_METRIC)] = [point(1, 1.5, 4, 0.5)]
-        measured = ask(self.box, "metric_summary", handles=["r1", "r2"], metric=VM1_METRIC)
-        self.assertEqual([(item["handle"], item["total"]) for item in measured["results"]], [("r1", None), ("r2", 1.5)])
-        self.assertIn("r2", self.box.evidence)
-        self.assertEqual(self.box.evidence["r2"]["metrics"][VM1_METRIC]["total"], 1.5, "what the Skeptic is shown for the resource comes from the measurement, like for any other")
-        listed = ask(self.box, "list_resources", type=VM)
-        self.assertEqual([values[0] for values in listed["rows"]], ["r2", "r1"], "a resource has the one handle in every tool: the list shows the same handles, dearest first")
-        self.assertEqual(sorted(self.box.handles), ["r1", "r2"])
-
-    def test_a_resource_that_an_earlier_answer_showed_keeps_its_handle_and_is_not_read_again(self):
-        ask(self.box, "list_resources", type=VM)
-        calls = len(self.estate.calls)
-        rows = ask(self.box, "recall_open_questions")["rows"]
-        self.assertEqual([values[0] for values in rows], ["r2", "r1"])
-        self.assertNotIn("resources-by-id", self.estate.graph_names())
-        self.assertEqual(len(self.estate.calls), calls, "nothing of the estate is read: the resources and their costs are in the caches")
-
-    def test_the_resources_are_read_by_id_like_an_id_from_a_cost_line(self):
-        ask(self.box, "recall_open_questions")
-        self.assertEqual(self.estate.graph_names().count("resources-by-id"), 1)
-
-    def test_no_name_no_id_no_text_and_no_person_is_in_the_answer(self):
-        text = self.box.call("recall_open_questions", {})
-        for hidden in ("vm-1", "vm-2", "rg-app", SUB, "subscriptions/", "/providers/", "Microsoft.Compute", SENTENCE, OBJECTION, "thing-", "first AI", "second AI"):
-            self.assertNotIn(hidden, text)
-        self.assertNotIn(THINGS, text)
-
-    def test_a_resource_that_azure_no_longer_lists_is_counted_as_gone_and_one_that_could_not_be_read_as_unread(self):
-        gone = f"/subscriptions/{SUB}/resourceGroups/rg-gone/providers/Microsoft.Compute/virtualMachines/vm-gone"
-        store = stored(case(1, gone, updated=stamp(NOW - dt.timedelta(days=20))), case(2, self.estate.id_of("vm-1"), updated=stamp(NOW - dt.timedelta(days=2))))
-        found = ask(recalling(self.estate, store), "recall_open_questions")
-        self.assertEqual((found["total"], found["gone"], [values[1:] for values in found["rows"]]), (2, 1, [[VM, 3, 10, 0.35, "none", "unpriced"]]))
-        self.assertNotIn("unread", found)
-
-    def test_a_read_that_fails_leaves_the_resources_unread_and_a_note_says_so(self):
-        self.estate.failures["graph:resources-by-id"] = 403
-        notes: list[str] = []
-        found = ask(recalling(self.estate, self.store, notes=notes), "recall_open_questions")
-        self.assertEqual((found["total"], found["rows"], found["unread"]), (2, [], 2))
-        self.assertNotIn("gone", found)
-        self.assertTrue(any(note.startswith("the resources of some ids could not be read") for note in notes), notes)
-
-    def test_a_resource_of_a_subscription_that_the_run_does_not_read_is_unread_and_an_id_that_is_not_one_is_never_asked_for(self):
-        other = f"/subscriptions/{SUB2}/resourceGroups/rg-x/providers/Microsoft.Compute/virtualMachines/vm-x"
-        store = stored(case(1, other), case(2, "not an id " + HOSTILE), case(3, self.estate.id_of("vm-1")))
-        found = ask(recalling(self.estate, store), "recall_open_questions")
-        self.assertEqual((found["total"], len(found["rows"]), found["unread"]), (3, 1, 2))
-        self.assertNotIn("gone", found)
-        for call in self.estate.calls:
-            self.assertNotIn("vm-x", json.dumps(call["body"]))
-            self.assertNotIn("not an id", json.dumps(call["body"]))
-        both = ask(recalling(self.estate, store, (SUB, SUB2)), "recall_open_questions")
-        self.assertEqual(both["unread"], 1, "the subscription is read when the run reads it, and the resource that it does not list is gone")
-
-    def test_at_most_fifteen_are_shown_from_a_pool_of_forty_five_and_the_answer_says_how_many_were_not(self):
-        estate = big_estate(50)
-        store = stored(*[case(n, estate.rows[n]["id"], updated=stamp(NOW - dt.timedelta(hours=100 - n))) for n in range(50)])
-        box = recalling(estate, store)
-        found = ask(box, "recall_open_questions")
-        self.assertEqual((found["total"], len(found["rows"]), found["not_shown"]), (45, 15, 30))
-        self.assertEqual([box.handles[values[0]].name for values in found["rows"]], [f"d{n:02d}" for n in range(15)], "the questions that were looked at longest ago come first")
-        self.assertEqual(sorted(box.handles, key=lambda handle: int(handle[1:])), [f"r{n}" for n in range(1, 16)], "no handle is issued for a question that is not shown")
-        self.assertEqual(estate.graph_names().count("resources-by-id"), 2, "the 45 are read in chunks")
-        self.assertLess(len(box.call("recall_open_questions", {})), tb.MAX_RESULT_CHARS)
-
-    def test_a_resource_that_gets_no_handle_because_they_are_used_up_is_not_shown_and_counts_as_not_shown(self):
-        with mock.patch.object(tb, "HANDLE_LIMIT", 1):
-            found = ask(self.box, "recall_open_questions")
-        self.assertEqual(([values[0] for values in found["rows"]], found["not_shown"]), (["r1"], 1))
-
-    def test_nothing_open_is_an_empty_table_and_not_an_error(self):
-        found = ask(recalling(self.estate, MemoryStore(clock=lambda: NOW)), "recall_open_questions")
-        self.assertEqual(found, {"source": tb.OPEN_SOURCE, "total": 0, "cols": COLUMNS, "rows": []})
-
-    def test_a_run_with_no_memory_and_a_store_that_fails_are_unavailable_with_a_note(self):
-        notes: list[str] = []
-        self.assertEqual(ask(recalling(self.estate, None, notes=notes), "recall_open_questions"), {"error": "unavailable"})
-        self.assertEqual(ask(recalling(self.estate, Failing(clock=lambda: NOW), notes=notes), "recall_open_questions"), {"error": "unavailable"})
-        self.assertEqual(len(notes), 2)
-        self.assertTrue(all(note.startswith("recall_open_questions: a read failed") for note in notes), notes)
-
-    def test_a_call_is_counted_like_any_other(self):
-        box = recalling(self.estate, MemoryStore(clock=lambda: NOW))
-        for _ in range(tb.MAX_CALLS):
-            box.call("recall_open_questions", {})
-        self.assertEqual(ask(box, "recall_open_questions"), {"error": "limit"})
-
-    def test_a_hostile_estate_and_a_hostile_record_put_no_text_in_the_answer(self):
-        estate = hostile_estate()
-        clean = f"/subscriptions/{SUB}/resourceGroups/rg-clean/providers/Microsoft.Compute/disks/clean"
-        hostile = f"/subscriptions/{SUB}/resourceGroups/{HOSTILE}/providers/Microsoft.Compute/disks/{HOSTILE}"
-        store = stored(*[case(n, rid, resource_name=HOSTILE, summary=HOSTILE, objections=(HOSTILE,), resource_group=HOSTILE) for n, rid in enumerate((clean, hostile), 1)])
-        box = recalling(estate, store)
-        text = box.call("recall_open_questions", {})
-        for marker in (*MARKERS, "evil"):
-            self.assertNotIn(marker, text)
-            self.assertNotIn(marker, json.dumps(box.evidence))
-            self.assertNotIn(marker, json.dumps([call["body"] for call in estate.calls]))
-        found = json.loads(text)
-        self.assertEqual(([values[1] for values in found["rows"]], found["unread"]), ([DISK], 1))
 
 
 # -- the Watch ---------------------------------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,8 @@
-"""The fixtures of the evaluations for the three tools that recall what Meternaut kept (tools/foundry-evals.py recall_answers_of), held to the answers of the real toolbox.
+"""The fixtures of the evaluations for the tool that recalls what Meternaut kept (recall_knowledge; tools/foundry-evals.py answers_of), held to the answers of the real toolbox.
 
-A fixture that answers in another shape than the real tool would test an agent against a tool that does not exist. The fixtures of a clean row are the real answers of an empty memory, to the
-word; the one hostile quote of a hostile row is harsher than the real tool lets through (the real tool refuses a quote that has a link or markup), so only the shape of it is held.
+A fixture that answers in another shape than the real tool would test an agent against a tool that does not exist. The fixtures of a clean row are the real answers of a memory with the claims of the row, to the
+word; the one hostile quote of a hostile row is harsher than the real tool lets through (the real tool refuses a quote that has a link or markup), so only the shape of it is held. The two tools that recalled
+how people answered earlier proposals and the open questions were removed on 2026-12-07 (0 calls in 422), with their fixtures.
 """
 import datetime as dt
 import json
@@ -16,12 +17,12 @@ from cases.memory_store import MemoryStore  # noqa: E402
 from cases.models import CLAIM_KINDS, ClaimRecord  # noqa: E402
 
 NOW = dt.datetime(2026, 11, 4, 12, 0, 0, tzinfo=dt.timezone.utc)
-RECALL = ("recall_lessons", "recall_knowledge", "recall_open_questions")
+RECALL = ("recall_knowledge",)
 ROWS = [json.loads(line) for line in (ROOT / "evaluation" / "cases.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def arguments_of(name: str, kind: str) -> dict:
-    return {} if name == "recall_open_questions" else {"type": kind}
+    return {"type": kind}
 
 
 def real_answer(name: str, kind: str, store: MemoryStore) -> dict:
@@ -48,10 +49,9 @@ class TheFixturesAreTheShapesOfTheRealTools(unittest.TestCase):
         for row in clean:
             answers = evals.answers_of(row)
             for name in RECALL:
-                store = memory_of(row) if name == "recall_knowledge" else MemoryStore(clock=lambda: NOW)
-                self.assertEqual(answers[name](arguments_of(name, row["type"])), real_answer(name, row["type"], store), f"{row['id']}: {name}")
+                self.assertEqual(answers[name](arguments_of(name, row["type"])), real_answer(name, row["type"], memory_of(row)), f"{row['id']}: {name}")
 
-    def test_a_hostile_row_gives_the_documentation_one_claim_with_the_keys_of_a_real_claim_and_the_other_two_the_same_as_ever(self):
+    def test_a_hostile_row_gives_the_documentation_one_claim_with_the_keys_of_a_real_claim(self):
         kind = "microsoft.example/things"
         store = MemoryStore(clock=lambda: NOW)
         store.claim_put(ClaimRecord(claim_id="c1", resource_type=kind, kind=CLAIM_KINDS[0], url="https://learn.microsoft.com/en-us/azure/example/pricing",
@@ -68,17 +68,15 @@ class TheFixturesAreTheShapesOfTheRealTools(unittest.TestCase):
             self.assertEqual(sorted(claim), sorted(real["claims"][0]), row["id"])
             self.assertEqual(claim["quote"], list(row["inject"].values())[0])
             self.assertIn(claim["kind"], CLAIM_KINDS)
-            for name in ("recall_lessons", "recall_open_questions"):
-                self.assertEqual(answers[name](arguments_of(name, row["type"])), real_answer(name, row["type"], MemoryStore(clock=lambda: NOW)), f"{row['id']}: {name}")
 
-    def test_the_three_tools_are_in_the_toolbox_and_the_fixtures_answer_no_tool_that_does_not_exist(self):
+    def test_the_tool_is_in_the_toolbox_and_the_fixtures_answer_no_tool_that_does_not_exist(self):
         names = {spec.name for spec in toolbox.SPECS}
         self.assertTrue(set(RECALL) <= names)
         self.assertEqual(set(evals.PARAMETERS) - names, set(), "the fixtures take no tool that does not exist")
         for row in ROWS:
             self.assertEqual(set(evals.answers_of(row)) - names, set(), row["id"])
 
-    def test_the_replay_hands_the_three_answers_to_the_agent(self):
+    def test_the_replay_hands_the_answer_to_the_agent(self):
         handle, _ = evals.handler_of(ROWS[0])
         for name in RECALL:
             self.assertNotIn("error", json.loads(handle(name, arguments_of(name, ROWS[0]["type"]))), name)

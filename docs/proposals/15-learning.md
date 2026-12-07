@@ -44,11 +44,11 @@ The calibration is a bucket correction, with no model and no curve. A stated con
 
 **What it says.** Updated memory holds back most of the proposals that people declined as wrong, and pays for it: 9 of the 23 that people approved were held too, 4 of them in the kind whose people changed their minds and 2 in the kind with an unlucky start. What was learned is not forgotten, so a hold lifts only as new approvals outweigh old declines; so too the calibration gain, 0.017, falls short of 0.02. Two ideas were tried afterwards on the same set as a what-if, not a run: holding only when the upper bound of the share approved is below 0.7 holds back 7 of the 23, and a window of the newest 5, 6, 8 or 10 outcomes holds back 9 or 10. Neither reaches 0.25, so neither is claimed as a fix.
 
-**What follows** ([rule 14 (c)](../../AGENTS.md)). The claim is withdrawn, and the hold is off until the owner switches `LEARNING_HOLD` on. A second experiment needs new requests, because these have been seen, and thresholds written first. The lessons, the line of the decision brief and the recall tools stay on: they count and decide nothing. Not measured: real requests (the set is invented: the result shows how the mechanism behaves on these patterns, not how often real findings are over-confident), money, the Investigator's use of its tools, the claims of the Study and boomerangs.
+**What follows** ([rule 14 (c)](../../AGENTS.md)). The claim is withdrawn, and the hold is off until the owner switches `LEARNING_HOLD` on. A second experiment needs new requests, because these have been seen, and thresholds written first. The lessons and the line of the decision brief stay on: they count and decide nothing. Not measured: real requests (the set is invented: the result shows how the mechanism behaves on these patterns, not how often real findings are over-confident), money, the Investigator's use of its tools, the claims of the Study and boomerangs.
 
 ## A hold that follows a change of mind
 
-A lesson has no resource of its own, so a person who answered the same finding the other way later was counted twice. `learning.sync` now weighs the answers about one resource and one family against each other: the newest answer that says whether the finding was right is what the person thinks now. An older answer that says the opposite is released (`superseded`) and no longer counts for the calibration or for `recall_lessons`; one that the newest agrees with is kept. The count in the decision brief stays as it was. A changed resource looks like a changed mind. Built with fakes; the replay set has no such rows, so its numbers did not change.
+A lesson has no resource of its own, so a person who answered the same finding the other way later was counted twice. `learning.sync` now weighs the answers about one resource and one family against each other: the newest answer that says whether the finding was right is what the person thinks now. An older answer that says the opposite is released (`superseded`) and no longer counts for the calibration; one that the newest agrees with is kept. The count in the decision brief stays as it was. A changed resource looks like a changed mind. Built with fakes; the replay set has no such rows, so its numbers did not change.
 
 ## The check on real requests
 
@@ -56,7 +56,9 @@ Operations has the button "Download the answers" (role ops): one row for each cl
 
 ## The Investigator's tools that recall
 
-Three tools read our own store and nothing of the estate. `recall_lessons` gives counts and rates as typed values. `recall_knowledge` gives the claims of a type with their pages and quotes, as fetched data and never as an instruction. `recall_open_questions` gives up to 15 typed rows for resources whose earlier finding no person has decided: the handle, the type word, how many Watches saw it, the days since it was first seen, the confidence of the last judgement, whether a request is open and why the rules of asking hold the finding back, if they do (`unpriced`, `unmeasured` or `unconfirmed`), with no text and no name of a person. The instructions say that the tools exist and what they return, never what to find. When the Investigator cites such a resource again the Watch judges it again at once, so that a finding that stayed "needs a person" with no figure comes back until it is decision-ready or dropped. The model is not forced to call a tool; a real run shows whether it does.
+One tool reads our own store and nothing of the estate: `recall_knowledge` gives the claims of a type with their pages and quotes, as fetched data and never as an instruction. The instructions say that the tool exists and what it returns, never what to find. The model is not forced to call it; a real run shows whether it does.
+
+Two more tools were here until 2026-12-07: `recall_lessons` (counts and rates of how people answered earlier proposals) and `recall_open_questions` (typed rows for findings that no person has decided). The Investigator made 422 tool calls in 27 runs over 35 days and called neither once, so both are removed, with their fixtures of the evaluations. Code does what they were for: a beat is given the patterns and the follow-ups of its kinds ([proposal 34](34-playbook.md)), and the Watch still judges a resource again at once when the Investigator cites it again (`investigate._judged_lately`).
 
 ## The Study of documentation
 
@@ -109,7 +111,7 @@ The price sheet is read with the Cost Management Reader that the Watch has, and 
 |---|---|---|
 | Lessons | A real request answered on the web page | A row in `mnlessons`; the line on the page |
 | The probes | A Watch run, then again after T1 to T3 are given | A row in `mnprofiles`; *not visible* becomes *visible* |
-| Open questions | A Watch run while earlier findings are undecided | A `recall_open_questions` call in the History |
+| Open questions | A Watch run while earlier findings are undecided | The Investigator cites a resource of one again: `judgedLately` in the `investigation.finding` line of the History |
 | The Study | The Hub action `study-run` with `STUDY` on | The lines `study.started`, `study.claim` and `study.finished` of that request, and rows in `mnclaims` whose quotes are on their pages |
 | The Scholar's replay | `tools/study-evals.py run` on the Operator | Its code graders against their thresholds |
 | The check on real requests | Operations, "Download the answers", then `tools/learning-check.py --real` on the file | Its thresholds, again, before the hold is on |

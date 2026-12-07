@@ -71,6 +71,14 @@ class PlaybookStoreContract:
         self.assertEqual(self.store.observation_get("b" * 12 + "-i").times, 2)
         self.assertIsNone(self.store.observation_get("c" * 12 + "-i"))
 
+    def test_observations_can_be_read_since_a_time_and_the_ones_before_it_are_left_out(self):
+        self.store.observation_put(observation("a" * 12 + "-i", at="2026-09-01T10:00:00Z"))
+        self.store.observation_put(observation("b" * 12 + "-i", at="2026-11-02T10:00:00Z"))
+        self.store.observation_put(observation("c" * 12 + "-i", at="2026-12-04T10:00:00Z"))
+        self.assertEqual([o.obs_id[0] for o in self.store.observations_recent(100, "2026-11-02T10:00:00Z")], ["c", "b"], "a record of exactly that time is in")
+        self.assertEqual([o.obs_id[0] for o in self.store.observations_recent(100, "2026-12-05T00:00:00Z")], [])
+        self.assertEqual(len(self.store.observations_recent(100)), 3, "with no time the whole table is read")
+
     def test_the_records_hold_typed_values_and_nothing_of_a_person_or_an_estate(self):
         forbidden = {"name", "note", "text", "summary", "resource_id", "resource_name", "approver", "approver_name", "email"}
         for record in (PatternRecord, PolicyRecord, ObservationRecord):
