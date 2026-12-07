@@ -118,6 +118,12 @@ class WhatBecomesOfAPattern(unittest.TestCase):
         self.assertEqual((more.fixture_seen, more.fixture_hits), (3, 1), "the replay that met the most planted resources decides")
         self.assertEqual(pb.replayed(pattern(status="active"), 1, 1, NOW).status, "active", "a pattern in use stays in use")
 
+    def test_an_attempt_that_counted_nothing_keeps_the_counts_and_the_status_and_stamps_the_day(self):
+        counted = pb.replayed(pattern(), seen=10, hits=3, now=NOW, fixture_seen=2, fixture_hits=2)
+        tried = pb.attempted(counted, LATER)
+        self.assertEqual((tried.replayed, tried.hits, tried.replays, tried.status, tried.fixture_seen, tried.updated_at, tried.last_replay_at), (10, 3, 1, "shadow", 2, counted.updated_at, LATER))
+        self.assertEqual(pb.attempted(pattern(), LATER).status, "proposed", "a pattern that no resource was counted for is not checked on the estate")
+
     def test_a_confirmation_counts_once_and_only_of_the_kinds_that_there_are(self):
         done = pb.confirmed_by(pb.confirmed_by(pattern(), "advisor", NOW), "advisor", LATER)
         self.assertEqual((done.confirmed, done.confirmed_at), (("advisor",), NOW))

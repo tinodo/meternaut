@@ -7,16 +7,17 @@ import datetime as dt
 import json
 import unittest
 from dataclasses import asdict
+from types import SimpleNamespace
 from unittest import mock
 
 from support import NOW, SUBSCRIPTION
 
 import test_beats as tbe
 import test_investigate as ti
-from cases import agents, investigate, playbook, replay
+from cases import agents, investigate, playbook, replay, roles
 from cases.detectors import Context
 from cases.memory_store import stamp
-from cases.models import MISSING_EVIDENCE, PatternRecord, StoreError
+from cases.models import MISSING_EVIDENCE, OBSERVATION_FATES, PatternRecord, StoreError
 from cases.toolbox import seen_hash, type_word
 
 KIND = "microsoft.example/things"
@@ -32,14 +33,13 @@ def stated(kind=KIND, status="shadow", conditions=(IDLE,), **more) -> PatternRec
 
 class HeldToolbox(ti.FakeToolbox):
     """A FakeToolbox that says to code what the real one says of the resources that a run listed (Toolbox.held): every resource of a kind with its typed properties, which are those of its evidence, and
-    its handle."""
-
-    def __init__(self, *args, **more):
-        super().__init__(*args, **more)
-        self.extra_calls = 0
+    its handle. `hold` reads nothing, as it has no estate to read."""
 
     def held(self, kind):
         return [(r, dict(self.evidence.get(r.handle, {}).get("properties", {})), r.handle) for r in self.handles.values() if r.resource_type == kind]
+
+    def hold(self, kind):
+        return False
 
 
 def harness(*findings, toolbox=None, skeptic=None, extras=None, **settings) -> ti.Harness:
@@ -278,6 +278,73 @@ class WhatARunRecordsOfWhatItAssessed(unittest.TestCase):
         self.assertEqual((result.state, result.cases), ("ran", 2), "the cases are counted, and nothing is kept without a store")
         self.assertFalse([note for note in h.notes if "playbook" in note])
 
+    def concluded_before(self, h, handle, **more):
+        """What an earlier run concluded about a resource of the toolbox of `h`, put in its store; the record is returned."""
+        resource = h.toolbox.handles[handle]
+        values = dict(resource_hash=seen_hash(resource.resource_id.lower()), kind=type_word(resource.resource_type), source="i", at="2026-10-01T10:00:00Z", run_id="earlier", basis="no-usage",
+                      proposal="delete", confidence=0.8, verdict="unsure", missing=("price",), fate="person")
+        values.update(more)
+        record = playbook.observe(None, **values)
+        h.store.observation_put(record)
+        return record
+
+    def observed(self, h, findings=(), profiled=()):
+        """What `_observe` writes for these findings and for resources whose picture a call of the log says that it read."""
+        if profiled:
+            h.toolbox.log.append({"name": "profile", "arguments": {}, "ok": True, "chars": 2, "read": {handle: "m" for handle in profiled}})
+        notes: list[str] = []
+        return investigate._observe(h.s, list(findings), h.toolbox, notes.append), notes
+
+    def finding_of(self, h, *items, verdict="agree", missing=()):
+        """A finding of the toolbox of `h` whose resources are the handles of `items`: (handle, fate) with a case opened for it when the fate is a word, none when it is None."""
+        lead = SimpleNamespace(cost_usd_30d=12.0)
+        built = [investigate.Item(handle, lead, {}, shown=True, fate=fate) for handle, fate in items if fate is not None]
+        return investigate.Finding(1, basis="low-usage", proposal="change", confidence=0.8, handles=[handle for handle, _ in items], items=built,
+                                   verdict=roles.SkepticAnswer(verdict, (), "s", missing))
+
+    def test_what_became_of_a_case_is_told_in_a_word_of_the_closed_list_and_a_finding_that_cannot_say_what_to_look_at_is_no_find(self):
+        for fate, word in (("", "none"), ("request", "request"), ("managed", "request"), ("person", "person"), ("dropped", "dropped"), ("nothing", "dropped"), ("unchecked", "held"), ("impact", "held")):
+            self.assertEqual(investigate._fate_word(fate), word, fate)
+        self.assertLessEqual({investigate._fate_word(fate) for fate in ("", "request", "managed", "person", "dropped", "nothing", "unchecked", "impact")}, set(OBSERVATION_FATES))
+
+    def test_a_resource_that_led_to_something_keeps_that_record_when_a_later_run_meets_it_again_and_reaches_no_conclusion(self):
+        h = harness()
+        before = self.concluded_before(h, "r1")
+        written, _ = self.observed(h, [self.finding_of(h, ("r1", None))])
+        self.assertEqual((written, h.store.observation_get(before.obs_id)), (0, before), "a finding that cites it again and has no case for it, because it was judged lately, replaces nothing")
+        written, _ = self.observed(h, profiled=["r1"])
+        self.assertEqual((written, h.store.observation_get(before.obs_id)), (0, before), "a picture of it that no finding follows replaces nothing either")
+
+    def test_a_case_that_was_opened_again_replaces_what_an_earlier_run_concluded(self):
+        h = harness()
+        before = self.concluded_before(h, "r1")
+        written, _ = self.observed(h, [self.finding_of(h, ("r1", "dropped"))])
+        kept = h.store.observation_get(before.obs_id)
+        self.assertEqual((written, kept.fate, kept.verdict, kept.missing, kept.times), (1, "dropped", "agree", (), 2))
+
+    def test_what_an_earlier_run_found_nothing_in_is_updated_by_a_run_that_meets_it_again(self):
+        h = harness()
+        before = self.concluded_before(h, "r1", fate="none", verdict="", missing=())
+        written, _ = self.observed(h, profiled=["r1"])
+        kept = h.store.observation_get(before.obs_id)
+        self.assertEqual((written, kept.times, kept.at), (1, 2, stamp(NOW)))
+
+    def test_a_resource_that_no_record_has_is_recorded_as_dropped_or_guarded_when_its_finding_has_no_case_for_it(self):
+        h = harness()
+        for handle, guarded, fate in (("r1", 0, "dropped"), ("r2", 1, "guarded")):
+            finding = self.finding_of(h, (handle, None))
+            finding.guarded = guarded
+            self.observed(h, [finding])
+            record = h.store.observation_get(f"{seen_hash(h.toolbox.handles[handle].resource_id.lower())}-i")
+            self.assertEqual((record.fate, record.verdict), (fate, ""), "the second review judged what a case was made for: a resource with none has no verdict")
+
+    def test_at_most_as_many_resources_are_recorded_as_the_cap_says_and_the_dearest_are_kept(self):
+        h = harness()
+        with mock.patch.object(investigate, "MAX_OBSERVED", 2):
+            written, _ = self.observed(h, profiled=["r1", "r3", "r4", "r5", "r2"])
+        kept = {o.obs_id for o in h.store.observations_recent(100)}
+        self.assertEqual((written, kept), (2, {f"{seen_hash(h.toolbox.handles[handle].resource_id.lower())}-i" for handle in ("r5", "r4")}), "r5 costs 50 and r4 costs 40")
+
 
 class WhatAReplayOfARunNeeds(unittest.TestCase):
     def test_nothing_is_replayed_with_less_time_left_than_a_replay_needs_and_the_day_that_a_beat_was_given_the_pattern_is_kept_all_the_same(self):
@@ -296,6 +363,34 @@ class WhatAReplayOfARunNeeds(unittest.TestCase):
         h.store.pattern_put(stated(status="retired"))
         self.assertEqual(investigate._replay(h.s, h.toolbox, lambda text: None, lambda kind: None, 600.0, ()), 0)
 
+    def test_a_pattern_that_no_resource_could_be_counted_for_has_the_day_of_the_attempt_and_is_not_counted(self):
+        h = harness(ti.finding())
+        pattern = stated(conditions=[{**IDLE, "name": "Unmeasured"}], replayed=7, hits=6)
+        h.store.pattern_put(pattern)
+        self.assertEqual(investigate._replay(h.s, h.toolbox, lambda text: None, lambda kind: None, 600.0, ()), 0)
+        kept = h.store.pattern_get(pattern.pattern_id)
+        self.assertEqual((kept.replayed, kept.hits, kept.replays, kept.last_replay_at, kept.status), (7, 6, 0, stamp(NOW), "shadow"))
+
+    def test_the_planted_resources_are_found_by_the_rule_of_the_app_and_not_by_the_tag_alone(self):
+        disks = "microsoft.compute/disks"
+        tag = {"meternaut-planted": "1"}
+
+        def disk(number, name, **changes):
+            return ti.resource(number, **{"resource_type": disks, "name": name, "resource_group": ti.GROUP, "tags": tag, **changes})
+
+        resources = [disk(1, "planted-disk-a1"),  # planted: in a group of the app, with the tag, named as the planting names it
+                     disk(2, "planted-disk-a2", tags={"Meternaut-Planted": "  "}),  # the tag has no value
+                     disk(3, "a-disk"),  # the tag, but not named as the planting names a disk
+                     disk(4, "planted-disk-a4", tags={}),  # the name, but no tag
+                     disk(5, "planted-disk-a5", resource_group="rg-elsewhere")]  # outside the groups of the app
+        evidence = {f"r{n}": {"properties": {"diskState": "Unattached"}} for n in range(1, 6)}
+        h = harness(toolbox=HeldToolbox(resources, evidence))
+        pattern = stated(disks, conditions=[{"on": "property", "name": "diskState", "op": "eq", "value": "Unattached"}])
+        h.store.pattern_put(pattern)
+        h.go()
+        kept = h.store.pattern_get(pattern.pattern_id)
+        self.assertEqual((kept.replayed, kept.hits, kept.fixture_seen, kept.fixture_hits), (5, 5, 1, 1))
+
     def test_a_replay_that_cannot_be_kept_says_so_and_counts_nothing(self):
         h = harness(ti.finding())
         h.store.pattern_put(stated())
@@ -304,18 +399,12 @@ class WhatAReplayOfARunNeeds(unittest.TestCase):
             self.assertEqual(investigate._replay(h.s, h.toolbox, notes.append, lambda kind: None, 600.0, ()), 0)
         self.assertEqual(notes, ["the replay of the patterns could not be kept (the table is down)"])
 
-    def test_a_kind_that_no_beat_listed_is_listed_by_the_replay_with_a_call_of_its_own_beyond_the_allowance_of_the_beats(self):
+    def test_a_kind_that_no_beat_listed_is_read_by_the_replay_through_the_toolbox_and_no_call_of_a_tool_is_made_for_it(self):
+        asked = []
         box = HeldToolbox([ti.resource(1)])
-        listed = []
-
-        def call(name, arguments):
-            listed.append((name, arguments))
-            return "{}"
-
-        box.call = call
-        load = investigate._loaded(box)
-        load(KIND)
-        self.assertEqual((box.extra_calls, listed), (1, [("list_resources", {"type": KIND, "order_by": "cost", "limit": 1, "offset": None})]))
+        box.hold = lambda kind: asked.append(kind) or True
+        investigate._loaded(box)(KIND)
+        self.assertEqual((asked, box.log), ([KIND], []))
 
 
 class HeldSeedToolbox(tbe.SeedToolbox):
@@ -323,6 +412,9 @@ class HeldSeedToolbox(tbe.SeedToolbox):
 
     def held(self, kind):
         return [(r, {}, r.handle) for r in self.by_kind.get(kind, [])]
+
+    def hold(self, kind):
+        return False
 
 
 def rig(beats_, **settings) -> ti.Harness:

@@ -1083,6 +1083,20 @@ class Toolbox:
         It reads nothing: a type that no call has listed has no resource here."""
         return [(entry.resource, dict(entry.properties), entry.resource.handle or "") for entry in self._entries_of(kind)]
 
+    def hold(self, kind: str) -> bool:
+        """For code (cases/replay.py), never for an agent: reads the resources of a type that no read of this run has listed, with one query of Resource Graph for all the subscriptions, and keeps them as a
+        listing does, so that `held` shows them. It is no call of a tool: the log, the handles and the allowance of calls are as they were, and the record of the run does not say that the type was looked at.
+        A text that has not the shape of a type is not asked for, and a read that fails leaves the type as it was. Returns whether the type is held now."""
+        word = type_word(kind)
+        if word is None:
+            return False
+        with self._lock:
+            try:
+                self._load_type(word)
+            except READ_ERRORS:
+                return False
+            return True
+
     def looked_at(self) -> frozenset[str]:
         """For code (cases/activity.py): the hashes of the resources of which a call of `profile` in this run, the Investigator's or code's, read some of the picture. A resource that was only listed or
         described, or of which nothing could be read, is not one."""

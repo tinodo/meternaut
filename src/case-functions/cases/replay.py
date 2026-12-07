@@ -1,8 +1,8 @@
 """Replays the patterns over what a run holds (docs/proposals/34-playbook.md): for each pattern that is not stopped, the resources of its kind that the toolbox of the run has listed, and how many of them fit it.
 
-Nothing here reads Azure by itself. The caller lists a kind first, with the listing tool, when no beat did (`load`), and the measurements are the ones that the tools recorded in the run. A resource whose value for
+Nothing here reads Azure by itself. The caller reads a kind first, with one query of Resource Graph through the toolbox, when no beat listed it (`load`), and the measurements are the ones that the tools recorded in the run. A resource whose value for
 a condition is not known is left out of both counts: it is not a resource that fails, so a pattern with a measurement in it is counted on the resources that the run measured, and says how many that was. The planted
-resources of the kind (the ones that carry the planted tag) are counted apart: planted waste has a known answer, which is what a pattern is held to. It writes nothing: it returns the records, changed.
+resources of the kind (`planted`: the rule of the app for the waste that Meternaut planted) are counted apart: planted waste has a known answer, which is what a pattern is held to. It writes nothing: it returns the records, changed.
 """
 from __future__ import annotations
 
@@ -29,21 +29,22 @@ def _order(toolbox: object, patterns: list[PatternRecord]) -> list[PatternRecord
     return sorted(patterns, key=lambda p: (not held[p.kind], p.last_replay_at, p.pattern_id))
 
 
-def run(toolbox: object, patterns: list[PatternRecord], now: str, planted_tag: str, load: Callable[[str], None] | None, limit: int, loads: int) -> list[PatternRecord]:
-    """The patterns of `patterns` (at most `limit`) as they are after a replay over the resources that the toolbox holds of their kinds: the counts of the latest replay (`playbook.replayed`). `load` lists a
-    kind that is not held, for at most `loads` kinds; a pattern whose kind has no resource with every value that its conditions compare is left as it is, and so is one whose stored conditions are not valid."""
-    tag = planted_tag.strip().lower()
+def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Callable[[object], bool] | None, load: Callable[[str], None] | None, limit: int, loads: int) -> list[PatternRecord]:
+    """The patterns of `patterns` (at most `limit`) that were tried, as they are after a replay over the resources that the toolbox holds of their kinds. One that some resource could be counted for has the counts of
+    this replay (`playbook.replayed`); one that none could be counted for keeps its counts and has the day of the attempt (`playbook.attempted`), so that it does not go first in every run and keep the others out.
+    `planted` says of a resource whether it is planted waste. `load` reads a kind that is not held, once for each kind and for at most `loads` kinds, and only for a pattern that compares a property: a measurement is
+    known only for a resource that a tool showed, and what a read for the replay shows has no handle. A pattern whose stored conditions are not valid is left out."""
     changed: list[PatternRecord] = []
-    listed = 0
+    tried: set[str] = set()
     for pattern in _order(toolbox, [p for p in patterns if playbook.valid(p) is not None])[:limit]:
         conditions = playbook.valid(pattern) or ()
         rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
-        if not rows and load is not None and listed < loads:
-            listed += 1
+        if not rows and load is not None and pattern.kind not in tried and len(tried) < loads and any(condition["on"] == "property" for condition in conditions):
+            tried.add(pattern.kind)
             try:
                 load(pattern.kind)
-            except Exception:  # noqa: BLE001 (a listing that fails leaves the pattern as it was: a replay never fails a run)
-                continue
+            except Exception:  # noqa: BLE001 (a read that fails leaves the pattern with the attempt only: a replay never fails a run)
+                pass
             rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
         seen = fits = planted_seen = planted_fits = 0
         for resource, properties, handle in rows:
@@ -53,9 +54,11 @@ def run(toolbox: object, patterns: list[PatternRecord], now: str, planted_tag: s
                 continue
             seen += 1
             fits += held
-            if tag and tag in {str(key).lower() for key in (getattr(resource, "tags", None) or {})}:
+            if planted is not None and planted(resource):
                 planted_seen += 1
                 planted_fits += held
         if seen:
             changed.append(playbook.replayed(pattern, seen, fits, now, fixture_seen=planted_seen, fixture_hits=planted_fits))
+        else:
+            changed.append(playbook.attempted(pattern, now))
     return changed

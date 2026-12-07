@@ -5,7 +5,7 @@ planted resources are counted apart (docs/proposals/34-playbook.md). Every name 
 """
 import unittest
 
-from cases import playbook, replay
+from cases import activity, playbook, replay
 from cases.models import PatternRecord
 
 import test_investigate as ti
@@ -45,8 +45,13 @@ class Holding:
         return list(self.rows.get(kind, []))
 
 
-def run(box, patterns, *, load=None, limit=12, loads=3, tag=TAG):
-    return replay.run(box, patterns, NOW, tag, load, limit, loads)
+def tagged(resource) -> bool:
+    """A planted rule for the tests of the replay: the tag, whatever the case of its key. The rule of the app is held by the investigation's own tests (WhatAReplayOfARunNeeds)."""
+    return any(str(key).lower() == TAG for key in resource.tags)
+
+
+def run(box, patterns, *, load=None, limit=12, loads=3, planted=None):
+    return replay.run(box, patterns, NOW, planted, load, limit, loads)
 
 
 class WhatAReplayCounts(unittest.TestCase):
@@ -81,29 +86,30 @@ class WhatAReplayCounts(unittest.TestCase):
         (counted,) = run(box, [stated(IDLE)])
         self.assertEqual((counted.replayed, counted.hits), (1, 1))
 
-    def test_a_pattern_that_no_resource_can_be_counted_for_is_left_as_it_is(self):
-        self.assertEqual(run(Holding({KIND: [rig(1, None), rig(2, None)]}), [stated(STOPPED)]), [])
-        self.assertEqual(run(Holding({OTHER: [rig(1, kind=OTHER)]}), [stated(STOPPED)]), [])
+    def test_a_pattern_that_no_resource_can_be_counted_for_keeps_its_counts_and_has_the_day_of_the_attempt(self):
+        for box in (Holding({KIND: [rig(1, None), rig(2, None)]}), Holding({OTHER: [rig(1, kind=OTHER)]})):
+            (attempted,) = run(box, [stated(STOPPED, replayed=7, hits=6, replays=2, status="shadow")])
+            self.assertEqual((attempted.replayed, attempted.hits, attempted.replays, attempted.status, attempted.last_replay_at), (7, 6, 2, "shadow", NOW))
 
 
 class WhatThePlantedResourcesAre(unittest.TestCase):
-    def test_the_resources_that_carry_the_planted_tag_are_counted_apart_whatever_the_case_of_its_key(self):
+    def test_the_resources_that_the_rule_says_are_planted_are_counted_apart(self):
         box = Holding({KIND: [rig(1, **{"Meternaut-Planted": "x"}), rig(2, "Running", **{TAG: ""}), rig(3), rig(4, owner="maya")]})
-        (counted,) = run(box, [stated(STOPPED)])
+        (counted,) = run(box, [stated(STOPPED)], planted=tagged)
         self.assertEqual((counted.replayed, counted.hits, counted.fixture_seen, counted.fixture_hits), (4, 3, 2, 1))
 
-    def test_no_tag_set_counts_no_resource_as_planted(self):
-        (counted,) = run(Holding({KIND: [rig(1, **{TAG: "x"})]}), [stated(STOPPED)], tag="")
+    def test_with_no_rule_no_resource_is_planted(self):
+        (counted,) = run(Holding({KIND: [rig(1, **{TAG: "x"})]}), [stated(STOPPED)])
         self.assertEqual((counted.replayed, counted.fixture_seen), (1, 0))
 
     def test_what_an_earlier_replay_met_of_them_is_not_taken_away_by_a_run_that_held_none(self):
-        (first,) = run(Holding({KIND: [rig(1, **{TAG: "x"}), rig(2, **{TAG: "x"})]}), [stated(STOPPED)])
-        (second,) = run(Holding({KIND: [rig(3)]}), [first])
+        (first,) = run(Holding({KIND: [rig(1, **{TAG: "x"}), rig(2, **{TAG: "x"})]}), [stated(STOPPED)], planted=tagged)
+        (second,) = run(Holding({KIND: [rig(3)]}), [first], planted=tagged)
         self.assertEqual((first.fixture_seen, second.fixture_seen, second.fixture_hits, second.replayed), (2, 2, 2, 1))
 
 
 class WhichPatternsAreReplayed(unittest.TestCase):
-    def test_a_kind_that_the_run_did_not_list_is_listed_for_a_pattern_and_for_no_more_kinds_than_are_allowed(self):
+    def test_a_kind_that_the_run_did_not_list_is_read_for_a_pattern_and_for_no_more_kinds_than_are_allowed(self):
         kinds = [f"contoso.compute/k{n}" for n in range(4)]
         box, loaded = Holding(), []
 
@@ -112,20 +118,54 @@ class WhichPatternsAreReplayed(unittest.TestCase):
             box.rows[kind] = [rig(1, kind=kind)]
 
         changed = run(box, [stated(STOPPED, kind=kind) for kind in kinds], load=load, loads=3)
-        self.assertEqual((len(loaded), len(changed)), (3, 3), "the fourth kind is left for a later run")
-        self.assertEqual(sorted(p.kind for p in changed), sorted(loaded))
+        self.assertEqual((len(loaded), len(changed), sorted(p.kind for p in changed if p.replays)), (3, 4, sorted(loaded)), "the fourth kind has the attempt only, and is read in a later run")
 
-    def test_a_listing_that_fails_leaves_its_pattern_as_it_was_and_the_others_are_replayed(self):
+    def test_a_kind_is_read_once_whatever_the_number_of_its_patterns_and_the_reads_are_counted_for_kinds(self):
+        empty = "gone.kind/x"
+        patterns = [stated({**STOPPED, "value": f"v{n}"}, kind=empty) for n in range(4)] + [stated(STOPPED)]
+        box, loaded = Holding(), []
+
+        def load(kind):
+            loaded.append(kind)
+            if kind == KIND:
+                box.rows[KIND] = [rig(1)]
+
+        changed = run(box, patterns, load=load, loads=2)
+        self.assertEqual(sorted(loaded), sorted([empty, KIND]), "four patterns of a kind with nothing in it take one read, and the kind that has resources is read")
+        self.assertEqual(sorted(p.kind for p in changed if p.replays), [KIND])
+
+    def test_a_pattern_of_measurements_alone_is_given_no_read_of_its_kind_because_a_read_for_the_replay_shows_no_measurement(self):
+        loaded = []
+        (attempted,) = run(Holding(), [stated(IDLE)], load=loaded.append)
+        self.assertEqual((loaded, attempted.replays, attempted.last_replay_at), ([], 0, NOW))
+        (mixed,) = run(Holding(), [stated(IDLE, STOPPED)], load=loaded.append)
+        self.assertEqual((loaded, mixed.replays), ([KIND], 0), "a property may be known for a resource that no tool showed, so a pattern with one is given the read")
+
+    def test_a_read_that_fails_leaves_its_pattern_with_the_attempt_and_the_others_are_replayed(self):
         box = Holding({KIND: [rig(1)]})
 
         def load(kind):
             raise RuntimeError("the read failed")
 
-        changed = run(box, [stated(STOPPED, kind=OTHER), stated(STOPPED)], load=load)
-        self.assertEqual([p.kind for p in changed], [KIND])
+        changed = {p.kind: p for p in run(box, [stated(STOPPED, kind=OTHER), stated(STOPPED)], load=load)}
+        self.assertEqual((changed[KIND].replays, changed[OTHER].replays, changed[OTHER].last_replay_at), (1, 0, NOW))
 
-    def test_no_listing_is_asked_for_when_the_caller_gives_none(self):
-        self.assertEqual(run(Holding(), [stated(STOPPED)], load=None), [])
+    def test_no_kind_is_read_when_the_caller_gives_no_reader_or_allows_none(self):
+        asked = []
+        for load, loads in ((None, 3), (asked.append, 0)):
+            changed = run(Holding(), [stated(STOPPED)], load=load, loads=loads)
+            self.assertEqual([(p.replays, p.last_replay_at) for p in changed], [(0, NOW)])
+        self.assertEqual(asked, [])
+
+    def test_a_pattern_that_cannot_be_counted_does_not_keep_the_ones_that_can_out_because_every_pattern_is_tried_in_turn(self):
+        patterns = [stated({**IDLE, "value": n}) for n in range(5)] + [stated(STOPPED)]
+        box, tried = Holding({KIND: [rig(1), rig(2)]}), set()
+        for turn in range(3):
+            changed = {p.pattern_id: p for p in replay.run(box, patterns, f"2026-12-0{turn + 1}T10:00:00Z", None, None, 2, 3)}
+            patterns = [changed.get(p.pattern_id, p) for p in patterns]
+            tried |= set(changed)
+        self.assertEqual(tried, {p.pattern_id for p in patterns}, "six patterns, two to a turn: all of them were tried in three turns")
+        self.assertEqual([p.when[0]["name"] for p in patterns if p.replays], ["state"], "the one that a resource could be counted for was counted, and none of the others")
 
     def test_the_kinds_that_the_run_holds_come_first_then_the_pattern_that_was_replayed_longest_ago_and_the_limit_holds(self):
         old, new, here = stated(STOPPED, kind="a.old/x", last_replay_at="2026-11-01T09:00:00Z"), stated(STOPPED, kind="b.new/x", last_replay_at="2026-12-01T09:00:00Z"), stated(STOPPED)
@@ -170,8 +210,34 @@ class WhatTheToolboxHolds(unittest.TestCase):
         rows = box.held(DISK)
         self.assertEqual(sorted(handle for _, _, handle in rows), sorted(row[0] for row in listed["rows"]))
         unattached = stated({"on": "property", "name": "diskState", "op": "eq", "value": "Unattached"}, kind=DISK)
-        (counted,) = replay.run(box, [unattached], NOW, TAG, None, 12, 3)
+        (counted,) = replay.run(box, [unattached], NOW, None, None, 12, 3)
         self.assertEqual((counted.replayed, counted.hits), (3, 2))
+
+    def test_a_type_that_no_read_listed_is_read_by_one_query_and_is_no_call_of_a_tool_no_handle_and_no_look_at_the_type(self):
+        estate = standard()
+        box = toolbox(estate)
+        self.assertTrue(box.hold(DISK))
+        self.assertEqual((estate.graph_names().count("type-resources"), box.log, box.extra_calls, box.handles), (1, [], 0, {}))
+        rows = box.held(DISK)
+        self.assertEqual(sorted(resource.name for resource, _, _ in rows), ["disk-a", "disk-b", "disk-c"])
+        self.assertEqual({handle for _, _, handle in rows}, {""}, "no answer showed a resource, so none has a handle")
+        self.assertEqual(activity.touched(box, {DISK}), {}, "the record of the run does not say that a type was looked at that only a replay read")
+        reads = len(estate.calls)
+        self.assertTrue(box.hold(DISK))
+        self.assertEqual(len(estate.calls), reads, "a type that is held is not read again")
+        listed = ask(box, "list_resources", type=DISK)
+        self.assertEqual(sorted(handle for _, _, handle in box.held(DISK)), sorted(row[0] for row in listed["rows"]), "a later listing of the agent gives the resources their handles")
+        self.assertEqual(estate.graph_names().count("type-resources"), 1)
+
+    def test_a_text_that_is_no_type_is_not_asked_for_and_a_read_that_fails_leaves_the_type_as_it_was(self):
+        estate = standard()
+        box = toolbox(estate)
+        for text in ("not a type", "microsoft.compute/disks' | take 1 //", "", None, 5):
+            self.assertFalse(box.hold(text), text)
+        self.assertEqual(estate.calls, [], "nothing was read for them")
+        estate.failures["graph:type-resources"] = 403
+        self.assertFalse(box.hold(DISK))
+        self.assertEqual(box.held(DISK), [])
 
 
 if __name__ == "__main__":

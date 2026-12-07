@@ -219,6 +219,11 @@ def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_
                    fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
 
 
+def attempted(pattern: PatternRecord, now: str) -> PatternRecord:
+    """The pattern after a replay that could count no resource for it: its counts stay what they were, and the day of the attempt is kept, so that it does not go first in every run and keep the patterns that can be counted out."""
+    return replace(pattern, last_replay_at=now)
+
+
 def confirmed_by(pattern: PatternRecord, how: str, now: str) -> PatternRecord:
     """The pattern with one more independent confirmation, when it is a kind of confirmation and the pattern has not got it yet."""
     if how not in CONFIRMATIONS or how in pattern.confirmed:

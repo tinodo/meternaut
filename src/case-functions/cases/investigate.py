@@ -545,7 +545,7 @@ def _hold_delete(finding: Finding, toolbox: Toolbox) -> None:
 
 MAX_OBSERVED = 150  # the resources of one run that are recorded as assessed: the dearest findings first, then the pictures that were read
 MAX_REPLAYED = 12  # the patterns that one run replays
-MAX_LOADS = 3  # the kinds that a run lists for a replay when the beats did not
+MAX_LOADS = 3  # the kinds that a run reads for a replay when the beats did not list them
 REPLAY_SECONDS = 60.0  # a replay does not start with less time than this left in the investigation
 
 
@@ -633,16 +633,16 @@ def _safely(note: Callable[[str], None], what: str, step: Callable[..., int], *a
 
 
 def _loaded(toolbox: Toolbox) -> Callable[[str], None]:
-    """The way that a replay lists a kind that no beat listed: one call of the listing tool, which holds the kind's resources for the rest of the run. It has a call of its own beyond the allowance of the beats."""
+    """The way that a replay reads a kind that no beat listed: one query of Resource Graph through the toolbox (`Toolbox.hold`), which keeps the kind's resources for the rest of the run. It is no call of a tool,
+    so it is not in the log, takes none of the allowance of the calls and is no look at the kind."""
     def load(kind: str) -> None:
-        toolbox.extra_calls += 1
-        toolbox.call("list_resources", {"type": kind, "order_by": "cost", "limit": 1, "offset": None})
+        toolbox.hold(kind)
     return load
 
 
 def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: Callable[[str], None], left: float, pushed: Iterable[str] = ()) -> int:
-    """Replays the patterns that are not stopped over the resources that the run holds (cases/replay.py) and keeps the counts, and the day that each pattern that a beat was given was last used. Nothing is
-    replayed with less than REPLAY_SECONDS left. Returns how many patterns were replayed."""
+    """Replays the patterns that are not stopped over the resources that the run holds (cases/replay.py) and keeps the counts, the day of the attempt for a pattern that none could be counted for, and the day that
+    each pattern that a beat was given was last used. Nothing is replayed with less than REPLAY_SECONDS left. Returns how many patterns were counted."""
     ex = s.extras
     if ex is None:
         return 0
@@ -651,7 +651,8 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
     except StoreError:
         return 0
     now = stamp(s.clock())
-    changed = replay.run(toolbox, list(patterns.values()), now, ex.settings.planted_tag, load, MAX_REPLAYED, MAX_LOADS) if patterns and left >= REPLAY_SECONDS else []
+    settings = ex.approvals.settings
+    changed = replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS) if patterns and left >= REPLAY_SECONDS else []
     written = {pattern.pattern_id: pattern for pattern in changed}
     for ident in pushed:
         if ident in patterns:
@@ -662,28 +663,31 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
     except StoreError as error:
         note(f"the replay of the patterns could not be kept ({clean_text(error, 80)})")
         return 0
-    return len(changed)
+    return sum(1 for pattern in changed if pattern.replays > patterns[pattern.pattern_id].replays)
 
 
 def _fate_word(fate: str) -> str:
     """What became of a resource that an investigation assessed, as a word of models.OBSERVATION_FATES: `request` (a request was made), `person` (a question to a person), `held` (a finding that the rules of asking
-    held back), `dropped`, or `none` when no case was opened for it."""
+    held back until something is checked), `dropped` (also a finding that cannot say what to look at), or `none` when no case was opened for it."""
     if not fate:
         return "none"
     if fate in ("request", "managed"):
         return "request"
-    return fate if fate in ("person", "dropped") else "held"
+    if fate in ("person", "dropped"):
+        return fate
+    return "dropped" if fate == "nothing" else "held"
 
 
 def _observe(s: "Services", findings: list[Finding], toolbox: Toolbox, note: Callable[[str], None]) -> int:
     """Records what this run concluded about the resources that it assessed (cases/playbook.py observe), one record for each resource, never its name or id: the resources of its findings, with what the second review
     said and what it was missing and what became of their cases, and the resources whose picture was read and that no finding names, as looked at with nothing found. A later run looks first where a second review was
-    not sure, and less where a kind has had nothing to find. Returns how many were recorded; a store that fails stops it with a note."""
+    not sure, and less where a kind has had nothing to find. A resource that led to a request, a question or a held finding keeps that record until a run opens a case for it again: a run that only met it again,
+    or looked at it and said nothing, reached no conclusion that replaces it. At most MAX_OBSERVED are kept, the dearest first. Returns how many were recorded; a store that fails stops it with a note."""
     ex = s.extras
     if ex is None:
         return 0
     now, run_id = stamp(s.clock()), s.history.run_id
-    seen: dict[str, tuple[str, dict]] = {}
+    seen: dict[str, tuple[str, dict, bool, float]] = {}  # the short hash -> its kind, what to record, whether a case was opened for it in this run, and what it costs
     for finding in findings:
         verdict = finding.verdict
         items = {item.handle: item for item in finding.items}
@@ -695,19 +699,22 @@ def _observe(s: "Services", findings: list[Finding], toolbox: Toolbox, note: Cal
             judged = item is not None and item.shown and verdict is not None
             seen[seen_hash(resource.resource_id.lower())] = (type_word(resource.resource_type), {
                 "basis": finding.basis, "proposal": finding.proposal, "confidence": finding.confidence, "verdict": verdict.verdict if judged else "", "missing": verdict.missing if judged else (),
-                "fate": _fate_word(item.fate) if item is not None else ("guarded" if finding.guarded else "dropped"), "cost_usd_30d": item.lead.cost_usd_30d if item is not None else None})
+                "fate": _fate_word(item.fate) if item is not None else ("guarded" if finding.guarded else "dropped"), "cost_usd_30d": item.lead.cost_usd_30d if item is not None else None},
+                item is not None and bool(item.fate), float(getattr(resource, "cost_usd_30d", None) or 0.0))
     for call in toolbox.log:
         if isinstance(call, dict) and call.get("name") == "profile":
             for handle in call.get("read", ()):
                 resource = toolbox.handles.get(handle)
                 if resource is not None:
-                    seen.setdefault(seen_hash(resource.resource_id.lower()), (type_word(resource.resource_type), {}))
+                    seen.setdefault(seen_hash(resource.resource_id.lower()), (type_word(resource.resource_type), {}, False, float(getattr(resource, "cost_usd_30d", None) or 0.0)))
     written = 0
-    for key, (kind, fields) in list(seen.items())[:MAX_OBSERVED]:
+    for key, (kind, fields, concluded, _) in sorted(seen.items(), key=lambda entry: -entry[1][3])[:MAX_OBSERVED]:
         if not kind:
             continue
         try:
             old = ex.store.observation_get(playbook.observation_id(key, "i"))
+            if not concluded and old is not None and old.fate in playbook.FOUND_FATES:
+                continue
             ex.store.observation_put(playbook.observe(old, resource_hash=key, kind=kind, source="i", at=now, run_id=run_id, **fields))
         except StoreError as error:
             note(f"what the run concluded could not be kept after {written} resources ({clean_text(error, 80)})")
@@ -1024,7 +1031,7 @@ def _playbook_of(s: "Services", note: Callable[[str], None]) -> tuple[list, list
     if ex is None:
         return [], []
     try:
-        return ex.store.patterns_all(), ex.store.observations_recent(3000)
+        return ex.store.patterns_all(), ex.store.observations_recent(3000, stamp(s.clock() - dt.timedelta(days=playbook.RATE_DAYS)))
     except StoreError as error:
         note(f"what earlier runs concluded could not be read, so this run starts without it ({clean_text(error, 80)})")
         return [], []

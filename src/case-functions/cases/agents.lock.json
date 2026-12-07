@@ -69,7 +69,7 @@
   ],
   "schema": 1,
   "toolbox": {
-    "moduleSha256": "38c8c2e28ac535ad2b6ac5fdedb3f0fef1ec41776f93374ca7b203edb4266062"
+    "moduleSha256": "793c39f47f34c0c14c19f88f2928ed6917670bc2c9db497b6406f6c961d1bb63"
   },
   "tools": {
     "advisor_items": {
