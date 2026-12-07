@@ -329,6 +329,8 @@ def approval_letter(plan: PlanRecord, case: CaseRecord | None, person: Person, b
             doc.paragraph(_data(line, 240))
     if brief.by_code:
         doc.paragraph("Azure Advisor's own recommendation. No AI looked at it.")  # the page and the card say the whole of it (confidence.because)
+    elif brief.by_pattern:
+        doc.paragraph(brief_mod.PATTERN_FOUND)
     if about_group:
         doc.facts(*_fact_rows(brief)[:1])  # why it is a lead: the first fact that says so
         if brief.group.capped:  # the title says how many it covers and the figure what they cost or save, so the one thing that a letter adds is what the limit of a run left out
@@ -408,7 +410,7 @@ def digest_letter(person: Person, base_url: str, now: dt.datetime, waiting: Sequ
     count = len(rows)
     doc = _Doc(f"{count} decision{' waits' if count == 1 else 's wait'} for you" if rows else f"{len(kept)} finding{' is' if len(kept) == 1 else 's are'} held back from a request")
     if rows:
-        doc.items(*(f"{_data(row.title, 200)}. {row.stake.short}" + (" No AI looked at it." if row.brief is not None and row.brief.by_code else "")
+        doc.items(*(f"{_data(row.title, 200)}. {row.stake.short}" + (" No AI looked at it." if row.brief is not None and (row.brief.by_code or row.brief.by_pattern) else "")
                     + (f" {_heads_up(row.brief)}" if row.brief is not None and row.brief.heads_up else "") for row in rows[:MAX_LISTED]))
     if count > MAX_LISTED:
         doc.paragraph(_more(count - MAX_LISTED))

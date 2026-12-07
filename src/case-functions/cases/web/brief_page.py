@@ -455,12 +455,16 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
     parts: list[object] = [summary(rows), _ledger(ctx, brief)]
     if case is not None:
         by_code = brief.by_code  # Azure Advisor's own recommendation, made into a request by code: no AI looked at it
-        parts += [paragraph("Azure Advisor's own recommendation. No AI looked at it.")] if by_code else [
-            _ai_words(case), Safe("<h3>Steps</h3>"), _steps(case)]
+        if by_code:
+            parts += [paragraph("Azure Advisor's own recommendation. No AI looked at it.")]
+        elif brief.by_pattern:  # a pattern that the owner put in use found it, by code: its sentence is code's, and there is no review to quote
+            parts += [quoted("A pattern that you put in use found it. No AI looked at it in this run. What code found", case.summary or "No text is recorded."), Safe("<h3>Steps</h3>"), _steps(case)]
+        else:
+            parts += [_ai_words(case), Safe("<h3>Steps</h3>"), _steps(case)]
         from ..brief import PROPOSED  # read here and not at the top: the key is kept by cases/proposals.py, which reads more than a page may load when it starts
 
         typed = {name: value for name, value in (case.facts if isinstance(case.facts, dict) else {}).items() if name not in (GROUP_FACT, IMPACT, ADVISOR_KEY, CHANGE, PROPOSED, RESTORE)}  # what code made of the estate is in the evidence above, and no AI saw it
-        parts.append(table("facts", "The typed facts that Meternaut recorded" if by_code else "The typed facts that the reviews saw", ["Fact", "Value"],
+        parts.append(table("facts", "The typed facts that Meternaut recorded" if by_code or brief.by_pattern else "The typed facts that the reviews saw", ["Fact", "Value"],
                            [[code(name), _fact(value)] for name, value in sorted(typed.items())], row_header=False)
                      if typed else paragraph("No typed fact is recorded for this finding."))
         parts.append(join([paragraph("Checks that held it back:"),
@@ -491,5 +495,5 @@ def render(ctx: Ctx, brief: Brief, *, case: CaseRecord | None, plan: PlanRecord 
     reading = join(block(part) for part in (_impact(ctx, brief), _measured(brief), _options(brief), _check_first(brief), _why(brief), _whose(brief)))
     parts.append(fmt('<div class="cols{solo}"><div>{reading}</div>{side}</div>', solo="" if side is not None else " solo", reading=reading, side=side if side is not None else Safe("")))
     parts.append(_details(ctx, brief, case, plan, action))
-    return page(ctx, plain_title, join(block(p) for p in parts), status=status, ai=True, models=() if brief.by_code else brief.models or None,
+    return page(ctx, plain_title, join(block(p) for p in parts), status=status, ai=True, models=() if brief.by_code or brief.by_pattern else brief.models or None,
                 why=why or "you opened a request that Meternaut made", wide=True)

@@ -250,6 +250,14 @@ class TheBeatsOfTheLatestInvestigation(unittest.TestCase):
         self.assertIn("The record has room for 2 findings. 4 more were written, and they are not listed here.", self.reply.content)
         self.assertEqual(page_of(record()).table("findings").headers[0], "What it says", "no column for a part when there are none")
 
+    def test_a_finding_that_a_pattern_in_use_made_says_so_in_its_part_its_sentence_and_its_second_review(self):
+        reply = page_of(record(beats=BEATS, findings=(finding(1, beat=1), finding(2, beat=0, by="pattern", sure=None, verdict="", says="3 of the 5 resources of this kind that the run could check meet the pattern that you put in use."))))
+        first, second = reply.table("findings").rows
+        self.assertEqual((first["Part"], second["Part"]), ("1", "Pattern"))
+        self.assertIn("Found by a pattern that you put in use. Written by code, not by the AI.", second["What it says"])
+        self.assertNotIn("Written by code", first["What it says"])
+        self.assertEqual((second["How sure (0 to 1)"], second["The second AI"]), ("none", "Not asked: a pattern that you put in use found it"))
+
     def test_the_tile_counts_the_calls_of_all_the_parts_and_the_page_shows_no_amount_and_no_share_of_the_bill(self):
         self.assertEqual(tiles_of(self.reply)["Stopped because"][1].split(" It ")[0], "It made 21 of the 32 tool calls that it was allowed and used 140 of the 600 seconds.")
         text = self.reply.main.text()

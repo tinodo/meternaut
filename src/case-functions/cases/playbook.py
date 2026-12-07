@@ -46,14 +46,13 @@ HASH = re.compile(r"[0-9a-f]{12}")
 # The bars that a pattern has to pass to count as learned, written before any pattern was measured (2026-12-07): the share of the planted resources of its kind that it fits, when it has met any. A pattern that
 # met none is not failed by them, and is not counted as passed: the page says that it has no planted resource to be measured on.
 BAR_FIXTURE_RECALL = 0.8
-RUNS_AS_CODE = False  # whether code runs a pattern that the owner put in use (part 3b of docs/proposals/34-playbook.md). False until a runner exists: the page offers no button for what nothing does
 USD_PER_MILLION_TOKENS = 5.0  # what the AI costs for a million tokens, about: the estimate that the scoreboard shows for a run (its tokens are counted, the price is not read)
 
 OP_WORDS = {"lt": "is below", "le": "is at most", "gt": "is above", "ge": "is at least", "eq": "equals", "ne": "does not equal"}
 STAT_WORDS = {"total": "the total", "max": "the highest value", "average": "the average", "daysWithData": "the number of days with data"}
 PROPOSAL_WORDS = {"delete": "Delete the resource.", "change": "Change the resource, for example to a smaller size or count.", "investigate": "A person looks at the resource."}
 STATUS_WORDS = {"proposed": "Proposed", "shadow": "Checked on the estate", "active": "In use", "retired": "Stopped"}
-CONFIRMATION_WORDS = {"fixture": "a planted resource", "advisor": "an Azure Advisor item", "read-back": "a saving that Cost Management showed", "by-hand": "a change that somebody else made by hand"}
+CONFIRMATION_WORDS = {"fixture": "a planted resource", "advisor": "an Azure Advisor cost item for a resource that fits it", "read-back": "a saving that Cost Management showed", "by-hand": "a change that somebody else made by hand"}
 FLAG_WORDS = {"undone": "a change that it led to was undone", "wrong": "people declined its requests as wrong", "no-saving": "no change that it led to showed a saving"}
 MISSING_WORDS = {"longer-window": "a longer window of a measurement", "finer-grain": "a measurement at a finer grain", "other-measure": "another measurement", "dependencies": "what depends on the resource",
                  "history": "the age and the last changes of the resource", "price": "a price for the saving", "alternative": "what would carry the load after the change",
@@ -212,14 +211,16 @@ def propose(known: Mapping[str, PatternRecord], kind: str, basis: str, proposal:
                          updated_at=now), True
 
 
-def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0) -> PatternRecord:
+def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0, advisor_hits: int = 0) -> PatternRecord:
     """The pattern after code replayed it over the resources of its kind that a run held. `seen` is how many of them had every value that the conditions compare and `hits` how many of those fit: the
     latest replay replaces the earlier counts, so that the same resource is never counted twice. The planted resources that it met are kept from the replay that met the most of them (the
-    later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate."""
+    later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate. `advisor_hits` is how
+    many of the resources that it fits had an Azure Advisor cost item that a tool showed in the run (cases/replay.py advised): one is an independent confirmation, kept once."""
     better = fixture_seen >= pattern.fixture_seen
     found = replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=max(0, seen), hits=max(0, hits), replays=pattern.replays + 1, last_replay_at=now,
                     fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
-    return confirmed_by(found, "fixture", now) if found.fixture_hits > 0 else found  # a planted resource of its kind that it fits is an independent check: planted waste has a known answer
+    found = confirmed_by(found, "fixture", now) if found.fixture_hits > 0 else found  # a planted resource of its kind that it fits is an independent check: planted waste has a known answer
+    return confirmed_by(found, "advisor", now) if advisor_hits > 0 else found  # Azure Advisor listed a resource that it fits: Advisor's list is not an input of the AIs
 
 
 def attempted(pattern: PatternRecord, now: str) -> PatternRecord:
@@ -236,6 +237,11 @@ def confirmed_by(pattern: PatternRecord, how: str, now: str) -> PatternRecord:
 
 def used(pattern: PatternRecord, now: str) -> PatternRecord:
     return replace(pattern, used_at=now)
+
+
+def applied(pattern: PatternRecord, found: int, now: str) -> PatternRecord:
+    """The pattern after a run applied it as code: how many resources it found in that run (the latest run replaces the count of the one before it) and the day, which is also the day that it was last used."""
+    return replace(pattern, applied=max(0, found), applied_at=now, used_at=now, updated_at=now)
 
 
 def activate(pattern: PatternRecord, who: str, now: str) -> PatternRecord | None:
