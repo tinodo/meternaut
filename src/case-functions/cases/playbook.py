@@ -28,6 +28,11 @@ MAX_CONDITIONS = 4  # the conditions of one pattern
 MAX_DAYS = 30  # the longest window of a measurement (the tools read 30 closed days at most)
 MAX_PER_KIND = 6  # the patterns of one kind that are not retired: a pattern beyond it is not kept, and the AI that states it again is not counted
 MAX_PROPOSED = 3  # the patterns that one run keeps
+KNOWN_PER_KIND = 3  # the patterns of one kind that a beat is given
+FOUND_FATES = ("request", "person", "held")  # what became of a resource that an investigation assessed, when it led to something that a person looks at: the others (dropped, guarded, none) found nothing
+FOLLOWUP_BEATS = 2  # the beats that go to the kinds of resources with a follow-up, after the places where a change may be made
+FOLLOWUP_DAYS = 21  # a follow-up stays open this long while nobody decided the resource (the days of `followups`)
+RATE_DAYS = 90  # the investigations that count for how often a kind has something to find: those of the last days
 EXPIRE_DAYS = 90  # a pattern that nobody activated expires after this many days without a new reason to keep it
 FLAG_UNDONE = 2  # an active pattern whose changes were undone this many times goes back to the owner
 FLAG_WRONG = 3  # and one that people declined as wrong this many times, with no change that was approved
@@ -205,10 +210,13 @@ def propose(known: Mapping[str, PatternRecord], kind: str, basis: str, proposal:
                          updated_at=now), True
 
 
-def replayed(pattern: PatternRecord, seen: int, hits: int, cursor: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0) -> PatternRecord:
-    """The pattern after code replayed it over `seen` resources of its kind, `hits` of which fit, and went on to `cursor`. A proposed pattern is now checked on the estate."""
-    return replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=pattern.replayed + max(0, seen), hits=pattern.hits + max(0, hits), cursor=max(0, cursor),
-                   replays=pattern.replays + 1, last_replay_at=now, fixture_seen=pattern.fixture_seen + max(0, fixture_seen), fixture_hits=pattern.fixture_hits + max(0, fixture_hits), updated_at=now)
+def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0) -> PatternRecord:
+    """The pattern after code replayed it over the resources of its kind that a run held. `seen` is how many of them had every value that the conditions compare and `hits` how many of those fit: the
+    latest replay replaces the earlier counts, so that the same resource is never counted twice. The planted resources that it met are kept from the replay that met the most of them (the
+    later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate."""
+    better = fixture_seen >= pattern.fixture_seen
+    return replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=max(0, seen), hits=max(0, hits), replays=pattern.replays + 1, last_replay_at=now,
+                   fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
 
 
 def confirmed_by(pattern: PatternRecord, how: str, now: str) -> PatternRecord:
@@ -305,8 +313,67 @@ def learned(pattern: PatternRecord) -> bool:
 
 
 def usable(pattern: PatternRecord) -> bool:
-    """Whether a run may hand the pattern to the Investigator: it is checked on the estate or in use."""
-    return pattern.status in ("shadow", "active")
+    """Whether a run may hand the pattern to the Investigator or replay it: it is checked on the estate or in use, and the conditions that it holds are still valid (a record that was edited is neither)."""
+    return pattern.status in ("shadow", "active") and valid(pattern) is not None
+
+
+def valid(pattern: PatternRecord) -> tuple[dict, ...] | None:
+    """The conditions of a stored pattern as `parse_conditions` keeps them, or None when the record holds none that are valid."""
+    return parse_conditions(list(pattern.when)) if isinstance(pattern.when, (list, tuple)) else None
+
+
+def known(pattern: PatternRecord) -> dict:
+    """The pattern as the Investigator is given it for a beat: typed values only, in the shape that it states a rule in (`when`), with how many resources of the kind it fitted when code checked it on the
+    estate and what confirmed it. It is a lead and never proof, and says nothing of any resource by name."""
+    return {"kind": pattern.kind, "basis": pattern.basis, "proposal": pattern.proposal, "when": [dict(c) for c in (valid(pattern) or ())], "state": "in use" if pattern.status == "active" else "checked",
+            "fitted": {"of": pattern.replayed, "fit": pattern.hits}, **({"confirmedBy": list(pattern.confirmed)} if pattern.confirmed else {})}
+
+
+def chosen_for(patterns: Iterable[PatternRecord], kinds: Iterable[str]) -> list[PatternRecord]:
+    """The patterns that a beat is given: those of its kinds that are checked on the estate or in use, the ones in use and the ones that more resources fit first, KNOWN_PER_KIND for each kind."""
+    wanted, found = list(dict.fromkeys(kinds)), []
+    for kind in wanted:
+        mine = sorted((p for p in patterns if p.kind == kind and usable(p)), key=lambda p: (p.status != "active", -len(p.confirmed), -p.hits, p.pattern_id))
+        found += mine[:KNOWN_PER_KIND]
+    return found
+
+
+def known_for(patterns: Iterable[PatternRecord], kinds: Iterable[str]) -> list[dict]:
+    """The patterns of `chosen_for`, as the Investigator is given them (`known`)."""
+    return [known(p) for p in chosen_for(patterns, kinds)]
+
+
+# -- what a run is told of what the runs before it concluded ------------------------------------------------------------------------------------------------
+
+def rates(observations: Iterable[ObservationRecord], since: str) -> dict[str, tuple[int, int]]:
+    """For each kind of resource, how many of the resources that investigations assessed since `since` led to something that a person looks at (a request, a question or a held finding), and how many
+    were assessed in all. The records of a pattern are left out: they say what a pattern met, not what an investigation concluded."""
+    counts: dict[str, list[int]] = {}
+    for o in observations:
+        if o.source != "i" or o.at < since:
+            continue
+        line = counts.setdefault(o.kind, [0, 0])
+        line[1] += 1
+        line[0] += o.fate in FOUND_FATES
+    return {kind: (found, assessed) for kind, (found, assessed) in counts.items()}
+
+
+def worth(cost: float, seen: tuple[int, int] | None) -> float:
+    """What a read of a kind is expected to be worth: its cost, times how often the investigations that assessed its resources found something. With no record the rate is the one of a coin (a rate of
+    one half), so that kinds that nobody has assessed keep the order of their cost, and a kind with nothing found in many resources comes after the ones with none recorded."""
+    found, assessed = seen if seen is not None else (0, 0)
+    return cost * (found + 1) / (assessed + 2)
+
+
+def followup_kinds(follow: Iterable[ObservationRecord]) -> list[str]:
+    """The kinds of the resources that have a follow-up, the one with the most first (then in the order of the records)."""
+    counts: Counter[str] = Counter(o.kind for o in follow)
+    return [kind for kind, _ in sorted(counts.items(), key=lambda item: -item[1])]
+
+
+def followup_words(follow: Iterable[ObservationRecord]) -> dict[str, tuple[str, ...]]:
+    """For each resource that has a follow-up (its short hash, the part of the id of the record before the source), the words of what the second review said was missing."""
+    return {o.obs_id.rpartition("-")[0]: o.missing for o in follow if HASH.fullmatch(o.obs_id.rpartition("-")[0])}
 
 
 # -- what the owner prefers ------------------------------------------------------------------------------------------------------------------------------
@@ -358,10 +425,11 @@ class Scoreboard:
     usd_per_run: float | None = None
 
 
-def followups(observations: Iterable[ObservationRecord], now: str, days: int = 21) -> list[ObservationRecord]:
-    """The observations that say what to read first next time: the second review was not sure and said what was missing, nobody has decided, and the run was not longer ago than `days`."""
+def followups(observations: Iterable[ObservationRecord], now: str, days: int = FOLLOWUP_DAYS) -> list[ObservationRecord]:
+    """The observations of investigations that say what to read first next time: the second review was not sure and said what was missing, nobody has decided, and the run was not longer ago than `days`. The
+    records of a pattern say what it met, never what a second review said, so they are left out as `rates` leaves them out."""
     since = stamp(parse(now) - dt.timedelta(days=days))
-    return [o for o in observations if o.verdict == "unsure" and o.missing and o.fate in ("person", "held") and o.at >= since]
+    return [o for o in observations if o.source == "i" and o.verdict == "unsure" and o.missing and o.fate in ("person", "held") and o.at >= since]
 
 
 def scoreboard(patterns: Iterable[PatternRecord], observations: Iterable[ObservationRecord], investigations: Iterable, given: int, advisor: tuple[int, int], now: str) -> Scoreboard:

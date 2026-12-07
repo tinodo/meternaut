@@ -198,6 +198,10 @@ The control queue hands a message over again when the invocation that had it was
 
 What would make it safe is a second `Arm` with an HTTP client of its own for the read ahead and a toolbox whose caches take their own lock: a change of the toolbox that is larger than this record and is worth making only if the lines show that the seeds are what ends the beats. The gain is at most the model's thinking time of a beat, an estimate.
 
+## The order of the other beats follows what earlier runs concluded (2026-12-07)
+
+[Proposal 34](34-playbook.md) gives a plan two inputs besides the cost of a kind: the kinds with a follow-up and how often a read of a kind found something. A plan with room for three beats or more puts, after the beats for the places where a change may be made, up to two beats for the kinds of the resources that a second review was not sure of and said what it was missing (`Beat.followup`); the seed of such a beat lists those resources first, and the input of the beat names them with the words of what was missing. The other named kinds are ordered by their cost times (found + 1) / (assessed + 2), where *found* counts the resources that investigations of the last 90 days concluded something about that led to a request, a question to a person or a held finding, and *assessed* counts all that they concluded something about (`playbook.worth`). A kind that nobody assessed counts as one half, so with no record the order is the one by cost. Which kinds are named at all is still decided by the floor of 95 percent of the cost. A beat is also given the patterns of its kinds that earlier runs stated and code checked (3 for a kind at most). Nothing here names a kind: the kinds come from the cost lines and the records.
+
 ## What this does not do
 
 - It does not prove that beats find more than one session did. The first real run is that test, and it can be scored by the lines above: each beat's calls, tokens and seconds, how it ended, how many of its kinds its tools read, and what each concluded.

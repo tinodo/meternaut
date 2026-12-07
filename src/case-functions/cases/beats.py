@@ -15,7 +15,7 @@ from itertools import zip_longest
 from types import SimpleNamespace
 from typing import Callable, Collection, Mapping, Sequence
 
-from . import activity
+from . import activity, playbook
 from .costs import scope_of
 from .detectors import Context
 from .toolbox import ERRORS, MAX_LISTED, MAX_RESULT_CHARS, METER_PATTERN, TOOLS, result_cap, seen_hash, type_of_id, type_word
@@ -23,6 +23,7 @@ from .toolbox import ERRORS, MAX_LISTED, MAX_RESULT_CHARS, METER_PATTERN, TOOLS,
 FLOOR_PERCENT = 95  # the dearest kinds that together make this share of the cost of the last 30 days have a beat of their own; the cheaper ones are left to the last beat
 BEAT_KINDS = 2  # the most kinds of one beat: the dearest one that no beat has, and at most one more of the same service (it was three: the dearest things then had a third of a session)
 ACTING_BEATS = 2  # the beats that go first, to the kinds of the resources that stand in a group where a change may be made and that no run of the last days looked at: the cost of a kind alone may never bring a run there
+FOLLOWUP_BEATS = playbook.FOLLOWUP_BEATS  # the beats that go next, to the kinds of the resources that a second review was not sure of and said what it was missing
 CATCH_ALL_KINDS = 8  # the kinds that the last beat names when it holds what the others did not
 SEED_RESOURCES = 5  # the resources whose picture code reads for a beat before the Investigator starts (cases/dossier.py takes five at most)
 SEED_HOURLY = 3  # of those, the dearest few have their picture at the grain of the hour, which adds the peak and the 95th percentile of the finer buckets (what a thing must carry decides what it needs); the others, at the day
@@ -39,8 +40,9 @@ OPEN_SECONDS = 480  # the time that one open session has for tool calls, as it h
 MIN_TOKENS = 60_000  # nor with fewer tokens than this: one step of the model costs 13 to 20 thousand, and a beat that starts with less cannot ask and be answered inside its hard limit (harness.beat_limit)
 CARRY_CHARS = 3000  # what a beat is told of the beats before it, at most
 CARRY_ITEMS = 6
+KNOWN_CHARS = 3000  # what a beat is told of the patterns of its kinds and of the follow-ups, at most: the patterns that do not fit are left out, the last first
 ALTERNATIVES_SOURCE = "Azure's public pay-as-you-go list prices for one meter of the dearest resource of this beat, read by code. They are not the prices that this customer pays, and a line of another size or tier is not shown to be equivalent."  # what the alternatives of an input say of themselves
-INPUT_CHARS = result_cap("profile") + CARRY_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures, what the beats before it concluded and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
+INPUT_CHARS = result_cap("profile") + CARRY_CHARS + KNOWN_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures, what the beats before it concluded, what is known of its kinds and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
 BILLING = "billing-only"  # stands in the ranking for the lines of the bill that no resource owns; it has no slash, so it is never a kind
 EMPTY = "empty"  # the end of a beat that code did not give to the Investigator, because no resource of its kinds was listed
 PRELOAD = "preload"  # the name that the line of the History gives to the read ahead that code makes of the resources of a beat's kinds (Toolbox.preload); it is no tool of the agent
@@ -53,7 +55,8 @@ CALL_ERRORS = ERRORS + (BUDGET_USED_UP,)  # the words that a line of a tool call
 class Beat:
     """One part of the estate: its kinds of resource, as the cost lines name them, dearest first. `billing` says that the lines of the bill that no resource owns belong to it, and `rest` how
     many more kinds the last beat holds than it names. A beat with no kind and no billing is open: the whole estate, as one session looks at it. `acting` says that its kinds were put first for the
-    groups where a change may be made (`plan`), which its seed lists first."""
+    groups where a change may be made (`plan`), which its seed lists first. `followup` says that its kinds were put next because a second review of an earlier run was not sure of a resource of them and said what
+    it was missing."""
 
     number: int = 1
     kinds: tuple[str, ...] = ()
@@ -61,6 +64,7 @@ class Beat:
     rest: int = 0
     of: int = 1
     acting: bool = False
+    followup: bool = False
 
     @property
     def open(self) -> bool:
@@ -107,11 +111,12 @@ def acting(contexts: Mapping[str, Context], groups: Collection[tuple[str, str]],
     return list(order)
 
 
-def _lead(first: Sequence[str], costs: Mapping[str, float]) -> list[list[str]]:
-    """The beats that go first: the kinds of `first`, in its order, that the cost lines show a cost for, grouped as the other beats are (a kind and at most one more of its service), ACTING_BEATS at most."""
-    kinds = [kind for kind in dict.fromkeys(first) if kind != BILLING and costs.get(kind, 0.0) > 0]
+def _lead(first: Sequence[str], costs: Mapping[str, float], count: int = ACTING_BEATS, taken: Collection[str] = ()) -> list[list[str]]:
+    """The beats that go first: the kinds of `first`, in its order, that the cost lines show a cost for and that no earlier beat has (`taken`), grouped as the other beats are (a kind and at most one more of
+    its service), `count` at most."""
+    kinds = [kind for kind in dict.fromkeys(first) if kind != BILLING and costs.get(kind, 0.0) > 0 and kind not in taken]
     leading: list[list[str]] = []
-    while kinds and len(leading) < ACTING_BEATS:
+    while kinds and len(leading) < count:
         group = [kinds.pop(0)]
         for kind in [k for k in kinds if _service(k) == _service(group[0])][: BEAT_KINDS - 1]:
             group.append(kind)
@@ -120,13 +125,18 @@ def _lead(first: Sequence[str], costs: Mapping[str, float]) -> list[list[str]]:
     return leading
 
 
-def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozenset[str] = frozenset(), first: Sequence[str] = ()) -> list[Beat]:
+def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozenset[str] = frozenset(), first: Sequence[str] = (), follow: Sequence[str] = (),
+         found: Mapping[str, tuple[int, int]] | None = None) -> list[Beat]:
     """The beats, at most `limit`, from the dearest kinds down to FLOOR_PERCENT of the cost. A beat opens with the dearest kind that no beat has and takes the dearer-first kinds of the same
     service after it, BEAT_KINDS at most; the lines that no resource owns are ranked like a kind and make a beat of their own. What is left, the kinds below the floor and those that do not
     fit in `limit` beats, is the last beat, which names CATCH_ALL_KINDS of them, the kinds that no run of the last days touched (`touched`) first and then the dearest, so that over the runs every
     kind gets its turn. Nothing is known to cost anything: no beat, and the caller makes one open beat.
     The kinds of `first` (`acting`: the places where a change may be made) have the first beats, ACTING_BEATS at most, whatever they cost, so that the places where a finding can lead to a change are
-    looked at before the cost of a kind decides; the other kinds follow in their own order, and a kind is in one beat only. A plan that has room for no more than one beat leaves them out."""
+    looked at before the cost of a kind decides; then the kinds of `follow` (the kinds of the resources that a second review was not sure of and said what it was missing), FOLLOWUP_BEATS at most;
+    the other kinds follow in their own order, and a kind is in one beat only. A plan that has room for no more than one beat leaves them out, and one that has room for two keeps no follow-up beat.
+    The order of the other named kinds is the one of what a read is expected to be worth (`found`: for each kind how many of the resources that earlier investigations assessed led to something that a person
+    looks at, and how many were assessed): its cost times how often something was found (playbook.worth). With no record for any kind it is the order of cost, as it always was; which kinds are
+    named at all is still decided by cost, by the floor."""
     ranked = sorted([(usd, kind) for kind, usd in costs.items() if usd > 0] + ([(unowned, BILLING)] if unowned > 0 else []), key=lambda entry: (-entry[0], entry[1]))
     total = sum(usd for usd, _ in ranked)
     if limit < 1 or total <= 0:
@@ -140,9 +150,14 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
     order = [kind for _, kind in ranked]
     named, left = order[:cut], order[cut:]
     leading = _lead(first, costs) if limit > 1 else []
-    taken = {kind for group in leading for kind in group}
+    following = _lead(follow, costs, FOLLOWUP_BEATS, {kind for group in leading for kind in group}) if limit > 2 else []
+    following = following[: max(0, limit - 1 - len(leading))]  # a beat is always left for the rest of the kinds
+    taken = {kind for group in leading + following for kind in group}
     named, left = [kind for kind in named if kind not in taken], [kind for kind in left if kind not in taken]
-    groups: list[list[str]] = list(leading)
+    if found:
+        spent = {kind: usd for usd, kind in ranked}
+        named = sorted(named, key=lambda kind: (-playbook.worth(spent.get(kind, 0.0), found.get(kind)), kind))
+    groups: list[list[str]] = [*leading, *following]
     while named:
         group = [named.pop(0)]
         if group[0] != BILLING:
@@ -154,7 +169,8 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
     chosen = groups if fits else groups[: limit - 1]
     placed = {kind for group in chosen for kind in group}
     rest = [] if fits else [kind for kind in order if kind not in placed]
-    beats = [Beat(number, tuple(k for k in group if k != BILLING), BILLING in group, acting=number <= len(leading)) for number, group in enumerate(chosen, 1)]
+    beats = [Beat(number, tuple(k for k in group if k != BILLING), BILLING in group, acting=number <= len(leading), followup=len(leading) < number <= len(leading) + len(following))
+             for number, group in enumerate(chosen, 1)]
     if rest:
         kinds = sorted((k for k in rest if k != BILLING), key=touched.__contains__)  # the sort is stable: the untouched first, and the dearest first in each group
         beats.append(Beat(len(beats) + 1, tuple(kinds[:CATCH_ALL_KINDS]), BILLING in rest, max(0, len(kinds) - CATCH_ALL_KINDS)))
@@ -236,7 +252,7 @@ def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[
     itself. `warm` reads the resources of the kinds at the same time first (the toolbox's `preload`), so that the listings find them in its caches; a read ahead that fails leaves the listings to make
     their own."""
     found, lists, firsts = Seed(), [], []
-    listed = MAX_LISTED if beat.acting and prefer is not None else SEED_RESOURCES
+    listed = MAX_LISTED if (beat.acting or beat.followup) and prefer is not None else SEED_RESOURCES
     if warm is not None and len(beat.kinds) > 1:
         try:
             warm(beat.kinds[:SEED_RESOURCES])
@@ -331,10 +347,11 @@ def carry(results: Sequence[Result]) -> list[dict]:
     return lines
 
 
-def beat_input(beat: Beat, calls: int, seeded: Seed | None, earlier: Sequence[dict]) -> str:
+def beat_input(beat: Beat, calls: int, seeded: Seed | None, earlier: Sequence[dict], known: Mapping[str, object] | None = None) -> str:
     """What the Investigator is given for a beat: the budget of tool calls, the beat (its number, how many there are, its kinds), how many resources each kind has, the pictures that code read, what the beats
-    before it concluded and, after all of that, the list prices that code read for the dearest meter of the dearest resource (`alternatives`: the answers of the tool for alternatives, whose price handles a
-    change may cite, and what they say of their own source). When that is longer than INPUT_CHARS the alternatives are left out. An open beat is given the budget alone, as one session always was."""
+    before it concluded, what is known of its kinds (`known`: the patterns that earlier runs stated and code checked, and the follow-ups, which code chose; both as typed values) and, after all of that, the list
+    prices that code read for the dearest meter of the dearest resource (`alternatives`: the answers of the tool for alternatives, whose price handles a change may cite, and what they say of their own source).
+    When that is longer than INPUT_CHARS the alternatives are left out. An open beat is given the budget alone, as one session always was."""
     where: dict = {"number": beat.number, "of": beat.of, "focus": list(beat.kinds)}
     if beat.billing:
         where["billingOnly"] = True
@@ -351,6 +368,12 @@ def beat_input(beat: Beat, calls: int, seeded: Seed | None, earlier: Sequence[di
         body["pictures"] = seeded.pictures
     if earlier:
         body["earlier"] = list(earlier)
+    for key, entries in (known or {}).items():
+        kept = list(entries) if isinstance(entries, (list, tuple)) else []
+        while kept and len(json.dumps(kept, sort_keys=True, separators=(",", ":"))) > KNOWN_CHARS // 2:
+            kept.pop()  # the last are the weakest: patterns come in the order of how much confirms them
+        if kept:
+            body[key] = kept
     text = json.dumps(body, sort_keys=True, separators=(",", ":"))[:-1]
     if seeded is not None and seeded.alternatives:
         longer = text + ',"alternatives":' + json.dumps({"answers": seeded.alternatives, "source": ALTERNATIVES_SOURCE}, sort_keys=True, separators=(",", ":")) + "}"

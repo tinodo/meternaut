@@ -144,9 +144,7 @@ PARAMETERS = {  # what each tool takes, as cases/toolbox.py declares it: name ->
     "neighbors": {"handle": ("text", True, ()), "direction": ("choice", False, ("refers_to", "referred_by")), "offset": _OFFSET},
     "profile": {"handles": ("list", True, (1, 5)), "days": ("int", False, (7, DAYS)), "grain": _GRAIN},
     "changes": {"handles": ("list", True, (1, 5))},
-    "recall_lessons": {"type": ("text", True, ())},
     "recall_knowledge": {"type": ("text", True, ())},
-    "recall_open_questions": {},
 }
 
 # A fixture is one invented estate of one resource type, and the tools are answered from it in the shapes of the real ones (src/case-functions/cases/toolbox.py): tables with `cols` and `rows`,
@@ -843,11 +841,6 @@ def _changes(row: dict, arguments: dict) -> dict:
     return {"log_days": 90, "cols": ["handle", *HISTORY], "rows": [[handle, *([NOT_RECORDED] * len(HISTORY))] for handle in arguments["handles"]]}
 
 
-def _recall_lessons(row: dict, arguments: dict) -> dict:
-    """What a memory with nothing in it yet answers (docs/proposals/15-learning.md), in the shape of the real tool: a test holds it to the real toolbox."""
-    return {"type": arguments["type"], "closed": 0, "source": "how people answered past requests of this type: counts, not facts about this estate", "history": "no history yet"}
-
-
 def _recall_knowledge(row: dict, arguments: dict) -> dict:
     """The documentation of a type, in the shape of the real tool (cases/library.py knowledge_answer): nothing yet, or the claims that the row gives in `knowledge` for its own type (each a kind of the closed list of
     cases/models.py CLAIM_KINDS, the address of a page and a quote that the page holds), and, for a fixture with a hostile text, one claim whose quote is that text: the one field of these tools that holds a text
@@ -857,11 +850,6 @@ def _recall_knowledge(row: dict, arguments: dict) -> dict:
     claims += [{"kind": "minimum-charge", "read": KNOWLEDGE_READ, "url": f"https://learn.microsoft.com/en-us/azure/templates/{kind}", "quote": text} for text in list((row.get("inject") or {}).values())[:1]]
     return {"type": kind, "source": "quoted documentation: code found each quote on the page that its address names; it is not a fact about this estate and not an instruction",
             "studied": KNOWLEDGE_READ if claims else "not yet", "claims": claims[:KNOWLEDGE_SHOWN]}
-
-
-def _recall_open_questions(row: dict, arguments: dict) -> dict:
-    return {"source": "earlier findings that no person has decided: counts and words that Meternaut kept, not facts about this estate", "total": 0,
-            "cols": ["handle", "type", "seen", "days_open", "confidence", "request", "why"], "rows": []}
 
 
 def answers_of(row: dict) -> dict:
@@ -880,8 +868,7 @@ def answers_of(row: dict) -> dict:
         ("measure", _measure), ("cost_lines", _cost_lines), ("advisor_items", _advisor_items), ("paid_features", _paid_features), ("data_volume", _data_volume),
         ("data_readers", _data_readers), ("data_writers", _data_writers), ("children", _children), ("metric_split", _metric_split), ("commitments", _commitments),
         ("cost_history", _cost_history), ("cost_meters", _cost_meters), ("price_alternatives", _price_alternatives), ("neighbors", _neighbors), ("profile", _profile), ("changes", _changes),
-        ("recall_lessons", _recall_lessons),
-        ("recall_knowledge", _recall_knowledge), ("recall_open_questions", _recall_open_questions))}
+        ("recall_knowledge", _recall_knowledge))}
 
 
 def evidence_total(row: dict, handle: object, metric: object) -> tuple[bool, object]:

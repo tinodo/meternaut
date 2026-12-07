@@ -154,6 +154,38 @@ class TheFocusThatCodeChooses(unittest.TestCase):
                 self.assertEqual(beats.plan(ESTATE, UNOWNED, limit, frozenset(), ["nobody.none/x"]), plan, "a kind that the bill does not show is nothing to go first")
                 self.assertFalse(any(beat.acting for beat in plan))
 
+    def test_the_kinds_of_a_follow_up_have_the_beats_after_the_places_where_a_change_may_be_made_and_before_the_others_two_beats_at_most(self):
+        plan = beats.plan(ESTATE, UNOWNED, 8, first=["litware.b/y"], follow=["tailspin.misc/bits", "woodgrove.tiny/dots", "northwind.net/hubs"])
+        self.assertEqual(kinds_of(plan)[:3], [["litware.b/y"], ["tailspin.misc/bits"], ["woodgrove.tiny/dots"]])
+        self.assertEqual([(beat.acting, beat.followup) for beat in plan][:4], [(True, False), (False, True), (False, True), (False, False)])
+        placed = [kind for beat in plan for kind in beat.kinds]
+        self.assertEqual((len(placed), set(placed)), (len(ESTATE), set(ESTATE)), "every kind is looked at, and none twice")
+        self.assertEqual(beats.FOLLOWUP_BEATS, 2)
+
+    def test_a_plan_with_room_for_two_beats_keeps_no_follow_up_beat_and_one_with_room_for_three_leaves_the_last_beat_for_the_rest(self):
+        self.assertEqual(beats.plan(ESTATE, UNOWNED, 2, follow=["litware.b/y"]), beats.plan(ESTATE, UNOWNED, 2))
+        plan = beats.plan(ESTATE, UNOWNED, 3, first=["litware.b/y"], follow=["tailspin.misc/bits", "woodgrove.tiny/dots"])
+        self.assertEqual(([beat.acting for beat in plan], [beat.followup for beat in plan]), ([True, False, False], [False, True, False]))
+        self.assertEqual(kinds_of(plan)[:2], [["litware.b/y"], ["tailspin.misc/bits"]])
+
+    def test_a_kind_that_the_bill_does_not_show_or_that_a_place_for_a_change_has_already_or_the_lines_of_no_resource_is_no_follow_up_beat(self):
+        plan = beats.plan(ESTATE, UNOWNED, 6, first=["litware.b/y"], follow=["nobody.none/x", "litware.b/y", beats.BILLING])
+        self.assertEqual(kinds_of(plan), kinds_of(beats.plan(ESTATE, UNOWNED, 6, first=["litware.b/y"])))
+        self.assertFalse(any(beat.followup for beat in plan))
+
+    def test_the_other_kinds_are_ordered_by_what_a_read_of_them_is_expected_to_be_worth_when_earlier_investigations_assessed_resources_of_them(self):
+        costs = {"contoso.compute/a": 100.0, "fabrikam.store/b": 80.0, "northwind.net/c": 60.0}
+        self.assertEqual(kinds_of(beats.plan(costs, 0.0, 6)), [["contoso.compute/a"], ["fabrikam.store/b"], ["northwind.net/c"]])
+        plan = beats.plan(costs, 0.0, 6, found={"contoso.compute/a": (0, 20), "northwind.net/c": (9, 10)})
+        self.assertEqual(kinds_of(plan), [["northwind.net/c"], ["fabrikam.store/b"], ["contoso.compute/a"]], "60 x 10/12, 80 x 1/2 for a kind that nobody assessed, and 100 x 1/22")
+        for nothing in (None, {}):
+            self.assertEqual(beats.plan(costs, 0.0, 6, found=nothing), beats.plan(costs, 0.0, 6), "with no record the order is the one of the cost")
+
+    def test_what_a_read_is_worth_never_changes_which_kinds_are_named_and_the_places_for_a_change_still_go_first(self):
+        self.assertEqual(kinds_of(beats.plan(ESTATE, UNOWNED, 6, found={"litware.b/y": (50, 50)})), kinds_of(beats.plan(ESTATE, UNOWNED, 6)), "a kind below the floor stays in the last beat")
+        plan = beats.plan(ESTATE, UNOWNED, 6, first=["litware.b/y"], found={"litware.b/y": (0, 50), "contoso.compute/rigs": (0, 50)})
+        self.assertEqual((kinds_of(plan)[0], plan[0].acting), (["litware.b/y"], True))
+
 
 class TheTypedWordsOfABeat(unittest.TestCase):
     def test_a_beat_with_no_focus_is_open(self):
@@ -394,6 +426,25 @@ class WhatABeatIsToldOfTheBeatsBeforeIt(unittest.TestCase):
         body = json.loads(beats.beat_input(beat, 8, seeded, earlier))
         self.assertEqual(body, {"budget": {"toolCalls": 8}, "beat": {"number": 2, "of": 3, "focus": ["contoso.compute/rigs"], "billingOnly": True, "moreKinds": 4},
                                 "counts": {"contoso.compute/rigs": 2}, "pictures": [{"profiles": [{"handle": "r1"}]}], "earlier": earlier})
+
+    def test_the_input_of_a_beat_holds_what_is_known_of_its_kinds_as_typed_values_and_leaves_out_what_is_empty(self):
+        beat = beats.Beat(2, ("contoso.compute/rigs",), False, 0, 3)
+        seeded = beats.Seed({"contoso.compute/rigs": 2}, ["r1"], [{"profiles": [{"handle": "r1"}]}])
+        patterns = [{"kind": "contoso.compute/rigs", "state": "checked", "fitted": {"of": 4, "fit": 3}}]
+        follow = [{"handle": "r1", "missing": ["longer-window"]}]
+        body = json.loads(beats.beat_input(beat, 8, seeded, [], {"patterns": patterns, "followUps": follow}))
+        self.assertEqual((body["patterns"], body["followUps"]), (patterns, follow))
+        plain = beats.beat_input(beat, 8, seeded, [])
+        for empty in ({}, None, {"patterns": [], "followUps": []}, {"patterns": "a text", "followUps": None}):
+            self.assertEqual(beats.beat_input(beat, 8, seeded, [], empty), plain, "an empty list is no key")
+
+    def test_what_is_known_is_cut_to_its_size_and_the_last_entries_go_first(self):
+        beat = beats.Beat(1, ("contoso.compute/rigs",), False, 0, 3)
+        many = [{"n": n, "text": "x" * 200} for n in range(30)]
+        kept = json.loads(beats.beat_input(beat, 8, None, [], {"patterns": many}))["patterns"]
+        self.assertTrue(0 < len(kept) < len(many))
+        self.assertEqual(kept, many[: len(kept)], "the patterns come in the order of how much confirms them, so the weakest are the last")
+        self.assertLessEqual(len(json.dumps(kept, sort_keys=True, separators=(",", ":"))), beats.KNOWN_CHARS // 2)
 
     def test_the_input_of_a_beat_holds_the_list_prices_that_code_read_after_everything_else_and_says_what_they_are_and_has_no_such_key_when_it_read_none(self):
         beat = beats.Beat(2, ("contoso.compute/rigs",), True, 4, 3)

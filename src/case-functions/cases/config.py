@@ -114,8 +114,8 @@ DEFAULT_STUDY_TOKENS = 400_000
 LIMIT_STUDY_TOKENS = 800_000
 
 # The hold of the learning (cases/learning.py, hold): a proposal that past requests like it rarely saw approved goes to a person as a finding that needs one. It is off until LEARNING_HOLD is on,
-# because the first run of tools/learning-check.py missed its thresholds (docs/proposals/15-learning.md): what is not shown to help is not switched on. The lessons, the line of the decision
-# brief and the tools that recall are not behind it: they count and they decide nothing.
+# because the first run of tools/learning-check.py missed its thresholds (docs/proposals/15-learning.md): what is not shown to help is not switched on. The lessons and the line of the decision
+# brief are not behind it: they count and they decide nothing.
 LEARNING_HOLD = "LEARNING_HOLD"
 
 OPTIONAL = {MAX_TOKENS_PER_RUN: str(LIMIT_TOKENS_PER_RUN), MAX_COMPLETION_TOKENS: str(LIMIT_COMPLETION_TOKENS), RUN_DEADLINE_SECONDS: str(LIMIT_DEADLINE_SECONDS),
