@@ -18,7 +18,7 @@ More: [how it works](https://tinodo.github.io/meternaut/how-it-works.html), [wha
 
 ## Status
 
-On 3 December 2026 Meternaut runs against a real Azure estate of 10 subscriptions. The agents found waste there on their own, among it six disconnected private endpoints, which are now requests that wait for a decision. Changes so far were made only on waste that Meternaut planted in its own resource group. Dollars saved so far: $0.
+On 7 December 2026 Meternaut runs against a real Azure estate of 10 subscriptions. The agents found waste there on their own, among it six disconnected private endpoints. The owner approved the delete of one on 3 December, and the bill confirmed a saving of $7.20 a month ($86 a year). Five requests to delete a disconnected private endpoint wait for a decision. Every other change so far was made on waste that Meternaut planted in its own resource group.
 
 The [status page](https://tinodo.github.io/meternaut/status.html) lists each part as runs in Azure, built and not run, or not built, and says what is not proved.
 
