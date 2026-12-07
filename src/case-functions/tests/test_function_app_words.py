@@ -21,10 +21,9 @@ NAMES = {"console", "meternaut.console"}
 
 
 def operations_pages() -> dict:
-    """The Operations page in the states that have words of their own: no check or file service, a check that a person started (with and without a name), one of the timer."""
+    """The Operations page in the states that have words of their own: no check service, a check that a person started (with and without a name), one of the timer."""
     plain = Console()
-    pages = {"no service": plain.get("/ops"), "start refused": plain.post("/ops/drift", {"nonce": plain.store.nonce_new(TINO, "drift")}),
-             "file refused": plain.post("/ops/answers", {"nonce": plain.store.nonce_new(TINO, "answers")})}
+    pages = {"no service": plain.get("/ops"), "start refused": plain.post("/ops/drift", {"nonce": plain.store.nonce_new(TINO, "drift")})}
     for label, trigger, by in (("a person", "console", "Tino"), ("a person without a name", "console", ""), ("the timer", "timer", "")):
         for reported in (False, True):
             console = check_console()

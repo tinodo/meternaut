@@ -213,87 +213,6 @@ class ThePastAndItsLine(unittest.TestCase):
         self.assertIsNone(past.ratio)
 
 
-class Calibration(unittest.TestCase):
-    def band(self, approved, wrong, confidence=0.9, **extra):
-        return [lesson("approve", confidence=confidence, **extra) for _ in range(approved)] + [lesson("decline", "still-needed", confidence=confidence, **extra) for _ in range(wrong)]
-
-    def test_below_the_smallest_sample_of_the_band_there_is_no_correction(self):
-        self.assertIsNone(learning.calibrated_confidence(0.9, self.band(3, 1)))
-        self.assertIsNone(learning.calibrated_confidence(0.9, []))
-
-    def test_the_rate_of_a_band_is_the_share_of_its_labelled_outcomes_that_were_approved(self):
-        found = learning.calibrated_confidence(0.9, self.band(3, 2))
-        self.assertEqual((found.rate, found.cases, found.band), (0.6, 5, "0.85 and up"))
-        self.assertEqual(learning.calibrated_confidence(0.8, self.band(1, 4, 0.75)).band, "0.7 to 0.85")
-        self.assertEqual(learning.calibrated_confidence(0.5, self.band(5, 0, 0.5)).band, "below 0.7")
-
-    def test_only_the_band_of_the_stated_confidence_counts(self):
-        self.assertIsNone(learning.calibrated_confidence(0.9, self.band(4, 4, 0.75)))
-        mixed = self.band(5, 0, 0.9) + self.band(0, 9, 0.75)
-        self.assertEqual(learning.calibrated_confidence(0.9, mixed).rate, 1.0)
-
-    def test_only_an_approval_and_a_decline_that_says_the_finding_was_wrong_count_and_nothing_else_is_a_label(self):
-        others = [lesson("decline", "handled"), lesson("decline", "other"), lesson("decline", ""), lesson("not_mine"), lesson("expired"), lesson("ask"), lesson("later")]
-        self.assertEqual([learning.label_of(x) for x in others], [None] * 7)
-        self.assertIsNone(learning.calibrated_confidence(0.9, others * 3 + self.band(2, 2)))
-        self.assertEqual([learning.label_of(lesson("approve")), learning.label_of(lesson("decline", "figure-wrong"))], [True, False])
-
-    def test_a_confidence_that_is_not_a_number_from_zero_to_one_has_no_band(self):
-        for bad in (None, -0.1, 1.5, float("nan"), "0.9", True):
-            self.assertIsNone(learning.band_of(bad), bad)
-        self.assertEqual([learning.band_of(x) for x in (0.0, 0.69, 0.7, 0.84, 0.85, 1.0)], [0, 0, 1, 1, 2, 2])
-
-    def test_a_lesson_with_no_confidence_is_not_in_any_band(self):
-        self.assertIsNone(learning.calibrated_confidence(0.9, self.band(5, 5, None)))
-
-
-class WhatHistoryHolds(unittest.TestCase):
-    def store(self, approved, wrong, confidence=0.9):
-        store = MemoryStore()
-        for n in range(approved):
-            store.lesson_put(lesson("approve", confidence=confidence, lesson_id=f"a{n}"))
-        for n in range(wrong):
-            store.lesson_put(lesson("decline", "still-needed", confidence=confidence, lesson_id=f"w{n}"))
-        return store
-
-    def outcome(self, status="proposed", confidence=0.9):
-        return Decision(status, "delete", confidence, "s", ("an objection of the second AI",), [], 12.0)
-
-    def test_a_proposal_that_past_requests_rarely_led_to_an_approval_goes_to_a_person(self):
-        held, flag = learning.hold(self.store(1, 5), DISKS, "advise", 0.9, self.outcome())
-        self.assertTrue(flag)
-        self.assertEqual(held.status, "needs_human")
-        self.assertTrue(held.objections[0].startswith(learning.NOTE_PREFIX))
-        self.assertIn("1 of 6", held.objections[0])
-        self.assertEqual(held.objections[1], "an objection of the second AI")
-        self.assertEqual((held.confidence, held.recommendation), (0.9, "delete"), "what the first AI said is kept as it said it")
-
-    def test_nothing_is_held_when_the_lessons_support_the_proposal_when_there_are_too_few_or_when_the_case_was_not_proposed(self):
-        for approved, wrong in ((5, 1), (4, 1), (1, 3)):
-            self.assertEqual(learning.hold(self.store(approved, wrong), DISKS, "advise", 0.9, self.outcome()), (self.outcome(), False), (approved, wrong))
-        for status in ("needs_human", "dropped", "error"):
-            self.assertEqual(learning.hold(self.store(0, 9), DISKS, "advise", 0.9, self.outcome(status)), (self.outcome(status), False))
-        self.assertEqual(learning.hold(None, DISKS, "advise", 0.9, self.outcome()), (self.outcome(), False))
-
-    def test_learning_never_makes_a_finding_stronger_and_never_holds_what_was_below_the_gate(self):
-        self.assertFalse(learning.holds(0.5, learning.Calibrated(0.1, 9, "x")), "a finding below the gate is not a proposal, so there is nothing to hold")
-        self.assertFalse(learning.holds(0.9, learning.Calibrated(0.95, 9, "x")), "a calibrated confidence above the stated one changes nothing")
-        self.assertFalse(learning.holds(0.9, None))
-        self.assertTrue(learning.holds(0.7, learning.Calibrated(0.69, 9, "x")))
-
-    def test_the_family_counts_so_that_the_lessons_of_another_family_do_not_hold_this_one(self):
-        store = self.store(0, 6)
-        self.assertEqual(learning.hold(store, DISKS, "delete-disk", 0.9, self.outcome()), (self.outcome(), False))
-        self.assertEqual(learning.hold(store, "microsoft.network/publicipaddresses", "advise", 0.9, self.outcome()), (self.outcome(), False))
-
-    def test_a_store_that_fails_leaves_the_decision_as_it_was(self):
-        class Failing(MemoryStore):
-            def lessons_of(self, resource_type, limit=500):
-                raise StoreError("down")
-
-        self.assertEqual(learning.hold(Failing(), DISKS, "advise", 0.9, self.outcome()), (self.outcome(), False))
-
-
 class RememberingThePast(unittest.TestCase):
     def test_the_past_goes_into_the_case_once_the_family_is_known_and_a_second_look_writes_nothing(self):
         store = MemoryStore()
@@ -526,34 +445,29 @@ class AChangeOfMind(unittest.TestCase):
 
     def test_a_released_answer_is_no_label_and_the_counts_of_the_past_still_count_it(self):
         old = lesson("decline", "still-needed", superseded=True)
-        self.assertEqual((learning.label_of(old), learning.answer_label(old)), (None, False))
+        self.assertEqual(learning.answer_label(old), False)
         self.assertEqual(learning.past_of([old, lesson("approve")], DISKS, "advise").answered, 2, "what people answered is history, and history is not rewritten")
-        self.assertIsNone(learning.calibrated_confidence(0.9, [old] * 5), "five answers that were released are no history")
 
     def put(self, store, name, state, kind, day, n, reason=""):
         store.plan_put(plan(f"{name}{n}", state, resource_id=other_resource(n), created_at=f"2026-10-{day:02d}T09:00:00Z"))
         store.decision_put(decision(kind, at=f"2026-10-{day:02d}T10:00:00Z", reason=reason, plan_id=f"{name}{n}"))
 
-    def proposal(self):
-        return Decision("proposed", "delete", 0.9, "s", (), [], 12.0)
-
-    def test_a_hold_that_old_declines_caused_is_released_when_the_same_resources_are_approved_later_and_kept_when_they_are_declined_again(self):
-        for later, held in (("approve", False), ("decline", True)):
+    def test_the_older_answers_are_released_when_the_same_resources_are_approved_later_and_kept_when_they_are_declined_again(self):
+        for later in ("approve", "decline"):
             with self.subTest(later=later):
                 store = MemoryStore(clock=lambda: NOW)
                 store.case_put(case())
                 for n in range(6):
                     self.put(store, "d", "declined", "decline", 2, n, "still-needed")
                 learning.sync(store, NOW)
-                self.assertTrue(learning.hold(store, DISKS, "advise", 0.9, self.proposal())[1], "six declines in the band: a person has to decide")
+                self.assertEqual([x for x in store.lessons_recent() if x.superseded], [])
                 for n in range(6):
                     self.put(store, "e", "consumed" if later == "approve" else "declined", later, 20, n, "still-needed" if later == "decline" else "")
                 learning.sync(store, NOW + dt.timedelta(minutes=5))
                 flagged = sorted(x.lesson_id for x in store.lessons_recent() if x.superseded)
                 self.assertEqual(flagged, [f"d{n}" for n in range(6)] if later == "approve" else [])
-                self.assertEqual(learning.hold(store, DISKS, "advise", 0.9, self.proposal())[1], held)
 
-    def test_without_the_same_resource_nothing_is_released_so_other_requests_do_not_change_the_hold(self):
+    def test_without_the_same_resource_nothing_is_released_so_other_requests_do_not_change_what_is_counted(self):
         store = MemoryStore(clock=lambda: NOW)
         store.case_put(case())
         for n in range(6):
@@ -561,7 +475,6 @@ class AChangeOfMind(unittest.TestCase):
             self.put(store, "e", "consumed", "approve", 20, n + 10)
         learning.sync(store, NOW)
         self.assertEqual([x for x in store.lessons_recent() if x.superseded], [])
-        self.assertEqual(learning.calibrated_confidence(0.9, store.lessons_of(DISKS)).rate, 0.5)
 
     def test_a_sweep_that_changes_nothing_writes_nothing_and_the_flag_follows_even_later_answers(self):
         store = MemoryStore(clock=lambda: NOW)
@@ -580,73 +493,6 @@ class AChangeOfMind(unittest.TestCase):
         again = learning.lesson_of(plan(state="declined"), case(), [decision("decline", reason="still-needed")], None, NOW, previous)
         self.assertTrue(again.superseded)
         self.assertFalse(learning.lesson_of(plan(state="declined"), case(), [decision("decline", reason="still-needed")], None, NOW).superseded)
-
-
-class TheRowsOfTheReplay(unittest.TestCase):
-    """The lessons as the rows of tools/learning-check.py: what a person downloads from the Operations page and replays against the thresholds that were written first."""
-
-    def setUp(self):
-        self.store = MemoryStore(clock=lambda: NOW)
-        self.store.case_put(case())
-
-    def put(self, plan_id, answer="approve", day=2, hour=10, resource=None, reason="", opened="2026-10-01T09:00:00Z", family="advise", **extra):
-        self.store.plan_put(plan(plan_id, "consumed", family=family, resource_id=resource or RID, created_at=opened))
-        self.store.lesson_put(learning.LessonRecord(lesson_id=plan_id, resource_type=extra.pop("resource_type", DISKS), family=family, confidence=extra.pop("confidence", 0.9),
-                                                    answer=answer, reason=reason, opened_at=opened, closed_at=f"2026-10-{day:02d}T{hour:02d}:00:00Z", updated_at=f"2026-10-{day:02d}T{hour:02d}:30:00Z",
-                                                    **extra))
-
-    def test_a_row_has_the_keys_of_the_tool_in_the_order_of_closing_with_days_counted_from_the_first_request_and_a_number_for_an_id(self):
-        self.put("secret-plan-b", "decline", day=9, reason="still-needed", opened="2026-10-03T09:00:00Z", resource=other_resource(2))
-        self.put("secret-plan-a", "approve", day=5)
-        rows = learning.replay_rows(self.store)
-        self.assertEqual(rows, [
-            {"id": "l001", "type": DISKS, "family": "advise", "stated": 0.9, "answer": "approve", "reason": "", "opened": 0, "closed": 4, "subject": "s1"},
-            {"id": "l002", "type": DISKS, "family": "advise", "stated": 0.9, "answer": "decline", "reason": "still-needed", "opened": 2, "closed": 8, "subject": "s2"}])
-        self.assertNotIn("secret-plan", learning.replay_text(self.store))
-
-    def test_nothing_that_names_a_resource_a_person_or_an_estate_is_in_the_file(self):
-        self.put("p1")
-        self.put("p2", "decline", reason="handled", resource=other_resource(7), day=6)
-        text = learning.replay_text(self.store)
-        self.assertEqual(len(text.splitlines()), 2)
-        self.assertTrue(text.endswith("\n"))
-        for private in ("11111111-2222", "rg-app", "d1", "Pat Example", OID, "p1", "p2", "subscriptions"):
-            self.assertNotIn(private, text)
-        self.assertEqual([json.loads(line)["reason"] for line in text.splitlines()], ["", "handled"])
-
-    def test_a_request_answered_in_the_day_it_opened_closes_the_next_day_and_a_reason_stays_only_with_a_decline_that_has_one(self):
-        self.put("p1", "approve", day=1, hour=17, reason="still-needed")
-        self.put("p2", "decline", day=1, hour=18, reason="a text that is not on the list", resource=other_resource(2))
-        rows = learning.replay_rows(self.store)
-        self.assertEqual([(row["opened"], row["closed"], row["reason"]) for row in rows], [(0, 1, ""), (0, 1, "")])
-
-    def test_what_the_tool_would_refuse_is_left_out(self):
-        self.put("p1")
-        self.put("n", confidence=None, resource=other_resource(1))
-        self.put("o", resource_type="other", resource=other_resource(2))
-        self.put("t", resource_type="not a type", resource=other_resource(3))
-        self.put("f", family="a-family-that-is-not-one", resource=other_resource(4))
-        self.put("c", confidence=1.5, resource=other_resource(5))
-        self.put("b", resource=other_resource(6), opened="not a time")
-        self.assertEqual([row["id"] for row in learning.replay_rows(self.store)], ["l001"])
-        self.assertEqual(learning.replay_rows(MemoryStore()), [])
-        self.assertEqual(learning.replay_text(MemoryStore()), "")
-
-    def test_the_requests_about_one_resource_and_one_family_share_a_subject_and_an_answer_that_says_nothing_has_none(self):
-        self.put("p1", "decline", reason="still-needed", day=2)
-        self.put("p2", "approve", day=6)
-        self.put("p3", "approve", day=7, family="delete-disk")
-        self.put("p4", "expired", day=8, resource=other_resource(2))
-        self.put("p5", "decline", reason="handled", day=9, resource=other_resource(3))
-        subjects = {row["id"]: row.get("subject") for row in learning.replay_rows(self.store)}
-        self.assertEqual(subjects, {"l001": "s1", "l002": "s1", "l003": "s2", "l004": None, "l005": None})
-
-    def test_the_newest_requests_are_exported_and_a_plan_that_is_gone_leaves_its_row_without_a_subject(self):
-        for n in range(5):
-            self.put(f"p{n}", day=2 + n, resource=other_resource(n))
-        self.assertEqual(len(learning.replay_rows(self.store, 3)), 3)
-        del self.store.plans["p4"]
-        self.assertNotIn("subject", learning.replay_rows(self.store)[-1])
 
 
 if __name__ == "__main__":

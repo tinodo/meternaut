@@ -1,6 +1,6 @@
 # The Playbook: what an AI found, kept as a pattern that code checks and the owner decides — a decision record
 
-**Status: decided on 2026-12-07. Part 1 is built, deployed and was read on the live pages that day: the records, the page "What Meternaut has learned" and Azure Advisor's list against Meternaut's findings. Part 2 was released the same day (Investigator version 19, Skeptic version 10) and ran once on the real estate: it recorded 150 resources, and the AI stated no rule, so no pattern exists and no run replays one. The form of the answer did not show the rule; it does now (see "Part 2: what the first real run showed"), and no run has had that form. Part 3 is decided and not built, so no code runs a pattern.**
+**Status: decided on 2026-12-07. Part 1 is built, deployed and was read on the live pages that day: the records, the page "What Meternaut has learned" and Azure Advisor's list against Meternaut's findings. Part 2 was released the same day and ran twice on the real estate: with the first form (Investigator version 19) the AI stated no rule; with the form that shows the rule (version 20) it stated 7, and code kept 3 as patterns (see "Part 2: what the second real run showed"). None is in use, and no code runs a pattern: part 3b is decided and not built.**
 
 ## What was asked
 
@@ -87,27 +87,62 @@ The run started at 17:39 UTC on 2026-12-07 (`cases-run`, about $1 to $2). It rea
 
 Neither change was run on the estate when this was written.
 
-## Part 3: decided, not built
+### Part 2: what the second real run showed
+
+After the release of the form with `rule` in it (Investigator version 20; `cases-run` on 2026-12-07, 20:02 to 20:29 local time, about $1.8 by the estimate of the page), the run read 8 beats with 18 tool calls and 367,884 tokens, made 8 findings, kept 6 and opened 10 cases, where the first run kept 1 and opened 1. Seven of the ten cases made no request because no saving was priced from the bill, and one because the second review did not agree that the switch can be made. It recorded 142 resources as observations.
+
+The AI stated 7 rules. Code kept 3 as patterns and dropped 4 as "not a list of 1 to 4 valid conditions": the replay of the release that came before had shown the cause, a property written by its name in the field `on` where the word `property` belongs. The form now says `"on":"<the word property or the word metric>"`. The three patterns, as the page What Meternaut has learned shows them and each checked on the estate by the replay:
+
+| Kind | When | Proposal | Fits |
+| --- | --- | --- | --- |
+| SQL database | the total of the metric for successful connections over 30 days is at most 105, the highest value of the CPU percentage is at most 1 and the highest value of the storage percentage is at most 2 | change | 1 of the 2 resources that it was checked on |
+| Private DNS zone | the number of days with data of the metric for query volume over 30 days is 0 | a person looks | 98 of the 98 |
+| Search service | the totals of the metrics for documents processed and for compute consumption over 30 days are 0 | a person looks | 3 of the 3 |
+
+None is confirmed by an independent check, and none is in use. The rule for private DNS zones fits every zone that was measured, so it separates no zone from another: it says that the metric has no data, which no tool presents as proof of no use. It is for the owner to decide ("Delete this pattern"); code does not judge what a pattern is worth.
+
+The cap of 60 places: 6 findings opened cases. One of them is a group of 60 resources that only asks for a look, of which 51 were left after the guards and 9 more were beyond the cap; a second such group, of 48 resources, got no place. The findings of a few resources and the one with a change took theirs first (`_place_order`).
+
+## Part 3a: what is built
+
+Code only: no instruction, tool or lock changed, so no agent has a new version.
+
+- **What became of the requests that a pattern led to is counted from the lessons.** A lesson names the pattern that the case of its request was kept as (`LessonRecord.pattern`, from the case's `learned["pattern"]`). The sweep of the timer that writes the lessons (`learning.sync`, every 5 minutes) counts for each pattern that led to a request: approvals, declines by their reason, changes that were undone, and for the changes of which Cost Management showed the saving, how many, what was predicted and what was measured ([`playbook.outcomes`](../../src/case-functions/cases/playbook.py)). The counts are those of the lessons that stand, so a sweep that counts again counts the same, and a lesson that a later answer about the same resource contradicts is left out. The same sweep sends back to the owner an active pattern that has gone wrong (`review`: it is "Checked on the estate" again, with the reason) and stops one that nobody used for 90 days (`expired`).
+- **Two of the four confirmations are counted.** A planted resource of its kind that the pattern fits (from the replay) and a saving that Cost Management showed after a change that the pattern led to. An Azure Advisor item for a resource that fits it, and a change that somebody made by hand, are not counted yet, so a pattern has two confirmations at most.
+- **A decline with the reason `policy` is kept as a preference.** The scope is the detector of the case when a detector of the app made it, and the type of the resource when the investigation did ([`playbook.scope_of`](../../src/case-functions/cases/playbook.py)); each answer is counted, and the page lists it with "Delete this preference". The investigation holds back the resources of a type that has a preference with the guard `preference`, so nobody is asked about them again until the owner deletes it. It lowers no pattern.
+- **Rule 30 (c) is amended** with the owner's words of 2026-12-07 ("yes. do it al.... now"): beside the detectors for planted waste, a pattern that an AI stated and the owner said may run is run as code ([AGENTS.md](../../AGENTS.md)). The amendment lets the runner of part 3b be built; it does not say that one exists.
+- **What went**: the calibration and the hold of [proposal 15](15-learning.md) (`calibrated_confidence`, `hold`; `cases/learning.py` was no longer part of the agent lock, so no release was needed), the setting `LEARNING_HOLD`, the check `tools/learning-check.py` with its thresholds and its replay set, and the download of the answers on the Operations page. The claim that they improve proposals was not shown (the first run of the check missed two thresholds), and what is not shown to help is not kept. The lessons stay: they feed the counts above.
+
+## Part 3b: decided, not built
 
 - **A pattern that is in use runs as code** in each investigation over its kind. What it finds goes through the same recheck, guards and pricing as every finding, and opens a case with no second review, as the cases of Advisor's list do: a rule has no sentence to doubt.
-- **The four confirmations and the refutations are counted** from the records, as the steps of "What a pattern is" say. A change by hand is seen by the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on).
-- **A decline with the reason `policy` is kept as a preference**, and the page lists it.
-- **Rule 30 (c) is amended** with the owner's words of 2026-12-07 ("yes. do it al.... now"): beside the detectors for planted waste, a pattern that an AI stated and the owner said may run is run as code.
-- **What goes**: the calibration and the hold of [proposal 15](15-learning.md) (they are part of the agent lock, so they go with a release, [rule 40](../../AGENTS.md)), the check `tools/learning-check.py` with its thresholds, the setting `LEARNING_HOLD`, and the download of the answers on the Operations page.
+- **The other two confirmations are counted**: an Azure Advisor item for a resource that fits a pattern, and a change by hand, which the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on) sees.
+
+### How the runner works, decided from the three patterns of 2026-12-07
+
+Until it exists, `playbook.RUNS_AS_CODE` is false and the page offers no way to put a pattern in use. Building it turns the switch on and takes out the text that says that nothing runs a pattern.
+
+1. **Which resources.** The resources of the pattern's kind that the toolbox of the run holds (`Toolbox.held`, with `Toolbox.hold` for a kind that no beat listed, as the replay does). For a condition on a measurement, one call of the tool `measure` for the type with the metric names and the window of the conditions, 80 resources a page and 2 pages at most. The first three patterns all rest on measurements, and one call covers the type, which is what the Investigator does. A resource whose value is not known is left out of the count and of the finding, as in the replay.
+2. **What it makes.** One finding for each pattern in a run, built as the raw finding of the AI is (the handles dearest first, 60 at most, the cited totals of the measurements from what the tools recorded, a summary of words that code wrote from the conditions) and read by the same code (`parse_finding`, the check of the cited numbers, the guards, the recheck, the pricing, the places of the cap). A resource that an AI finding of the same run has is left to that finding. The finding is marked as settled: the Skeptic is not asked, and the step of the case says that a pattern that the owner put in use found it.
+3. **What it proposes.** A pattern states no new value and no saving. A pattern whose proposal is `change` makes a finding to investigate, a look by a person. A pattern whose proposal is `delete` is priced from the meters of its dearest hits (the tool `cost_meters`, 10 a run, inside the time that is left), and the other hits are looks. A pattern whose proposal is `investigate` is a look.
+4. **What a person reads.** The case says which pattern found it, in the words of its conditions, and how many resources of the kind it fitted; it states no confidence of an AI, because none was given.
+5. **What stops it.** The guards and the preference of the owner, as for every finding; a resource that was judged lately is not taken up again; a run with less than 60 seconds left does not start it; a fault is a note and costs the run nothing that it found.
+6. **What counts it.** The finding carries the pattern's id, so that the sweep of the lessons counts what became of its requests (part 3a), and the pattern gets the day of the run as the day that it was last used.
 
 ## What is built, and what is not
 
 | Part | State |
 | --- | --- |
 | 1. The records, the page and Azure Advisor's list against Meternaut | Built, tested against fakes and deployed. The pages were read live on 2026-12-07. |
-| 2. What the AI states, and what each run is given | Released on 2026-12-07 and run once: each run records what it assessed and is told what earlier runs concluded. The AI stated no rule, because the form did not show it. The form shows it now, and no run has had that form. |
-| 3. Patterns that run as code, and what confirms or refutes them | Decided, not built. |
+| 2. What the AI states, and what each run is given | Released on 2026-12-07 and run twice. With the rule in the form of the answer the second run stated 7 rules, and code kept 3 as patterns (the other 4 were not valid conditions; the form was changed for that). |
+| 3a. What became of the requests, the preference, rule 30 (c) and what went | Built and tested against fakes. Not run: no pattern is in use, and no request led from one has been answered. The page offers no "Use this pattern" while `playbook.RUNS_AS_CODE` is false. |
+| 3b. Patterns that run as code and the other two confirmations | Decided, not built. |
 
 ## What is not proved
 
-- That an AI states a pattern that code can check. The one run that had the instructions of part 2 stated none, and its form did not show the rule. No run has had the form that does.
+- That an AI states a pattern that code can check. The second run, with the form that shows the rule, stated 7 and code kept 3; the wording of `on` that is meant to keep the other 4 has not run.
 - That the second review states `missing` words, and that they point at what would settle a finding.
-- That a pattern that fits the resource that it came from fits other resources of the kind. That is what the replay counts, and nothing was replayed. A replay reads a measurement only for the resources that its run measured, so a pattern with a measurement in it is counted on a part of the kind and says how many.
+- That a pattern that fits the resource that it came from fits other resources of the kind. That is what the replay counts: 1 of 2, 98 of 98 and 3 of 3 for the three patterns, which says how many resources it was checked on and not whether they are waste. A replay reads a measurement only for the resources that its run measured, so a pattern with a measurement in it is counted on a part of the kind and says how many.
 - That a replay fits the time of a real run: it adds one query of Resource Graph for each kind that no beat listed, and it starts only with 60 seconds left.
 - That 80 percent of the planted resources is the right bar. It was written before any measurement, and nothing was measured.
 - That the cost of an investigation is $5 for a million tokens. The price is an estimate, and the page says so.

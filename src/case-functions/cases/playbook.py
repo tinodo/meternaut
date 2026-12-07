@@ -19,7 +19,8 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .models import (CONFIRMATIONS, DECLINE_REASONS, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, ObservationRecord, PatternRecord, PolicyRecord)
+from .models import (CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, LessonRecord, ObservationRecord, PatternRecord,
+                     PolicyRecord)
 
 OPS = ("lt", "le", "gt", "ge", "eq", "ne")
 STATS = ("total", "max", "average", "daysWithData")
@@ -45,6 +46,7 @@ HASH = re.compile(r"[0-9a-f]{12}")
 # The bars that a pattern has to pass to count as learned, written before any pattern was measured (2026-12-07): the share of the planted resources of its kind that it fits, when it has met any. A pattern that
 # met none is not failed by them, and is not counted as passed: the page says that it has no planted resource to be measured on.
 BAR_FIXTURE_RECALL = 0.8
+RUNS_AS_CODE = False  # whether code runs a pattern that the owner put in use (part 3b of docs/proposals/34-playbook.md). False until a runner exists: the page offers no button for what nothing does
 USD_PER_MILLION_TOKENS = 5.0  # what the AI costs for a million tokens, about: the estimate that the scoreboard shows for a run (its tokens are counted, the price is not read)
 
 OP_WORDS = {"lt": "is below", "le": "is at most", "gt": "is above", "ge": "is at least", "eq": "equals", "ne": "does not equal"}
@@ -215,8 +217,9 @@ def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_
     latest replay replaces the earlier counts, so that the same resource is never counted twice. The planted resources that it met are kept from the replay that met the most of them (the
     later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate."""
     better = fixture_seen >= pattern.fixture_seen
-    return replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=max(0, seen), hits=max(0, hits), replays=pattern.replays + 1, last_replay_at=now,
-                   fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
+    found = replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=max(0, seen), hits=max(0, hits), replays=pattern.replays + 1, last_replay_at=now,
+                    fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
+    return confirmed_by(found, "fixture", now) if found.fixture_hits > 0 else found  # a planted resource of its kind that it fits is an independent check: planted waste has a known answer
 
 
 def attempted(pattern: PatternRecord, now: str) -> PatternRecord:
@@ -279,6 +282,32 @@ def measured(pattern: PatternRecord, predicted: float | None, saving: float | No
 
 def undone(pattern: PatternRecord) -> PatternRecord:
     return replace(pattern, undone=pattern.undone + 1)
+
+
+def pattern_of(learned: object) -> str:
+    """The id of the pattern that the `learned` record of a case names, or empty when it names none or something that is not an id."""
+    found = learned.get("pattern") if isinstance(learned, Mapping) else None
+    return found if isinstance(found, str) and HASH.fullmatch(found) else ""
+
+
+def outcomes(pattern: PatternRecord, lessons: Iterable[LessonRecord], now: str) -> PatternRecord:
+    """The pattern with what became of the requests that it led to, counted from their lessons: approvals, declines by their reason (`policy` is the owner's preference, and `review` counts it against nothing),
+    changes that were undone, and for the changes of which Cost Management showed the saving how many, what was predicted and what was measured. The counts are those of the lessons that stand, so that
+    a sweep that counts again counts the same: a lesson that a later answer about the same resource contradicts (`superseded`) is left out. A change whose saving the bill showed is an independent
+    confirmation of the pattern (`read-back`). The pattern itself, unchanged, when nothing changed; one that no lesson names keeps its counts."""
+    mine = [lesson for lesson in lessons if lesson.pattern == pattern.pattern_id and not lesson.superseded]
+    if not mine:
+        return pattern
+    found = replace(pattern, approved=0, declined={}, undone=0, measured=0, predicted_usd_month=None, measured_usd_month=None)
+    for lesson in mine:
+        found = answered(found, lesson.answer, lesson.reason)
+        if lesson.measured_usd_month is not None:
+            found = measured(found, lesson.predicted_usd_month, lesson.measured_usd_month)
+        if lesson.boomerang:
+            found = undone(found)
+    if any(lesson.result == "verified" and (lesson.measured_usd_month or 0) > 0 for lesson in mine):
+        found = confirmed_by(found, "read-back", now)
+    return replace(found, updated_at=now) if found != pattern else pattern
 
 
 def wrong(pattern: PatternRecord) -> int:
@@ -391,6 +420,16 @@ def policy_for(known: Iterable[PolicyRecord], scope: str, who: str, now: str) ->
     """The preference of the owner for a scope (a detector, or a resource type), with one more answer counted. It lowers no pattern and drops no finding: it says what the owner does not do."""
     old = next((p for p in known if p.scope == scope), None)
     return PolicyRecord(policy_id=policy_id(scope), scope=scope, count=(old.count if old else 0) + 1, by=who[:80], at=now)
+
+
+def scope_of(detector: object, resource_type: object) -> str:
+    """The scope that a decline as "it is not our policy" is about: the detector of the case when a detector of the app made it, and the type of the resource when the investigation did (its one detector
+    says nothing about what the finding is of). Empty when neither is a word or a type."""
+    word = detector.strip().lower() if isinstance(detector, str) else ""
+    kind = resource_type.strip().lower() if isinstance(resource_type, str) else ""
+    if word and word != INVESTIGATION and WORD.fullmatch(word):
+        return word
+    return kind if KIND.fullmatch(kind) else ""
 
 
 # -- what a run concluded --------------------------------------------------------------------------------------------------------------------------------

@@ -14,7 +14,7 @@ from . import words
 from .common import CASE_HEADERS, case_rows, count, legend, read, run_result, switch_states
 from .core import ID, MAX_REASON, Ctx, Response, Safe, fmt, join, link_part, parse_time, stamp, utc
 from .figures import chip
-from .layout import (TEXT, block, button, checks, error_summary, field, form, head, hidden, items, kpi, kpis, link, message_page, nowrap, notice, page, panel, paragraph, respond, table)
+from .layout import (block, button, checks, error_summary, field, form, head, hidden, items, kpi, kpis, link, message_page, nowrap, notice, page, panel, paragraph, table)
 
 PERMISSIONS_WHY = "your role lets you see how Meternaut is allowed to act"
 PAUSE_WHY = "your role ops lets you stop work at four levels"
@@ -91,7 +91,6 @@ def hub(ctx: Ctx, *, banner: Safe | None = None) -> Response:
               paragraph(link(ctx.url("/ops/activity"), "What the AI looked at")),
               Safe("<h2>The drift check</h2>"), *_drift_section(ctx),
               *_teams_section(ctx),
-              Safe("<h2>What people answered before</h2>"), *_answers_section(ctx),
               Safe("<h2>What Meternaut can change in Azure</h2>"),
               paragraph(fmt("The app holds no standing permission to change Azure. An approved change is made with the approver's own permissions, and only this change: {acts_on}.",
                             acts_on=ctx.services.acts_on)),
@@ -181,25 +180,6 @@ def drift_run(ctx: Ctx) -> Response:
         return _too_soon(ctx, newer, _next_check(newer, ctx.now))
     run(claim.by, claim.started_at)
     return hub(ctx, banner=notice("success", "The check ran", f"Started by {claim.by}. What it found is below."))
-
-
-def _answers_section(ctx: Ctx) -> list[object]:
-    parts: list[object] = [paragraph("A developer can replay what people answered before against the thresholds that were written first, with the learning check. The file has one row for each "
-                                     "closed request: the kind of resource, the kind of request, how sure the first review was and the answer. It holds no name of a person and no name of a resource.")]
-    if ctx.services.lessons is None:
-        return parts + [paragraph("This function app cannot make the file.")]
-    return parts + [form(ctx.url("/ops/answers"), hidden("nonce", ctx.nonce("answers")), fmt('<div class="acts">{b}</div>', b=button("Download the answers")))]
-
-
-def answers_export(ctx: Ctx) -> Response:
-    """The past answers as the rows of the learning check, in JSON lines (cases/learning.py, replay_rows): typed values only, and nothing is changed."""
-    if not ctx.store.nonce_use(ctx.request.form.get("nonce", ""), ctx.principal.oid, "answers"):  # type: ignore[union-attr]
-        return message_page(ctx, 403, "This form cannot be used", "The form is out of date, was used already or has no token. No file was made.",
-                            "Open the page again and use the form there.", back=BACK, why=OPS_WHY)
-    make = ctx.services.lessons
-    if make is None:
-        return message_page(ctx, 503, "The file cannot be made here", "This function app is not set up to make it.", back=BACK, why=OPS_WHY)
-    return respond(200, make(), content_type=TEXT, headers={"Content-Disposition": 'attachment; filename="meternaut-answers.jsonl"'})
 
 
 def _runs_table(ctx: Ctx, runs: list, selected: str) -> Safe:

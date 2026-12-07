@@ -30,7 +30,7 @@ class TheOperationsPage(unittest.TestCase):
     def test_it_holds_the_switches_the_latest_runs_and_what_meternaut_may_change(self):
         self.assertEqual(self.reply.status, 200)
         self.assertEqual(self.reply.headings(1), ["Operations"])
-        self.assertEqual(self.reply.headings(2), ["The four switches", "When a change needs two people", "Latest runs", "The drift check", "What people answered before",
+        self.assertEqual(self.reply.headings(2), ["The four switches", "When a change needs two people", "Latest runs", "The drift check",
                                                   "What Meternaut can change in Azure"])
         self.assertEqual([r["Switch"] for r in self.reply.table("switches").rows], ["Everything", "Changes", "All messages", "The investigation"])
         self.assertEqual([r["State"] for r in self.reply.table("switches").rows], ["Running", "Running", "Running", "Running"])
@@ -639,35 +639,13 @@ class TheDriftCheckAtTheConsole(unittest.TestCase):
         self.assertEqual(snapshot(console.store), before)
 
 
-class ThePastAnswers(unittest.TestCase):
-    def make(self):
-        console = Console(lessons=lambda: "{}\n")
-        return console
-
-    def test_the_file_is_a_post_of_the_role_ops_with_a_token_and_changes_nothing(self):
-        console = self.make()
-        console.seed()
-        form = console.get("/ops").form("/ops/answers", has_button="Download the answers")
-        before = snapshot(console.store)
-        reply = console.submit(form)
-        self.assertEqual((reply.status, reply.text), (200, "{}\n"))
-        self.assertEqual(reply.headers["Content-Disposition"], 'attachment; filename="meternaut-answers.jsonl"')
-        self.assertTrue(reply.headers["Content-Type"].startswith("text/plain"))
-        self.assertEqual(snapshot(console.store), before)
-        for fields, oid in (({}, TINO), (form.fields, TINO), (form.fields, MAYA), (form.fields, STRANGER)):
-            with self.subTest(oid=oid, fields=fields):
-                self.assertEqual(console.post("/ops/answers", fields, oid=oid).status, 403)
-
-    def test_a_console_that_cannot_make_it_says_so(self):
+class TheOperationsPageHasNoFileOfPastAnswers(unittest.TestCase):
+    def test_the_page_offers_no_download_of_past_answers_and_the_address_is_gone(self):
         console = Console()
-        self.assertIn("This function app cannot make the file.", console.get("/ops").content)
-        self.assertEqual(console.post("/ops/answers", {"nonce": console.store.nonce_new(TINO, "answers")}).status, 503)
-
-    def test_the_page_says_what_the_file_holds_and_leaves_out_the_words_of_the_design(self):
-        text = self.make().get("/ops").content
-        self.assertIn("It holds no name of a person and no name of a resource.", text)
-        for word in ("lesson", "Lesson"):
+        text = console.get("/ops").content
+        for word in ("Download the answers", "What people answered before", "learning check"):
             self.assertNotIn(word, text)
+        self.assertEqual(console.post("/ops/answers", {"nonce": console.store.nonce_new(TINO, "answers")}).status, 404)
 
 
 if __name__ == "__main__":

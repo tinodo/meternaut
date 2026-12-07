@@ -182,6 +182,7 @@ GUARD_WORDS = {
     "too-new": "The resource is less than 7 days old.",
     "managed-group": "A platform manages the resource group.",
     "unverified": "A guard could not be read, so it counts as on.",
+    "preference": "You said that a request like this is not your policy.",
 }
 REASON_WORDS = {"still-needed": "it is still needed", "figure-wrong": "the figure is wrong", "handled": "it is already handled", "policy": "it is not our policy", "other": "another reason"}
 # What the query of each detector asserts, which code read from Azure: the one fact that says why the resource is a lead (its label and its value in the table of facts), and the same fact as the end of a

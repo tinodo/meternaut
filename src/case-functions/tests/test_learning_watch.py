@@ -1,14 +1,14 @@
-"""What the lessons change in the Watch: the verdict of the second AI and the past of a case are kept with it, and, when the hold is switched on (LEARNING_HOLD), a proposal that past requests like it
-rarely led to an approval goes to a person."""
+"""What the lessons change in the Watch: the verdict of the second AI and the past of a case are kept with it. A proposal that past requests like it rarely led to an approval is no longer held back for a
+person (the hold and the setting LEARNING_HOLD were removed on 2026-12-07, docs/proposals/34-playbook.md): the past is counted and shown, and decides nothing."""
 import unittest
+from dataclasses import replace
 
-from support import ENV
 from test_cards import BASE, NOW as CARD_NOW, ctx_for, make_advice_plan, make_case as card_case, texts
 from test_investigate import FakeFoundry, FakeToolbox, Harness, answer, finding, key_of, make_settings, metrics, resource
 from test_run_loop import Moving, estate_with, loop_for, watch
 from test_web_support import NOW as WEB_NOW, Console, make_advice, make_advice_case
 
-from cases import cards, config, letters
+from cases import cards, letters
 from cases.brief import build_brief
 from cases.models import LessonRecord
 from cases.people import Person
@@ -26,8 +26,8 @@ def lessons_for(store, approved, wrong, confidence=0.9, resource_type=THINGS, fa
 
 
 class TheCaseOfTheInvestigationKeepsWhatItLearned(unittest.TestCase):
-    def go(self, approved=0, wrong=0, hold=True):
-        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(learning_hold=hold), with_store=True)
+    def go(self, approved=0, wrong=0):
+        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(), with_store=True)
         lessons_for(h.store, approved, wrong)
         h.go()
         return h
@@ -46,37 +46,28 @@ class TheCaseOfTheInvestigationKeepsWhatItLearned(unittest.TestCase):
         case = self.go().store.case_get(key_of(resource(1)))
         self.assertEqual(case.learned["past"], {"n": 0, "approved": 0, "enough": False, "boomerangs": 0})
 
-    def test_a_proposal_that_past_requests_rarely_led_to_an_approval_is_held_for_a_person_and_says_so_in_words_of_code(self):
+    def test_a_proposal_that_past_requests_rarely_led_to_an_approval_is_not_held_back_and_the_past_is_still_kept_and_shown(self):
         h = self.go(1, 5)
         case = h.store.case_get(key_of(resource(1)))
-        self.assertEqual((case.status, case.confidence, case.recommendation), ("needs_human", 0.9, "delete"), "what the first AI said is kept")
-        self.assertEqual(case.learned["held"], "history")
-        self.assertTrue(case.objections[0].startswith("past cases like this were approved only 1 of 6 times"), case.objections)
-        (plan,) = h.store.plans_open()
-        self.assertEqual((plan.family, plan.state), ("advise", "open"), "a person still gets the request: nothing is hidden")
-        (result,) = h.of("case.result")
-        self.assertEqual(result["status"], "needs_human")
-        self.assertEqual(h.result.needs_human, 1)
-        self.assertEqual(h.result.proposed, 0)
+        self.assertEqual((case.status, case.recommendation), ("proposed", "delete"))
+        self.assertNotIn("held", case.learned)
+        self.assertEqual(case.learned["past"], {"n": 6, "approved": 1, "enough": True, "boomerangs": 0}, "the lessons are counted and shown, and decide nothing")
+        self.assertFalse(any(note.startswith("past cases like this") for note in case.objections), case.objections)
+        self.assertEqual((h.result.proposed, h.result.needs_human), (1, 0))
 
-    def test_the_brief_of_a_held_case_says_that_a_second_review_agreed_and_that_history_held_it_and_is_low(self):
+    def test_the_brief_of_an_older_case_that_history_held_is_still_read_as_it_was(self):
         h = self.go(1, 5)
-        case = h.store.case_get(key_of(resource(1)))
+        case = replace(h.store.case_get(key_of(resource(1))), status="needs_human", learned={"skeptic": "agree", "held": "history", "past": {"n": 6, "approved": 1, "enough": True, "boomerangs": 0}},
+                       objections=("past cases like this were approved only 1 of 6 times when the AI was this sure, so a person has to decide",))
         (plan,) = h.store.plans_open()
         found = build_brief(case, plan, None, (), now=h.clock(), may_answer=True)
         self.assertEqual(found.confidence.level, "Low")
-        self.assertIn("A second review agreed", found.confidence.because)
         self.assertIn("past requests like this were rarely approved, so a person has to decide", found.confidence.because.lower())
         self.assertEqual(found.past, "Of 6 past cases like this, 1 was approved.")
         self.assertNotIn("past cases like this", found.doubt.lower(), "the note of code is not a doubt of the second AI")
 
-    def test_history_that_supports_the_proposal_leaves_it_as_it_was(self):
-        for approved, wrong in ((5, 1), (4, 1), (0, 4)):
-            case = self.go(approved, wrong).store.case_get(key_of(resource(1)))
-            self.assertEqual((case.status, "held" in case.learned), ("proposed", False), (approved, wrong))
-
     def test_the_lessons_of_another_type_or_another_family_are_not_the_past_of_this_case(self):
-        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(learning_hold=True), with_store=True)
+        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(), with_store=True)
         lessons_for(h.store, 0, 8, resource_type="microsoft.other/things")
         lessons_for(h.store, 0, 8, family="delete-disk")
         h.go()
@@ -84,42 +75,9 @@ class TheCaseOfTheInvestigationKeepsWhatItLearned(unittest.TestCase):
         self.assertEqual((case.status, case.learned["past"]["n"]), ("proposed", 0))
 
     def test_a_case_without_a_store_is_decided_as_it_always_was(self):
-        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(learning_hold=True))
+        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}))
         result = h.go()
         self.assertEqual((result.cases, result.proposed), (1, 1))
-
-
-class TheHoldIsASwitchThatIsOffUntilTheCheckPasses(unittest.TestCase):
-    def go(self, **settings):
-        h = Harness(FakeFoundry(answer(finding(handles=["r1"]))), FakeToolbox([resource(1)], {"r1": metrics(MetricA=0)}), make_settings(**settings), with_store=True)
-        lessons_for(h.store, 1, 5)
-        h.go()
-        return h
-
-    def test_lessons_that_would_hold_a_proposal_leave_it_alone_while_the_switch_is_off_and_the_past_is_still_kept(self):
-        h = self.go()
-        case = h.store.case_get(key_of(resource(1)))
-        self.assertEqual((case.status, case.recommendation), ("proposed", "delete"))
-        self.assertNotIn("held", case.learned)
-        self.assertEqual(case.learned["past"], {"n": 6, "approved": 1, "enough": True, "boomerangs": 0}, "the lessons are counted and shown: only the hold is behind the switch")
-        self.assertEqual((h.result.proposed, h.result.needs_human), (1, 0))
-        self.assertFalse(any(note.startswith("past cases like this") for note in case.objections), case.objections)
-
-    def test_the_same_lessons_hold_it_when_the_switch_is_on(self):
-        case = self.go(learning_hold=True).store.case_get(key_of(resource(1)))
-        self.assertEqual((case.status, case.learned["held"]), ("needs_human", "history"))
-
-    def test_the_switch_is_off_in_the_settings_of_the_app_and_is_read_as_the_other_switches_are(self):
-        self.assertFalse(config.load(dict(ENV)).learning_hold)
-        for value in ("1", "true", "on", "yes", "ON"):
-            self.assertTrue(config.load({**ENV, "LEARNING_HOLD": value}).learning_hold, value)
-        for value in ("0", "false", "off", "no", ""):
-            self.assertFalse(config.load({**ENV, "LEARNING_HOLD": value}).learning_hold, value)
-        with self.assertRaises(config.ConfigError) as raised:
-            config.load({**ENV, "LEARNING_HOLD": "maybe"})
-        self.assertIn("LEARNING_HOLD is on or off", str(raised.exception))
-        self.assertNotIn("LEARNING_HOLD", config.REQUIRED)
-        self.assertEqual(config.LEARNING_HOLD, "LEARNING_HOLD")
 
 
 class TheOlderPathKeepsItToo(unittest.TestCase):

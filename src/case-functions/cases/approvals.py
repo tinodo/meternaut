@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import Callable, Collection, Mapping, Sequence
 
-from . import brief, proposals, switches, twopeople
+from . import brief, playbook, proposals, switches, twopeople
 from .brief import NO_FIGURE, NOT_ASKED, UNCONFIRMED, UNMEASURED, UNPRICED, stated_saving, why_not_ask  # noqa: F401  (the rule of asking is in the brief, which the pages read too: this applies it, and others import it from here)
 from .detectors import ADVISOR, Lead
 from .families import digest as plan_digest
@@ -289,6 +289,8 @@ class Approvals:
             plan = _plan_with(plan, state="declined", **_answered(plan, now))
             self.store.plan_put(plan)
             self._set_case(plan.case_id, "declined")
+            if record.reason == "policy":
+                self._prefer(plan, principal, now)
             return DecideResult(True, "declined", "Declined.", plan)
         if decision == "approve":  # only the answer of an advise plan gets here: worth acting on, and nothing is changed in Azure
             plan = _plan_with(plan, state="consumed")
@@ -302,6 +304,18 @@ class Approvals:
         self.store.plan_put(plan)
         self._set_case(plan.case_id, "needs_human")
         return DecideResult(True, "not_mine", "Recorded: this resource is not yours.", plan)
+
+    def _prefer(self, plan: PlanRecord, principal: Principal, now: dt.datetime) -> None:
+        """What a decline as "it is not our policy" says about the owner and not about the finding (docs/proposals/34-playbook.md): the scope of the request (`playbook.scope_of`) is kept as a preference, with one
+        more answer counted, and the investigation holds back what it covers (the guard `preference`) until the owner deletes the preference on the page of what Meternaut has learned. It lowers no pattern. A store
+        that cannot be read or written keeps the answer, which stands, and not the preference."""
+        try:
+            case = self.store.case_get(plan.case_id)
+            scope = playbook.scope_of(case.detector if case is not None else "", (case.resource_type if case is not None else "") or "")
+            if scope:
+                self.store.policy_put(playbook.policy_for(self.store.policies_all(), scope, clean_text(principal.name, 80), stamp(now)))
+        except StoreError:
+            pass
 
     def _ladder(self, plan: PlanRecord, kind: str, principal: Principal, now: dt.datetime) -> None:
         """Keeps a put-off ("later") or a pass-on ("not mine") of a person for the ladder of the request (cases/escalation.py): the ladder reads it, and the page shows it."""

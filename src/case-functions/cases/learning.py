@@ -10,37 +10,31 @@ What is made of the lessons, all of it by code and all of it explainable:
 * `past_of` counts the lessons of one (resource type, family): how many requests people answered, how many said yes, why the others declined, how the saving that was measured compares with
   the one that was predicted, how many changes were undone within weeks. `digest_of` keeps four numbers and a flag of that in the case, and the brief writes the one line from it
   (brief.past_line), and says nothing below MIN_ANSWERED: with no history there is nothing to say.
-* `calibrated_confidence` says what past outcomes support for a confidence that the first AI stated: the share of the labelled outcomes in the same band (BANDS) that were approved, when
-  there are at least MIN_BAND of them. `hold` uses it in one way only: a proposal whose stated confidence is at or above the gate and whose calibrated confidence is below it goes to a person
-  as a finding that needs one. Learning only ever makes a finding weaker: a calibrated confidence above the stated one changes nothing. The Watch calls `hold` only when LEARNING_HOLD is on,
-  and it is off: the first run of tools/learning-check.py missed two of its thresholds (docs/proposals/15-learning.md), and what is not shown to help is not switched on.
 * `sync` is the sweep that the timer of the loop runs: it writes the lesson of every plan that has ended, adds the measured saving when the verifier has read the cost lines, and, for a
   change that was made on a resource that Meternaut did not plant, looks in the Activity Log for the resource made again (a boomerang). It then weighs the answers about one resource against
-  each other (`superseded_ids`): when a person answered the same finding the other way later, the older answer is released and no longer counts for the calibration, so that the hold follows
-  a change of mind; an older answer that the newer one agrees with is kept.
-* `replay_rows` turns the lessons into the rows of tools/learning-check.py, so that the check can be made on real requests (the console gives them as a file); nothing in a row names a
-  person or a resource.
+  each other (`superseded_ids`): when a person answered the same finding the other way later, the older answer is released and no longer counts, so that what is counted follows a change of
+  mind; an older answer that the newer one agrees with is kept. Last it counts what became of the requests that each pattern of the Playbook led to (`_patterns`, cases/playbook.py outcomes),
+  sends an active pattern that has gone wrong back to the owner and stops one that nobody used for 90 days.
 * `OpenQuestions` says which earlier findings are still open questions: the case of the investigation is `needs_human` or `proposed`, and either no request to a person is open for the resource
   or the first AI was not sure enough, and no person answered lately or marked the resource do-not-touch. The Watch takes such a resource up again at once when the Investigator cites it again
   (investigate._judged_lately), so that an open question comes back with the tools until it is decision-ready or dropped. The Investigator is not given the list (the tool `recall_open_questions` was removed on 2026-12-07 after it was called 0 times in 422 calls); the Study reads it for the kinds that it studies.
 
-The starting values below were written before anything was measured, and tools/learning-check.py holds them against evaluation/learning-thresholds.json: on its first run, on the invented replay set,
-updated memory held back 7 of the 9 proposals that people declined as wrong, and also 9 of the 23 that they approved, and the calibration error fell by 0.017 where 0.02 was asked.
+The confidence calibration and the hold that it drove (`LEARNING_HOLD`) were removed on 2026-12-07 with the check that held them against thresholds (docs/proposals/34-playbook.md): the claim that
+they improve proposals was not shown, and what is not shown to help is not kept.
 """
 from __future__ import annotations
 
 import datetime as dt
-import json
 import logging
 import math
 import re
 from dataclasses import dataclass, replace
-from typing import Callable, Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
-from . import ownership
+from . import ownership, playbook
 from .approvals import ADVICE_QUIET_DAYS
 from .brief import past_line, says_nothing, taken_back, why_not_ask  # noqa: F401  (the one line of the brief is written there: the brief imports nothing but the records)
-from .decide import PROPOSE_CONFIDENCE, Decision
+from .decide import PROPOSE_CONFIDENCE
 from .memory_store import parse, stamp
 from .models import ADVISE, DECLINE_REASONS, HELD, ActionRecord, CaseRecord, LessonRecord, PlanRecord, Store, StoreError
 
@@ -48,13 +42,8 @@ LOG = logging.getLogger("meternaut.learning")
 
 # A line of the brief shows numbers only when at least this many requests of the kind were answered by a person; below it, the brief says nothing of the past.
 MIN_ANSWERED = 3
-# A confidence is corrected only when at least this many labelled outcomes lie in its band.
-MIN_BAND = 5
 # "Savings came in at ..." is said only when at least this many changes have a measured saving.
 MIN_MEASURED = 2
-# The bands of a stated confidence (low edge included, high edge excluded): below the gate of a proposal, from the gate to the confidence that the brief calls high, and above it.
-BANDS = ((0.0, PROPOSE_CONFIDENCE), (PROPOSE_CONFIDENCE, 0.85), (0.85, 1.0 + 1e-9))
-BAND_NAMES = ("below 0.7", "0.7 to 0.85", "0.85 and up")
 # A decline for one of these reasons says that the finding was wrong; the others ("handled", "other", none) say nothing about it, and neither do "not mine" and a request nobody answered.
 WRONG_REASONS = ("still-needed", "figure-wrong")
 # A change that is undone within this many days is a boomerang.
@@ -224,7 +213,7 @@ def lesson_of(plan: PlanRecord, case: CaseRecord | None, decisions: Sequence, ac
         measured_usd_month=measured if measured is not None else (previous.measured_usd_month if previous else None),
         measured_at=previous.measured_at if previous and previous.measured_at else (stamp(now) if measured is not None else ""),
         boomerang=bool(previous and previous.boomerang), boomerang_checked_at=previous.boomerang_checked_at if previous else "", updated_at=stamp(now),
-        superseded=bool(previous and previous.superseded))  # a later answer's doing, which `sync` weighs again after every sweep
+        superseded=bool(previous and previous.superseded), pattern=playbook.pattern_of(learned))  # a later answer's doing, which `sync` weighs again after every sweep
 
 
 def _same(a: LessonRecord, b: LessonRecord | None) -> bool:
@@ -280,23 +269,7 @@ def digest_of(past: Past) -> dict:
     return found
 
 
-# -- calibration --------------------------------------------------------------------------------------------------------------------------------------
-
-@dataclass(frozen=True)
-class Calibrated:
-    """What past outcomes support for a stated confidence: the share of the labelled outcomes in its band that were approved, and how many there were."""
-
-    rate: float
-    cases: int
-    band: str
-
-
-def band_of(confidence: object) -> int | None:
-    value = _number(confidence)
-    if value is None or not 0.0 <= value <= 1.0:
-        return None
-    return next(index for index, (low, high) in enumerate(BANDS) if low <= value < high)
-
+# -- a change of mind --------------------------------------------------------------------------------------------------------------------------------------
 
 def answer_label(lesson: LessonRecord) -> bool | None:
     """Whether a closed request says that the finding was right (approved) or wrong (declined as still needed, or with a wrong figure); None for everything else. What the person
@@ -306,12 +279,6 @@ def answer_label(lesson: LessonRecord) -> bool | None:
     if lesson.answer == "decline" and lesson.reason in WRONG_REASONS:
         return False
     return None
-
-
-def label_of(lesson: LessonRecord) -> bool | None:
-    """What a closed request says for the calibration: its answer's label, unless a later answer about the same resource contradicts it (`superseded`): a person who changed their mind
-    has the last word, and what they said before no longer counts."""
-    return None if lesson.superseded else answer_label(lesson)
 
 
 def superseded_ids(entries: Iterable[tuple[str, LessonRecord]]) -> set[str]:
@@ -329,45 +296,6 @@ def superseded_ids(entries: Iterable[tuple[str, LessonRecord]]) -> set[str]:
         newest = found[-1][2]
         released.update(lesson_id for _, lesson_id, label in found[:-1] if label != newest)
     return released
-
-
-def calibrated_confidence(stated: object, lessons: Iterable[LessonRecord]) -> Calibrated | None:
-    """What the lessons support for a confidence that the first AI stated, or None (the lessons are too few to correct anything, and nothing is held back) when fewer than MIN_BAND labelled outcomes lie in the
-    band of the stated one. `lessons` are those of one resource type and family. It is a bucket correction: no model, no curve, one count divided by another."""
-    band = band_of(stated)
-    if band is None:
-        return None
-    labelled = [label_of(lesson) for lesson in lessons if lesson.confidence is not None and band_of(lesson.confidence) == band]
-    labelled = [label for label in labelled if label is not None]
-    if len(labelled) < MIN_BAND:
-        return None
-    return Calibrated(round(sum(1 for label in labelled if label) / len(labelled), 2), len(labelled), BAND_NAMES[band])
-
-
-def holds(stated: object, calibrated: Calibrated | None, gate: float = PROPOSE_CONFIDENCE) -> bool:
-    """Whether what the lessons support holds a proposal back: the stated confidence is at the gate or above it, and the calibrated one is below. Never the other way round."""
-    value = _number(stated)
-    return calibrated is not None and value is not None and value >= gate > calibrated.rate
-
-
-def hold(store: Store | None, resource_type: str, family: str, stated: object, outcome: Decision) -> tuple[Decision, bool]:
-    """The decision of a case, held back for a person when the lessons say that proposals like this are rarely approved. The note that says why is the first objection and is code's, not the
-    second AI's. Reading the store may fail: a case is then decided as it was."""
-    if store is None or outcome.status != "proposed":
-        return outcome, False
-    try:
-        calibrated = calibrated_confidence(stated, [lesson for lesson in store.lessons_of(resource_type) if lesson.family == family])
-    except StoreError:
-        return outcome, False
-    if not holds(stated, calibrated):
-        return outcome, False
-    assert calibrated is not None
-    share = round(calibrated.rate * calibrated.cases)
-    note = f"{NOTE_PREFIX} were approved only {share} of {calibrated.cases} times when the AI was this sure, so a person has to decide"
-    return replace(outcome, status="needs_human", objections=(note, *outcome.objections)), True
-
-
-NOTE_PREFIX = "past cases like this"
 
 
 def remember(store: Store | None, case: CaseRecord, plan: PlanRecord, **more: object) -> CaseRecord:
@@ -389,68 +317,6 @@ def remember(store: Store | None, case: CaseRecord, plan: PlanRecord, **more: ob
     except StoreError as error:
         LOG.warning("learning: the past of a case could not be kept (%s)", type(error).__name__)
         return case
-
-
-# -- the replay of real requests ----------------------------------------------------------------------------------------------------------------------
-
-REPLAY_ROWS = 400  # the most rows that tools/learning-check.py takes in one file (its MAX_ROWS): the newest lessons are the ones that are exported
-REPLAY_MAX_DAY = 3650  # and the most days that it takes between the first request and the last answer
-
-
-def replay_rows(store: Store, limit: int = REPLAY_ROWS) -> list[dict]:
-    """The closed requests as the rows that `tools/learning-check.py` replays (its `--cases` file), so that the check can be made on real requests. It only reads the store.
-
-    A row is `id, type, family, stated, answer, reason, opened, closed` as the tool defines them: the days are counted from the first request that is exported, and a request that was
-    answered in the day that it opened closed the next day (an answer is never taken to come earlier than it did, so that it teaches no judgement that came before it). Every id is a
-    number of this file, and `subject` is another: the requests about one resource and one family share it, so that the replay can weigh a later answer against an earlier one (superseded_ids);
-    it names no resource. A lesson that the tool would refuse (no stated confidence, a type that is not one, a family that is not known, a time that cannot be read or is too far away) is
-    left out, and the rows are in the order in which the requests closed. Nothing of a person or of an estate is in them."""
-    from .families import registry  # imported here: the registry loads the families
-
-    families = {*registry.names(), ADVISE}
-    usable: list[tuple[LessonRecord, dt.datetime, dt.datetime]] = []
-    for lesson in store.lessons_recent(limit):
-        stated = _number(lesson.confidence)
-        if stated is None or not 0.0 <= stated <= 1.0 or lesson.resource_type == "other" or type_word(lesson.resource_type) != lesson.resource_type or lesson.family not in families:
-            continue
-        try:
-            usable.append((lesson, parse(lesson.opened_at), parse(lesson.closed_at)))
-        except ValueError:
-            continue
-    if not usable:
-        return []
-    start = min(opened for _, opened, _ in usable).date()
-    subjects: dict[str, str] = {}
-    rows: list[dict] = []
-    for lesson, opened, closed in sorted(usable, key=lambda item: (item[2], item[0].lesson_id)):
-        first = (opened.date() - start).days
-        last = max((closed.date() - start).days, first + 1)
-        if last > REPLAY_MAX_DAY:
-            continue
-        row: dict = {"id": f"l{len(rows) + 1:03d}", "type": lesson.resource_type, "family": lesson.family, "stated": float(lesson.confidence), "answer": lesson.answer,  # type: ignore[arg-type]
-                     "reason": lesson.reason if lesson.answer == "decline" and lesson.reason in DECLINE_REASONS else "", "opened": first, "closed": last}
-        key = _subject_of(store, lesson)
-        if key:
-            row["subject"] = subjects.setdefault(key, f"s{len(subjects) + 1}")
-        rows.append(row)
-    return rows
-
-
-def _subject_of(store: Store, lesson: LessonRecord) -> str:
-    """What the answers about one resource have in common: the resource and the family of the plan. Only an answer that says whether the finding was right has one, and a plan that is gone
-    or cannot be read has none."""
-    if answer_label(lesson) is None:
-        return ""
-    try:
-        plan = store.plan_get(lesson.lesson_id)
-    except StoreError:
-        return ""
-    return f"{plan.resource_id.lower()}|{plan.family}" if plan is not None and plan.resource_id else ""
-
-
-def replay_text(store: Store, limit: int = REPLAY_ROWS) -> str:
-    """The rows of replay_rows as JSON lines, one row on each line: the file that `tools/learning-check.py --real --cases FILE` reads."""
-    return "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in replay_rows(store, limit))
 
 
 # -- the sweep ----------------------------------------------------------------------------------------------------------------------------------------
@@ -500,10 +366,26 @@ def _weigh(store: Store, plans: Sequence[PlanRecord], known: dict[str, LessonRec
     return changed
 
 
+def _patterns(store: Store, now: dt.datetime) -> int:
+    """Brings what became of the requests that each pattern led to up to date from the lessons (`playbook.outcomes`), sends back to the owner an active pattern that has gone wrong (`playbook.review`: it is
+    checked on the estate again, with the reason) and stops one that nobody used for too long (`playbook.expired`). Only a pattern that led to a request can have a lesson. Returns how many patterns changed."""
+    changed, stamped = 0, stamp(now)
+    for pattern in store.patterns_all():
+        found = pattern
+        if pattern.requests:
+            found = playbook.outcomes(found, store.lessons_of(pattern.kind), stamped)
+        found = playbook.review(found, stamped) or found
+        found = playbook.expired(found, stamped) or found
+        if found != pattern:
+            store.pattern_put(found)
+            changed += 1
+    return changed
+
+
 def sync(store: Store, now: dt.datetime, *, arm: object | None = None, limit: int = SYNC_PLANS) -> int:
     """Writes the lesson of every plan that has ended and has none, and brings the lessons that are not complete up to date (the measured saving, the look for a boomerang), then weighs the
-    answers about one resource against each other (a person who changed their mind has the last word: `_weigh`). Returns how many lessons were written or changed. It never raises: a
-    store that fails ends the sweep, and the next one goes on."""
+    answers about one resource against each other (a person who changed their mind has the last word: `_weigh`), and counts what became of the requests of each pattern (`_patterns`). Returns how many
+    lessons and patterns were written or changed. It never raises: a store that fails ends the sweep, and the next one goes on."""
     written = reads = 0
     try:
         known = {lesson.lesson_id: lesson for lesson in store.lessons_recent(SYNC_LESSONS)}
@@ -527,6 +409,7 @@ def sync(store: Store, now: dt.datetime, *, arm: object | None = None, limit: in
                 known[plan.plan_id] = lesson
                 written += 1
         written += _weigh(store, plans, known, now)
+        written += _patterns(store, now)
     except StoreError as error:
         LOG.warning("learning: the lessons could not be brought up to date (%s)", type(error).__name__)
     except Exception as error:  # noqa: BLE001 (a sweep of the timer never stops the timer)
