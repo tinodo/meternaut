@@ -1,6 +1,6 @@
 # The Playbook: what an AI found, kept as a pattern that code checks and the owner decides — a decision record
 
-**Status: decided on 2026-12-07. Part 1 is built, deployed and was read on the live pages that day: the records, the page "What Meternaut has learned" and Azure Advisor's list against Meternaut's findings. Part 2 was released the same day and ran twice on the real estate: with the first form (Investigator version 19) the AI stated no rule; with the form that shows the rule (version 20) it stated 7, and code kept 3 as patterns (see "Part 2: what the second real run showed"). None is in use. Part 3b, which applies a pattern that the owner put in use, is built and tested against fakes; no pattern has been put in use yet.**
+**Status: decided on 2026-12-07. Part 1 is built, deployed and was read on the live pages that day: the records, the page "What Meternaut has learned" and Azure Advisor's list against Meternaut's findings. Part 2 was released the same day and ran twice on the real estate: with the first form (Investigator version 19) the AI stated no rule; with the form that shows the rule (version 20) it stated 7, and code kept 3 as patterns (see "Part 2: what the second real run showed"). With the wording of the field `on` changed (version 21) no rule was dropped as invalid and code kept 3, so five patterns exist (see "Part 2: what the third real run showed"). None is in use. Part 3b, which applies a pattern that the owner put in use, is built and tested against fakes; no pattern has been put in use yet.**
 
 ## What was asked
 
@@ -103,6 +103,19 @@ None is confirmed by an independent check, and none is in use. The rule for priv
 
 The cap of 60 places: 6 findings opened cases. One of them is a group of 60 resources that only asks for a look, of which 51 were left after the guards and 9 more were beyond the cap; a second such group, of 48 resources, got no place. The findings of a few resources and the one with a change took theirs first (`_place_order`).
 
+### Part 2: what the third real run showed
+
+After the release with the wording `"on":"<the word property or the word metric>"` (Investigator version 21; the Skeptic stayed at version 10), the replay of the two planted cases (`foundry-evals`) wrote `metric sessions total over 30 days eq 0` for the idle one and `property scaleUnits gt 1; metric sessions max over 30 days le 3` for the other: the property is written under the word `property`. The real run (`cases-run` on 2026-12-07, 21:23 to 21:48 local time, about $1.8 by the estimate of the page) took 785 seconds in the investigation: 8 parts, 16 tool calls and 366,290 tokens, 12 findings, 6 kept and 10 cases opened. Part 4 got no answer (the service answered HTTP 500) and part 6 had no resource of its kinds listed; the other parts went on. Eight of the ten cases made no request because no saving was priced from the bill, and one because the second review did not agree. No rule was dropped as invalid. Code kept 3 patterns, one that it knew already and two new, replayed 4 patterns and recorded 148 resources that the run assessed. The log of the run holds only the resource group and the region of the names and ids that were checked for.
+
+The two new patterns are the first with a condition on a property, and each was checked on the estate by the replay:
+
+| Kind | When | Proposal | Fits |
+| --- | --- | --- | --- |
+| Virtual network gateway | the highest value of the bandwidth metric over 30 days is at most 2,285,807 and the tier of its SKU is VpnGw1AZ | a person looks | 1 of the 1 |
+| `microsoft.app/agents` | the number of managed resources in its knowledge graph configuration is above 0 and its power state is Running | a person looks | 1 of the 1 |
+
+Five patterns exist (these two and the three above). None is confirmed by an independent check or in use. Five leads about resources that Azure Advisor also names were held by Advisor's case, which says that both found them.
+
 ## Part 3a: what is built
 
 Code only: no instruction, tool or lock changed, so no agent has a new version.
@@ -132,15 +145,15 @@ Code only: no instruction, tool or lock changed, so no agent has a new version. 
 | Part | State |
 | --- | --- |
 | 1. The records, the page and Azure Advisor's list against Meternaut | Built, tested against fakes and deployed. The pages were read live on 2026-12-07. |
-| 2. What the AI states, and what each run is given | Released on 2026-12-07 and run twice. With the rule in the form of the answer the second run stated 7 rules, and code kept 3 as patterns (the other 4 were not valid conditions; the form was changed for that). |
-| 3a. What became of the requests, the preference, rule 30 (c) and what went | Built and tested against fakes. Not run on the estate: no pattern is in use, and no request led from one has been answered. |
+| 2. What the AI states, and what each run is given | Released on 2026-12-07 and run three times. With the rule in the form of the answer the second run stated 7 rules, and code kept 3 as patterns (the other 4 were not valid conditions; the form was changed for that). The third run, with the changed form, dropped none as invalid and kept 3, so five patterns exist. |
+| 3a. What became of the requests, the preference, rule 30 (c) and what went | Built and deployed on 2026-12-07; the third run ran with it. No pattern is in use and no request that led from a pattern has been answered, so no count of outcomes, no preference and no guard of this part has been shown on the estate. |
 | 3b. Applying a pattern that is in use, and the Azure Advisor confirmation | Built and tested against fakes. Not run on the estate: no pattern is in use. A change by hand is not counted as a confirmation. |
 
 ## What is not proved
 
-- That an AI states a pattern that code can check. The second run, with the form that shows the rule, stated 7 and code kept 3; the wording of `on` that is meant to keep the other 4 has not run.
+- That an AI states a pattern that code can check. The second run, with the form that shows the rule, stated 7 and code kept 3. After the wording of `on` changed, the third run dropped none as invalid and kept 3, two of them new. Three runs are too few to say how often a rule is valid.
 - That the second review states `missing` words, and that they point at what would settle a finding.
-- That a pattern that fits the resource that it came from fits other resources of the kind. That is what the replay counts: 1 of 2, 98 of 98 and 3 of 3 for the three patterns, which says how many resources it was checked on and not whether they are waste. A replay reads a measurement only for the resources that its run measured, so a pattern with a measurement in it is counted on a part of the kind and says how many.
+- That a pattern that fits the resource that it came from fits other resources of the kind. That is what the replay counts: 1 of 2, 98 of 98 and 3 of 3 for the first three patterns and 1 of 1 for each of the two that came later, which says how many resources it was checked on and not whether they are waste. A replay reads a measurement only for the resources that its run measured, so a pattern with a measurement in it is counted on a part of the kind and says how many.
 - That what a pattern in use finds is worth a person's time. It is applied to what the run measured, with no second review, and what people answer to the requests that it leads to is what counts it. No pattern has been in use.
 - That a replay fits the time of a real run: it adds one query of Resource Graph for each kind that no beat listed, and it starts only with 60 seconds left.
 - That 80 percent of the planted resources is the right bar. It was written before any measurement, and nothing was measured.
