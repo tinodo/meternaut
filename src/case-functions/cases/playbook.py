@@ -46,7 +46,6 @@ HASH = re.compile(r"[0-9a-f]{12}")
 # The bars that a pattern has to pass to count as learned, written before any pattern was measured (2026-12-07): the share of the planted resources of its kind that it fits, when it has met any. A pattern that
 # met none is not failed by them, and is not counted as passed: the page says that it has no planted resource to be measured on.
 BAR_FIXTURE_RECALL = 0.8
-RUNS_AS_CODE = False  # whether code runs a pattern that the owner put in use (part 3b of docs/proposals/34-playbook.md). False until a runner exists: the page offers no button for what nothing does
 USD_PER_MILLION_TOKENS = 5.0  # what the AI costs for a million tokens, about: the estimate that the scoreboard shows for a run (its tokens are counted, the price is not read)
 
 OP_WORDS = {"lt": "is below", "le": "is at most", "gt": "is above", "ge": "is at least", "eq": "equals", "ne": "does not equal"}
@@ -236,6 +235,11 @@ def confirmed_by(pattern: PatternRecord, how: str, now: str) -> PatternRecord:
 
 def used(pattern: PatternRecord, now: str) -> PatternRecord:
     return replace(pattern, used_at=now)
+
+
+def applied(pattern: PatternRecord, found: int, now: str) -> PatternRecord:
+    """The pattern after a run applied it as code: how many resources it found in that run (the latest run replaces the count of the one before it) and the day, which is also the day that it was last used."""
+    return replace(pattern, applied=max(0, found), applied_at=now, used_at=now, updated_at=now)
 
 
 def activate(pattern: PatternRecord, who: str, now: str) -> PatternRecord | None:

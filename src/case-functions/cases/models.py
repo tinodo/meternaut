@@ -577,6 +577,8 @@ class PatternRecord(Record):
     predicted_usd_month: float | None = None
     measured_usd_month: float | None = None
     used_at: str = ""  # when a run last pushed it to the Investigator or ran it as code
+    applied: int = 0  # the resources that code found by it in the latest run that applied it as code (the latest replaces the earlier count), and the day of that run
+    applied_at: str = ""
 
 
 @dataclass(frozen=True)

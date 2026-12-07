@@ -23,12 +23,12 @@ PATTERN_ID = re.compile(r"[0-9a-f]{12}")
 POLICY_ID = re.compile(r"[0-9a-f]{12}")
 WORDS = (
     "Pattern: a set of conditions on the properties and the measurements of the resources of one kind, stated by an AI with a finding.",
-    "Proposed: an AI stated it. Checked on the estate: code counted the resources that fit it. In use: you said that it runs as code. "
+    "Proposed: an AI stated it. Checked on the estate: code counted the resources that fit it. In use: you said that it runs as code, so that in every run code checks the resources of its kind that the run measured "
+    "against it and opens a case for those that meet it, and no AI judges those cases. "
     f"Stopped: you stopped it, or it was not in use and nothing changed for {playbook.EXPIRE_DAYS} days.",
     f"Learned: an AI stated it, it is in use and it fits at least {round(playbook.BAR_FIXTURE_RECALL * 100)} percent of the planted resources of its kind that it met.",
     "Given: a check that a person wrote. The scoreboard does not count it as learned.",
 )
-NOT_BUILT = "No code runs a pattern yet, so none can be put in use."
 GIVEN_SKIP = ("advisor-cost", "investigation")  # the two detectors of the records that are not checks of the app's own
 GAP_HEADERS = ["Kind of resource", "Advisor names", "Meternaut found it too", "Meternaut did not", "Advisor's estimate for those that Meternaut did not"]
 GAP_LEAD = ("Azure Advisor's cost recommendations about one resource, by kind of resource, and whether a finding that Meternaut made itself is about the same resource. "
@@ -43,8 +43,7 @@ def _board(ctx: Ctx, patterns: list[PatternRecord], cases: list) -> Safe:
     given = sum(1 for name in words.DETECTOR if name not in GIVEN_SKIP)
     board: Scoreboard = playbook.scoreboard(patterns, observations, runs, given, (len(items), len(found)), stamp(ctx.now))
     verdicts = ", ".join(f"{word} {count}" for word, count in board.verdicts if count) or "none yet"
-    states = (f"{board.in_use} in use, {board.waiting} waiting for you, {board.stopped} stopped." if playbook.RUNS_AS_CODE
-              else f"No pattern runs as code yet: that is not built. {board.waiting} checked on the estate or proposed, {board.stopped} stopped.")
+    states = f"{board.in_use} in use, {board.waiting} waiting for you, {board.stopped} stopped."
     return kpis(
         kpi("Learned patterns", str(board.learned), "", f"{states} {board.confirmed} confirmed by an independent check.", good=bool(board.learned)),
         kpi("Advisor items that Meternaut's own checks found", f"{board.advisor_found} of {board.advisor_items}", "", "Items about one resource. A purchase is about a subscription and is not counted."),
@@ -128,10 +127,8 @@ def _actions(ctx: Ctx, pattern: PatternRecord, nonce: str) -> Safe:
     base = (hidden("pattern", pattern.pattern_id), hidden("nonce", nonce))
     if pattern.status == "active":
         use = form(ctx.url("/ops/learned/stop"), *base, fmt('<div class="acts">{b}</div>', b=button("Stop using this pattern", kind="secondary")))
-    elif playbook.RUNS_AS_CODE:
-        use = form(ctx.url("/ops/learned/use"), *base, fmt('<div class="acts">{b}</div>', b=button("Use this pattern", kind="primary")))
     else:
-        use = fmt('<p class="muted">{text}</p>', text=NOT_BUILT)
+        use = form(ctx.url("/ops/learned/use"), *base, fmt('<div class="acts">{b}</div>', b=button("Use this pattern", kind="primary")))
     delete = form(ctx.url("/ops/learned/delete"), *base, fmt('<div class="acts">{b}</div>', b=button("Delete this pattern", kind="destroy")))
     return join([use, delete])
 
@@ -144,7 +141,8 @@ def _pattern_rows(ctx: Ctx, patterns: list[PatternRecord], nonce: str) -> list[l
                     when=ctx.when(p.proposed_at, "at a time that is not recorded"))
         evidence = fmt('{checked}<br><span class="muted">{confirmed}</span>', checked=_checked_text(p), confirmed=_confirmed_text(p))
         outcome = fmt('{requests}<br><span class="muted">{saving}</span>', requests=_requests_text(p), saving=_saving_text(p))
-        used = fmt("{when}", when=ctx.when(p.used_at, "Not used yet"))
+        used = fmt("{when}{applied}", when=ctx.when(p.used_at, "Not used yet"),
+                   applied=fmt('<br><span class="muted">Code applied it and found {n}.</span>', n=counted(p.applied, "resource")) if p.applied_at else "")
         rows.append([what, state, evidence, outcome, used, _actions(ctx, p, nonce)])
     return rows
 
@@ -179,7 +177,7 @@ def learned_page(ctx: Ctx, *, banner: Safe | None = None, status: int = 200) -> 
     parts: list[object] = [head("What Meternaut has learned", LEAD)]
     if banner is not None:
         parts.append(banner)
-    parts += [_board(ctx, patterns, cases), details("What the words on this page mean", *WORDS, *(() if playbook.RUNS_AS_CODE else (NOT_BUILT,))), Safe("<h2>What the AI found, as patterns</h2>")]
+    parts += [_board(ctx, patterns, cases), details("What the words on this page mean", *WORDS), Safe("<h2>What the AI found, as patterns</h2>")]
     if not ok:
         parts.append(notice("error", "The patterns cannot be read", "The patterns cannot be read now."))
     elif not patterns:
@@ -220,8 +218,6 @@ def pattern_use(ctx: Ctx) -> Response:
     ident, refused = _acting(ctx, "pattern", PATTERN_ID)
     if refused is not None:
         return refused
-    if not playbook.RUNS_AS_CODE:
-        return _refuse(ctx, 409, "No pattern can be put in use yet", NOT_BUILT)
     pattern, ok = read(lambda: ctx.store.pattern_get(ident), None)
     if pattern is None:
         return _refuse(ctx, 404 if ok else 503, "The pattern was not found" if ok else "The pattern cannot be read", "No pattern has this id." if ok else "The store did not answer.")

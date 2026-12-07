@@ -164,8 +164,9 @@ def entry_of(finding: "Finding", names: frozenset[str]) -> dict:
     """One finding as the record keeps it; a dropped one says how many resources the AI listed."""
     kept = finding.reason is None
     verdict = finding.verdict
-    entry = {"n": finding.number, "basis": finding.basis, "proposal": finding.proposal, "sure": finding.confidence if finding.basis else None,
-             "resources": len(finding.items) if kept else finding.claimed, "says": plain(finding.summary, agents.MAX_SUMMARY, names),
+    entry = {"n": finding.number, "basis": finding.basis, "proposal": finding.proposal, "sure": finding.confidence if finding.basis and not finding.settled else None,
+             "by": "pattern" if finding.settled else "",
+             "resources": len(finding.items) if kept else finding.claimed, "says": plain(finding.summary, agents.MAX_SUMMARY if not finding.settled else 600, names),
              "verdict": verdict.verdict if verdict else "", "doubts": [plain(o, DOUBT, names) for o in (verdict.objections if verdict else ())[:MAX_DOUBTS]], "kept": kept,
              "left": {name: count for name in LEFT if (count := getattr(finding, name))}, "fates": dict(finding.fates),
              "note": plain(finding.note or ("" if finding.basis else finding.reason), NOTE, names)}

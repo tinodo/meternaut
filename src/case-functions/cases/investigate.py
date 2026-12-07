@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Iterable, Mapping
 
-from . import activity, agents, beats, capability, decide, guards, impact, learning, playbook, pricing, proposals, ranges, replay, restore, roles, upkeep, wiring
+from . import activity, agents, beats, capability, decide, guards, impact, learning, patternrun, playbook, pricing, proposals, ranges, replay, restore, roles, upkeep, wiring
 from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
@@ -93,6 +93,7 @@ DETAIL = ((SKEPTIC_METRICS, FULL, True, True), (SKEPTIC_METRICS, FULL, True, Fal
           (1, LEAST, False, False))
 
 NO_VERDICT = "no verdict for this finding"
+PATTERN_STEP = "a pattern that was put in use found it; no AI looked at it in this run"  # the step of a case that a pattern in use made (Finding.settled)
 NOT_SHOWN = "this resource was not shown to the Skeptic"
 
 
@@ -155,7 +156,8 @@ class Finding:
     beat: int = 1  # the beat of the investigation whose session wrote it (cases/beats.py)
     rule: tuple[dict, ...] | None = None  # the rule that the Investigator stated (cases/playbook.py parse_conditions), and after `_rule_fits` only a rule that every resource of the finding meets by what the tools showed
     rule_note: str = ""  # why a rule that was stated was dropped, for the notes of the run
-    pattern: str = ""  # the id of the pattern that the rule was kept as (`_keep_patterns`)
+    pattern: str = ""  # the id of the pattern that the rule was kept as (`_keep_patterns`), or of the pattern that found the finding when `settled`
+    settled: bool = False  # a pattern that the owner put in use found it, and no AI judged it (cases/patternrun.py)
 
     @property
     def total_differs(self) -> int:
@@ -664,6 +666,39 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
         note(f"the replay of the patterns could not be kept ({clean_text(error, 80)})")
         return 0
     return sum(1 for pattern in changed if pattern.replays > patterns[pattern.pattern_id].replays)
+
+
+def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], taken: set[str], holders: dict[str, Finding], note: Callable[[str], None]) -> int:
+    """Applies the patterns that the owner put in use over what the beats measured (cases/patternrun.py): one finding for each that found something, made as the Investigator's are (`parse_finding`, `_verify`,
+    `_hold_delete`) and marked `settled`: no AI judges it, and a person is asked about it as about any finding that no second review agreed with. The patterns are read from the store now and not at the start of the
+    run, so that a pattern that the owner stopped while the beats ran is not applied. A resource that a finding of an AI has already is left to that finding. A store that cannot be read applies none, and says so.
+    Returns how many findings it made."""
+    ex = s.extras
+    if ex is None:
+        return 0
+    try:
+        stored = ex.store.patterns_all()
+    except StoreError as error:
+        note(f"the patterns that are in use could not be read, so none was applied ({clean_text(error, 80)})")
+        return 0
+    now, made = stamp(s.clock()), 0
+    for applied in patternrun.run(toolbox, stored):
+        finding, handles, entries = parse_finding(len(findings) + 1, applied.raw)
+        finding.beat, finding.settled, finding.pattern = 0, True, applied.pattern.pattern_id
+        if finding.reason is None:
+            _verify(finding, handles, entries, toolbox, taken, holders)
+            _hold_delete(finding, toolbox)
+            finding.summary = clean_text(applied.raw["summary"], patternrun.SUMMARY_CHARS)  # the words of code, in full: an answer of an AI is cut shorter
+        findings.append(finding)
+        made += 1
+        note(f"finding {finding.number}: {applied.hits} of the {applied.seen} resources that a pattern in use could check meet it")
+        try:
+            fresh = ex.store.pattern_get(applied.pattern.pattern_id)
+            if fresh is not None and fresh.status == "active":
+                ex.store.pattern_put(playbook.applied(fresh, applied.hits, now))
+        except StoreError as error:
+            note(f"what a pattern in use found could not be kept ({clean_text(error, 80)})")
+    return made
 
 
 def _fate_word(fate: str) -> str:
@@ -1431,6 +1466,8 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         return out
     out.examined = out.examined[:EXAMINED_KEPT]
 
+    # 1b. The patterns that the owner put in use run as code over what the beats measured (cases/patternrun.py): a finding for each, made as the Investigator's are and judged by no AI.
+    raw_total += _safely(note, "applying the patterns that are in use", _apply_patterns, s, toolbox, findings, taken, holders, note)
     # 2. Then the recheck and the guards hold every resource of the findings of all the beats.
     locks: dict[str, list[str] | None] = {}
     room = MAX_CASES
@@ -1503,8 +1540,9 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     # as they take (SKEPTIC_CALLS at most, inside the time that is left), each with the richest rows that fit, and a finding that gets no call is left to a person.
     skeptic_steps: dict[int, dict] = {}  # the step of the Skeptic's run that had a finding, by the number of the finding
     unjudged = hidden = 0  # the findings that got no verdict, and the resources that the Skeptic was not shown
-    if survivors:
-        batches = _batches(survivors, toolbox)
+    to_ask = [f for f in survivors if not f.settled]  # a finding that a pattern in use found is not put to the Skeptic: it holds no sentence of an AI to doubt
+    if to_ask:
+        batches = _batches(to_ask, toolbox)
         for position, (group_, skeptic_text, shown_handles) in enumerate(batches):
             started = s.monotonic()
             left = deadline - started
@@ -1557,7 +1595,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             flush_notes()
         failed_steps = [made for made in skeptic_steps.values() if not made["ok"]]
         if failed_steps or unjudged:
-            reason = failed_steps[0]["note"] if failed_steps else f"no verdict for {unjudged} of {len(survivors)} findings"
+            reason = failed_steps[0]["note"] if failed_steps else f"no verdict for {unjudged} of {len(to_ask)} findings"
             note(f"the Skeptic could not judge every finding ({reason}); a finding without a verdict needs a person")
         if hidden:
             note(f"{hidden} resource{'' if hidden == 1 else 's'} of the findings {'was' if hidden == 1 else 'were'} not shown to the Skeptic, whose input is limited to "
@@ -1586,8 +1624,9 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         group = _group_of(finding)
         for item in (group[:1] if group else finding.items):
             number += 1
-            steps = tuple(x for x in (beat_steps.get(finding.beat), _skeptic_step_of(skeptic_steps.get(finding.number), finding, item)) if x is not None)
-            _open_case(s, out, finding, item, models, steps, f"{h.run_id[:8]}-i{number}", **({"group": group} if group else {}))
+            steps = ((step("pattern", "", s.monotonic(), True, None, PATTERN_STEP),) if finding.settled
+                     else tuple(x for x in (beat_steps.get(finding.beat), _skeptic_step_of(skeptic_steps.get(finding.number), finding, item)) if x is not None))
+            _open_case(s, out, finding, item, {} if finding.settled else models, steps, f"{h.run_id[:8]}-i{number}", **({"group": group} if group else {}))
         if group:
             left_out = f"; {finding.silenced} more that a person marked do-not-touch {'is' if finding.silenced == 1 else 'are'} left out" if finding.silenced else ""
             note(f"finding {finding.number}: its {len(group)} resources are one case and one question to a person, which belong to the dearest of them{left_out}")
@@ -1784,6 +1823,8 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
     judged = finding.verdict if item.shown else None
     outcome = decide.decide(lead, Guards({}), detective, judged, backed=bool(item.metrics), notes=(finding.note,) if finding.note else ())
     learned = {"skeptic": judged.verdict if judged is not None else "none"}
+    if finding.settled:
+        learned["found"] = "pattern"  # code found it by a pattern that the owner put in use, and no AI looked at it: the pages say so (cases/brief.py)
     if finding.pattern:
         learned["pattern"] = finding.pattern  # the pattern that the rule of the finding was kept as: what became of the request is counted for it (cases/playbook.py)
     access = capability.access_code(out.profile, finding.basis)

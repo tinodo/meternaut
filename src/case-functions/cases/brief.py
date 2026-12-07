@@ -506,6 +506,7 @@ class Brief:
     # by code: no AI looked at it.
     advisor: Advisor | None = None
     by_code: bool = False
+    by_pattern: bool = False  # a pattern that the owner put in use found it, by code: no AI looked at it in this run
     # How long an open request has waited, with whom it is now and what waiting has cost (cases/escalation.py); None for a request that is not open (a held finding is not waiting: nobody is asked).
     waiting: Waiting | None = None
     # Why no request was made, for a finding that a guard holds back (hold_of): None for every other request.
@@ -1423,6 +1424,8 @@ def confidence_of(case: CaseRecord | None, plan: PlanRecord | None = None) -> Co
         return Confidence("Low", "No record of the review is stored.")
     if _by_advisor(case):
         return Confidence("Medium", ADVISOR_SURE)
+    if _by_pattern(case):
+        return Confidence("Medium", PATTERN_SURE)
     held = _held_by_history(case)
     agreed = True if held else _agreed(case, plan)
     guards = [g for g in case.guards if isinstance(g, str)]
@@ -1467,6 +1470,8 @@ def why_a_person(case: CaseRecord) -> str:
     The second AI's objections are kept whatever it said (cases/decide.py), so its verdict decides, and a case that kept none says only that it raised an objection. Empty when the record says none."""
     if _by_advisor(case):
         return "Azure Advisor recommends it, and no review looked at it."
+    if _by_pattern(case):
+        return PATTERN_FOUND
     first = _figure(case.confidence)
     doubted = any(isinstance(o, str) and o.strip() and not _code_note(o) for o in case.objections)
     verdict = _verdict(case)
@@ -1492,7 +1497,7 @@ def how_of(case: CaseRecord | None) -> str:
 
 def doubt_of(case: CaseRecord | None) -> str:
     """The second AI's strongest objection, in its own words: the first of its own, never a note that code wrote. Empty when it raised none: the words about how sure it is say what the second AI did."""
-    if case is None or case.status == "error" or _by_advisor(case):
+    if case is None or case.status == "error" or _by_advisor(case) or _by_pattern(case):
         return ""
     own = [o for o in case.objections if isinstance(o, str) and o.strip() and not _code_note(o)]
     return text_of(own[0], MAX_REASON) if own else ""
@@ -1592,6 +1597,8 @@ ADVISOR_BASIS_OVERLAP = f"{ADVISOR_OWN} for the largest of its recommendations a
 ADVISOR_ALT = ("Azure Advisor lists another purchase for this subscription that would save more ({alt}). Only one is bought, so only the larger saving counts, "
                "and this request adds nothing.")
 ADVISOR_SURE = "This is Azure Advisor's own estimate. No review looked at it."
+PATTERN_FOUND = "A pattern that you put in use found it. No AI looked at it in this run."
+PATTERN_SURE = "A pattern that you put in use found it, and what Azure showed meets every one of its conditions. No AI looked at it in this run."
 ADVISOR_FIRST = ("Clean up first: delete what is idle and resize what is too big, then commit. A commitment locks in what runs today, "
                  "and a discount lowers the rate but does not remove waste.")
 ADVISOR_FIRST_RISK = "It is not checked whether what these cover is the right size or will keep running."
@@ -1638,6 +1645,11 @@ def advisor_says(found: dict | None) -> bool:
 def _by_advisor(case: CaseRecord | None) -> bool:
     """A case that Advisor's recommendations made, by code: no AI looked at it."""
     return case is not None and case.detector == "advisor-cost" and not case.models and advisor_digest(case) is not None
+
+
+def _by_pattern(case: CaseRecord | None) -> bool:
+    """A case that a pattern, which the owner put in use, made by code (cases/patternrun.py): no AI looked at it in this run."""
+    return case is not None and case.detector == "investigation" and isinstance(case.learned, dict) and case.learned.get("found") == "pattern"
 
 
 def _commitment(case: CaseRecord | None) -> bool:
@@ -2481,7 +2493,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         held=bool(changes_paused and may_answer and state == "open" and kind in ("change", "advice")), second=second, ready=looked, refused_before=last_try,
         cost_state=read, scope=scope, made_of=made_of_text(case), estimate=estimate_for(case, read, together), cost_url=cost_url, cost_scope=cost_scope,
         check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now, digest_only=kind == "change") if kind in ("advice", "change") else None, restore=made_again,
-        advisor=advisor_of(case), by_code=_by_advisor(case),
+        advisor=advisor_of(case), by_code=_by_advisor(case), by_pattern=_by_pattern(case),
         waiting=waiting_of(plan, saving, ladder, now) if plan is not None and state == "open" else None,
         hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now, case=case), verb=verb_of(case, recommendation),
         asked=(asked_of(case, rtype, together) if kind == "advice" else ASKED_BY_STAGE.get(second.stage if second is not None else "", ASKED_CHANGE).format(

@@ -39,6 +39,8 @@ def _advisor(case: CaseRecord) -> LedgerRow | None:
 def _found(brief: Brief, case: CaseRecord) -> LedgerRow:
     if brief.by_code:
         text = "Azure Advisor listed it. No AI looked at it."
+    elif brief.by_pattern:
+        text = "A pattern that you put in use found it. No AI looked at it in this run."
     elif case.detector == INVESTIGATION:
         text = "The investigation found it while it looked over the estate."
     elif case.models:
@@ -92,7 +94,7 @@ def rows(brief: Brief, case: CaseRecord | None, plan: PlanRecord | None, decisio
     sources = tuple(dict.fromkeys(fact.source for fact in brief.facts if fact.source))
     if sources:
         found.append(LedgerRow("Read", f"{', '.join(sources)}."))
-    if not brief.by_code and case.recommendation in RECOMMENDED:
+    if not brief.by_code and not brief.by_pattern and case.recommendation in RECOMMENDED:
         found.append(LedgerRow("Concluded", f"The first review recommended {RECOMMENDED[case.recommendation]}. {brief.confidence.because}".strip()))
     if (compared := _advisor(case)) is not None:
         found.append(compared)

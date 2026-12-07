@@ -14,7 +14,7 @@ from .models import PatternRecord
 _KEYS = {"total": "total", "max": "max", "average": "average", "daysWithData": "days_with_data"}  # a statistic of a condition -> the key that the toolbox records it under
 
 
-def _value(condition: Mapping, properties: Mapping, metrics: Mapping) -> object:
+def value_of(condition: Mapping, properties: Mapping, metrics: Mapping) -> object:
     """The value that a condition compares for one resource, as the toolbox holds it: a typed property under its key path, or one number of a measurement that the tools recorded over exactly the window of the
     condition. None when it is not known."""
     if condition["on"] == "property":
@@ -49,7 +49,7 @@ def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Calla
         seen = fits = planted_seen = planted_fits = 0
         for resource, properties, handle in rows:
             metrics = (toolbox.evidence.get(handle) or {}).get("metrics", {}) if handle else {}  # type: ignore[attr-defined]
-            held = playbook.fits(conditions, lambda condition: _value(condition, properties, metrics if isinstance(metrics, dict) else {}))
+            held = playbook.fits(conditions, lambda condition: value_of(condition, properties, metrics if isinstance(metrics, dict) else {}))
             if held is None:
                 continue
             seen += 1
