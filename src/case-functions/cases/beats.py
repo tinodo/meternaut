@@ -13,14 +13,16 @@ import re
 from dataclasses import dataclass, field, replace
 from itertools import zip_longest
 from types import SimpleNamespace
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Collection, Mapping, Sequence
 
 from . import activity
+from .costs import scope_of
 from .detectors import Context
-from .toolbox import ERRORS, MAX_RESULT_CHARS, METER_PATTERN, TOOLS, result_cap, type_word
+from .toolbox import ERRORS, MAX_LISTED, MAX_RESULT_CHARS, METER_PATTERN, TOOLS, result_cap, seen_hash, type_of_id, type_word
 
 FLOOR_PERCENT = 95  # the dearest kinds that together make this share of the cost of the last 30 days have a beat of their own; the cheaper ones are left to the last beat
 BEAT_KINDS = 2  # the most kinds of one beat: the dearest one that no beat has, and at most one more of the same service (it was three: the dearest things then had a third of a session)
+ACTING_BEATS = 2  # the beats that go first, to the kinds of the resources that stand in a group where a change may be made and that no run of the last days looked at: the cost of a kind alone may never bring a run there
 CATCH_ALL_KINDS = 8  # the kinds that the last beat names when it holds what the others did not
 SEED_RESOURCES = 5  # the resources whose picture code reads for a beat before the Investigator starts (cases/dossier.py takes five at most)
 SEED_HOURLY = 3  # of those, the dearest few have their picture at the grain of the hour, which adds the peak and the 95th percentile of the finer buckets (what a thing must carry decides what it needs); the others, at the day
@@ -50,13 +52,15 @@ CALL_ERRORS = ERRORS + (BUDGET_USED_UP,)  # the words that a line of a tool call
 @dataclass(frozen=True)
 class Beat:
     """One part of the estate: its kinds of resource, as the cost lines name them, dearest first. `billing` says that the lines of the bill that no resource owns belong to it, and `rest` how
-    many more kinds the last beat holds than it names. A beat with no kind and no billing is open: the whole estate, as one session looks at it."""
+    many more kinds the last beat holds than it names. A beat with no kind and no billing is open: the whole estate, as one session looks at it. `acting` says that its kinds were put first for the
+    groups where a change may be made (`plan`), which its seed lists first."""
 
     number: int = 1
     kinds: tuple[str, ...] = ()
     billing: bool = False
     rest: int = 0
     of: int = 1
+    acting: bool = False
 
     @property
     def open(self) -> bool:
@@ -73,11 +77,56 @@ def _service(kind: str) -> str:
     return kind.partition("/")[0]
 
 
-def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozenset[str] = frozenset()) -> list[Beat]:
+def acting(contexts: Mapping[str, Context], groups: Collection[tuple[str, str]], looked: frozenset[str] = frozenset()) -> list[str]:
+    """The kinds of the resources that stand in the groups where a change may be made and that no run of the last days looked at (`looked`: the hashes that the records of the runs keep), each kind
+    once. `groups` are the places that the owner allows a change in, each as the subscription id and the name of the group in lower case. A group in which no run of the last days looked at any
+    resource goes first, because nothing of it has been seen; in each of the two parts the order is the one of the dearest unseen resource, which a kind takes for itself. Only a resource that the
+    cost lines show to cost something counts, in a subscription whose cost was read in dollars, as in `spend`; a kind comes in as the word that the cost lines gave and goes out as the same word.
+    Nothing here says what a kind is or what is worth a look: it is where a change is allowed, and what no run has seen. With no group, or nothing unseen in them, there is none."""
+    if not groups:
+        return []
+    found: list[tuple[tuple[str, str], float, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for context in contexts.values():
+        if context.costs is None or context.currency not in ("USD", None):
+            continue
+        for resource_id, amount in context.costs.items():
+            where = scope_of(resource_id)
+            group = (where.subscription, where.group.lower())
+            if where.kind != "resource" or group not in groups:
+                continue
+            if seen_hash(resource_id.lower()) in looked:
+                seen.add(group)
+                continue
+            kind = type_of_id(resource_id)
+            if kind and len(kind) <= activity.MAX_KIND and amount > 0:
+                found.append((group, amount, resource_id.lower(), kind))
+    order: dict[str, None] = {}
+    for _, _, _, kind in sorted(found, key=lambda item: (item[0] in seen, -item[1], item[2])):
+        order.setdefault(kind)
+    return list(order)
+
+
+def _lead(first: Sequence[str], costs: Mapping[str, float]) -> list[list[str]]:
+    """The beats that go first: the kinds of `first`, in its order, that the cost lines show a cost for, grouped as the other beats are (a kind and at most one more of its service), ACTING_BEATS at most."""
+    kinds = [kind for kind in dict.fromkeys(first) if kind != BILLING and costs.get(kind, 0.0) > 0]
+    leading: list[list[str]] = []
+    while kinds and len(leading) < ACTING_BEATS:
+        group = [kinds.pop(0)]
+        for kind in [k for k in kinds if _service(k) == _service(group[0])][: BEAT_KINDS - 1]:
+            group.append(kind)
+            kinds.remove(kind)
+        leading.append(group)
+    return leading
+
+
+def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozenset[str] = frozenset(), first: Sequence[str] = ()) -> list[Beat]:
     """The beats, at most `limit`, from the dearest kinds down to FLOOR_PERCENT of the cost. A beat opens with the dearest kind that no beat has and takes the dearer-first kinds of the same
     service after it, BEAT_KINDS at most; the lines that no resource owns are ranked like a kind and make a beat of their own. What is left, the kinds below the floor and those that do not
     fit in `limit` beats, is the last beat, which names CATCH_ALL_KINDS of them, the kinds that no run of the last days touched (`touched`) first and then the dearest, so that over the runs every
-    kind gets its turn. Nothing is known to cost anything: no beat, and the caller makes one open beat."""
+    kind gets its turn. Nothing is known to cost anything: no beat, and the caller makes one open beat.
+    The kinds of `first` (`acting`: the places where a change may be made) have the first beats, ACTING_BEATS at most, whatever they cost, so that the places where a finding can lead to a change are
+    looked at before the cost of a kind decides; the other kinds follow in their own order, and a kind is in one beat only. A plan that has room for no more than one beat leaves them out."""
     ranked = sorted([(usd, kind) for kind, usd in costs.items() if usd > 0] + ([(unowned, BILLING)] if unowned > 0 else []), key=lambda entry: (-entry[0], entry[1]))
     total = sum(usd for usd, _ in ranked)
     if limit < 1 or total <= 0:
@@ -90,7 +139,10 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
         running += usd
     order = [kind for _, kind in ranked]
     named, left = order[:cut], order[cut:]
-    groups: list[list[str]] = []
+    leading = _lead(first, costs) if limit > 1 else []
+    taken = {kind for group in leading for kind in group}
+    named, left = [kind for kind in named if kind not in taken], [kind for kind in left if kind not in taken]
+    groups: list[list[str]] = list(leading)
     while named:
         group = [named.pop(0)]
         if group[0] != BILLING:
@@ -102,7 +154,7 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
     chosen = groups if fits else groups[: limit - 1]
     placed = {kind for group in chosen for kind in group}
     rest = [] if fits else [kind for kind in order if kind not in placed]
-    beats = [Beat(number, tuple(k for k in group if k != BILLING), BILLING in group) for number, group in enumerate(chosen, 1)]
+    beats = [Beat(number, tuple(k for k in group if k != BILLING), BILLING in group, acting=number <= len(leading)) for number, group in enumerate(chosen, 1)]
     if rest:
         kinds = sorted((k for k in rest if k != BILLING), key=touched.__contains__)  # the sort is stable: the untouched first, and the dearest first in each group
         beats.append(Beat(len(beats) + 1, tuple(kinds[:CATCH_ALL_KINDS]), BILLING in rest, max(0, len(kinds) - CATCH_ALL_KINDS)))
@@ -170,24 +222,28 @@ def _prices(call: Callable[[str, dict], str], meter: str) -> dict:
     return kept
 
 
-def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[str]], object] | None = None) -> Seed:
+def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[str]], object] | None = None, prefer: Callable[[str], bool] | None = None) -> Seed:
     """Reads, with the tools that the Investigator has and through the same toolbox, the dearest resources of the beat's kinds that no run of the last days looked at (the dearest when all were looked at:
     cases/investigate.py asks the toolbox for that order for these reads, and for no other), one of each kind first, then the next of each, SEED_RESOURCES in all,
     and their pictures: the first SEED_HOURLY at the grain of the hour and the others at the day, so that two calls of `profile` with handles that the Investigator could pass itself. Then, for the
     dearest resource of the beat (the one that costs most of the first resources that the listings of its kinds give; the first kind when they cost the same or the listings give no
     cost), the list prices of the dearest meter of its picture (`price_alternatives`, see `_prices`): what a change to another size or tier of it would cost. It costs no model tokens, and what it shows is
     registered as evidence like any answer of a tool.
+    A beat that was put first for the places where a change may be made (`Beat.acting`) lists a whole answer of each kind, MAX_LISTED resources, and `prefer` says of a handle whether its resource
+    stands in such a place: those come first, each group in the order of the listing, so that the resources that the owner allows a change in are the ones whose pictures are read, wherever they
+    stand in the order of the kind.
     A refusal of the prices (a meter that the price list does not take, a list that could not be read, no price) leaves `alternatives` empty and is no read that failed: the Investigator may ask for them
     itself. `warm` reads the resources of the kinds at the same time first (the toolbox's `preload`), so that the listings find them in its caches; a read ahead that fails leaves the listings to make
     their own."""
     found, lists, firsts = Seed(), [], []
+    listed = MAX_LISTED if beat.acting and prefer is not None else SEED_RESOURCES
     if warm is not None and len(beat.kinds) > 1:
         try:
             warm(beat.kinds[:SEED_RESOURCES])
         except Exception:  # noqa: BLE001 (nothing is lost by a read ahead that did not work: the listings read for themselves)
             pass
     for kind in beat.kinds[:SEED_RESOURCES]:
-        listing = _said(call("list_resources", {"type": kind, "order_by": "cost", "limit": SEED_RESOURCES, "offset": None}))
+        listing = _said(call("list_resources", {"type": kind, "order_by": "cost", "limit": listed, "offset": None}))
         if not listing:
             found.failed += 1
             continue
@@ -197,6 +253,8 @@ def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[
         if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
             found.counts[kind] = total
         rows = [row for row in listing.get("rows", []) if isinstance(row, list) and row and isinstance(row[0], str)] if isinstance(listing.get("rows"), list) else []
+        if listed > SEED_RESOURCES:
+            rows = [row for row in rows if prefer(row[0])] + [row for row in rows if not prefer(row[0])]  # type: ignore[misc]
         lists.append([row[0] for row in rows])
         if rows:
             firsts.append((_cost(listing, rows[0]), rows[0][0]))
