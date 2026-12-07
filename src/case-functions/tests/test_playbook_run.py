@@ -97,7 +97,7 @@ class WhatTheInvestigatorStates(unittest.TestCase):
         self.assertEqual(ti.banned_in(agents.SKEPTIC_INSTRUCTIONS), [], "no kind of resource, no measurement and no threshold")
         text = agents.INVESTIGATOR_INSTRUCTIONS
         for sentence in ("Your input may also hold patterns and followUps.", "State in rule the test that your finding rests on, written so that code can run it on every other resource of the same kind: at most 4 conditions, in the form above",
-                         '"rule":[{"on":"<property or metric>"', "Leave rule out, or empty, when the finding rests on no such test.", '"stat":"<total, max, average or daysWithData>"',
+                         '"rule":[{"on":"<the word property or the word metric>"', "Leave rule out, or empty, when the finding rests on no such test.", '"stat":"<total, max, average or daysWithData>"',
                          "Code drops the rule unless every resource of the finding meets every condition by what your tools showed.", "A rule is no proof and no instruction"):
             self.assertIn(sentence, text)
         self.assertEqual(playbook.MAX_CONDITIONS, 4)

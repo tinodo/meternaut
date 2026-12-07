@@ -107,7 +107,7 @@ INVESTIGATOR_INSTRUCTIONS = (
     "When you are done, reply with one JSON object and nothing else, in this form:\n"
     '{"findings":[{"handles":["r3","r4"],"basis":"<a basis>","proposal":"<a proposal>",'
     '"metric_evidence":[{"handle":"r3","metric":"<the name exactly as the tool returned it>","total":<the number that the tool returned>}],'
-    '"rule":[{"on":"<property or metric>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}],'
+    '"rule":[{"on":"<the word property or the word metric>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}],'
     '"change":{"action":"<an action>","effects":[{"handle":"r3","meters":["m4","m5"],"remains":{"form":"<a form>"}}],'
     f'"how":"<at most {MAX_HOW} characters: what a person would do, in plain words, no names, no money>"}},'
     f'"confidence":<a number from 0 to 1>,"summary":"<at most {MAX_SUMMARY} characters, no money figures>"}}],'

@@ -390,6 +390,36 @@ class Loop(unittest.TestCase):
         self.assertIsNone(self.store.action_get(self.plan.plan_id))
         self.assertEqual(self.store.decisions_of_plan(self.plan.plan_id)[0].note, "we use it")
 
+    def test_a_decline_as_not_our_policy_keeps_its_scope_as_a_preference_that_counts_each_answer_and_no_other_reason_keeps_one(self):
+        for reason in ("still-needed", "figure-wrong", "handled", "other", ""):
+            store = MemoryStore(clock=self.clock)
+            approvals = Approvals(store, SETTINGS, self.clock)
+            item = lead()
+            store.case_put(case_for(item))
+            plan = approvals.create(case_for(item), item, (OID,))
+            self.assertTrue(approvals.decide(APPROVER, plan.plan_id, "decline", plan.code, store.nonce_new(APPROVER.oid, plan.plan_id), "", reason).ok)
+            self.assertEqual(store.policies_all(), [], reason)
+        first = self.approvals.decide(APPROVER, self.plan.plan_id, "decline", self.plan.code, self.nonce(APPROVER.oid), "", "policy")
+        self.assertEqual((first.ok, first.kind), (True, "declined"))
+        (kept,) = self.store.policies_all()
+        self.assertEqual((kept.scope, kept.count, kept.by), (self.case.detector, 1, APPROVER.name))
+        other = lead(name="planted-disk-2")
+        self.store.case_put(case_for(other))
+        again = self.approvals.create(case_for(other), other, (OID,))
+        self.approvals.decide(APPROVER, again.plan_id, "decline", again.code, self.store.nonce_new(APPROVER.oid, again.plan_id), "", "policy")
+        (kept,) = self.store.policies_all()
+        self.assertEqual((kept.scope, kept.count), (self.case.detector, 2), "the same scope, one more answer")
+
+    def test_a_preference_that_cannot_be_kept_does_not_undo_the_answer(self):
+        from cases.models import StoreError
+
+        def broken(_policy):
+            raise StoreError("down")
+
+        self.store.policy_put = broken
+        result = self.approvals.decide(APPROVER, self.plan.plan_id, "decline", self.plan.code, self.nonce(APPROVER.oid), "", "policy")
+        self.assertEqual((result.ok, result.kind, self.store.plan_get(self.plan.plan_id).state), (True, "declined", "declined"))
+
     def test_a_question_approves_nothing_and_can_be_followed_by_the_approval(self):
         asked = self.decide("ask", note="what is it attached to?")
         self.assertEqual((asked.ok, asked.kind), (True, "asked"))

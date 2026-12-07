@@ -430,7 +430,8 @@ class TheAgentDefinitions(unittest.TestCase):
         # 13,400 since the playbook (docs/proposals/34-playbook.md): 1,026 characters that say what the patterns and followUps in the input of a beat are (a rule that an earlier run stated for a kind of the beat and
         # that code checked; a resource that the second review of an earlier run could not settle, with the words of what it missed), that the one tool that recalls what was learned is the one for the documentation
         # (the sentence about three tools is shorter), and how to state a pattern as a rule that code can check, with the limits of a rule (12,232 to 13,258); nothing names a kind of resource, a property, a limit or an option.
-        # The rule is in the form of the answer too (13,258 to 13,344), because the first real run with these instructions stated none: an optional key that the form does not show is not written.
+        # The rule is in the form of the answer too (13,258 to 13,344), because the first real run with these instructions stated none: an optional key that the form does not show is not written. Its `on` says
+        # "the word property or the word metric" (13,362) because a replay showed the AI writing the name of the property there.
         # Before that: 12,300 since the limits that the tools show for a count or a size: 249 characters that say that a number in a setting lies within the limits that an answer shows for the property, and that the setting
         # may still be stated where none is shown, with what to say in how (11,983 to 12,232); nothing names a kind of resource, a property, a limit or an option. Before that: 12,200 since the settings that a change proposes and the other ways to save were added to the 10,878 of before: about 1,100 characters (11,983). 135 say how to learn what the smaller options are (item 4),
         # and about 970 say how to state a setting that a person may approve and each other way with what it gives up, and that code checks them; nothing names a kind of resource, a
@@ -1920,6 +1921,24 @@ class WhatTheGuardsHold(unittest.TestCase):
         h.go()
         self.assertEqual(h.of("case.result"), [])
         self.assertEqual(len(h.foundry.runs), 1, "no resource is left, so the Skeptic is not asked")
+
+    def test_a_resource_of_a_type_that_the_owner_declined_as_not_our_policy_is_held_back_until_the_owner_deletes_the_preference(self):
+        from cases import playbook
+        from cases.models import PolicyRecord
+
+        scope = playbook.scope_of("investigation", resource(1).resource_type)
+        self.assertTrue(scope)
+        for label, policy, guarded in (("a preference for this type", PolicyRecord(playbook.policy_id(scope), scope, 1, "Olga", "2026-12-07T10:00:00Z"), 2),
+                                       ("a preference for another type", PolicyRecord(playbook.policy_id("contoso.compute/rigs"), "contoso.compute/rigs", 1, "Olga", "2026-12-07T10:00:00Z"), 0),
+                                       ("a preference with no answer behind it", PolicyRecord(playbook.policy_id(scope), scope, 0, "", ""), 0), ("no preference", None, 0)):
+            with self.subTest(label):
+                h = Harness(FakeFoundry(answer(finding(handles=["r1", "r2"]))), many(2), with_store=True)
+                if policy is not None:
+                    h.store.policy_put(policy)
+                h.go()
+                self.assertEqual((h.result.guarded, h.result.cases), (guarded, 2 - guarded))
+                if guarded:
+                    self.assertIn("the investigation held back 2 resources with a guard: 2 preference", h.notes)
 
     def test_a_resource_with_two_guards_is_counted_once_and_both_guards_are_named(self):
         first = resource(1).resource_id.lower()

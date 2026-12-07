@@ -1,58 +1,28 @@
 # Learning — a decision record
 
-**Status: built with fakes on 2026-11-09 and deployed with the app; no lesson exists yet. The claim that learning improves what Meternaut proposes is withdrawn: the first run of its check missed two thresholds that were written first, and the hold that the claim was about is off.** The rules of [the Foundry agents](06-foundry-agents.md) stand: no text of an estate or of a person reaches a model, every model call goes through the AI Gateway, and only the approver changes Azure.
+**Status: the lessons are built and deployed with the app (counts of how people answered, and the line of the decision brief); no lesson existed at the last reading. The calibration of the stated confidence, the hold that it drove (`LEARNING_HOLD`), the learning check and the download of the answers were removed on 2026-12-07 ([what was removed](#what-was-removed-on-2026-12-07)).** The lessons now feed what became of the requests that each pattern of the Playbook led to ([proposal 34](34-playbook.md)). The rules of [the Foundry agents](06-foundry-agents.md) stand: no text of an estate or of a person reaches a model, every model call goes through the AI Gateway, and only the approver changes Azure.
 
 ## What is learned, from what
 
 | From | What is kept | Table | Who reads it |
 |---|---|---|---|
-| The outcome of a closed request | One lesson for each plan: type, family, the stated confidence, the second AI's verdict, a few signals in buckets, the person's last word and reason, the predicted saving and the measured one | `mnlessons` | Code (the line of the decision brief, the hold); the Investigator, as counts |
+| The outcome of a closed request | One lesson for each plan: type, family, the stated confidence, the second AI's verdict, a few signals in buckets, the person's last word and reason, the predicted saving and the measured one, and the pattern that the request's finding was kept as | `mnlessons` | Code only (the line of the decision brief, the counts of each pattern) |
 | Microsoft's documentation | One claim: a kind from a closed list, the page, a quote of 20 to 200 characters that code found on that page | `mnclaims` | The Investigator; no decision of code |
 | What the app's identity can see | One profile for each run, in words of a closed list | `mnprofiles` | The tool `commitments`; one sentence of the decision brief |
 
-None holds the name of a person or of a resource, an address or a text of an estate, and no model reads a lesson as text. There is no screen to edit them: the owner removes a row, or turns a part off (`STUDY`, `LEARNING_HOLD`, the switches `all` and `investigation`).
+None holds the name of a person or of a resource, an address or a text of an estate, and no model reads a lesson as text. There is no screen to edit them: the owner removes a row, or turns a part off (`STUDY`, the switches `all` and `investigation`).
 
 ## Outcome lessons
 
-The loop's tick runs a sweep every fifth minute (`learning.sync`): it writes the lesson of every plan that ended, adds the saving that the verifier measured from the cost lines and, for a change on a resource that Meternaut did not plant, looks in the Activity Log for the resource made again within 28 days (a boomerang). Every render of the decision brief carries one line from the counts of a type and family: *Past cases like this: 3 of 4 approved; savings came in at 92 percent of the estimate.* Below three answered requests the line is left out.
+The loop's tick runs a sweep every fifth minute (`learning.sync`): it writes the lesson of every plan that ended, adds the saving that the verifier measured from the cost lines and, for a change on a resource that Meternaut did not plant, looks in the Activity Log for the resource made again within 28 days (a boomerang). Every render of the decision brief carries one line from the counts of a type and family: *Past cases like this: 3 of 4 approved; savings came in at 92 percent of the estimate.* Below three answered requests the line is left out. The same sweep counts what became of the requests of each pattern of the Playbook.
 
-The calibration is a bucket correction, with no model and no curve. A stated confidence is in one of three bands (below 0.7, 0.7 to 0.85, 0.85 and up). With at least five labelled outcomes of the type and family in the band (approved, or declined as still needed or with a wrong figure; any other answer says nothing about the finding), the share approved is what the lessons support. The hold uses it one way only: a proposal at or above 0.7 whose supported share is below 0.7 becomes a finding that needs a person, with a first note by code. It never makes a finding stronger, never drops one, and the person still gets the request.
+## A change of mind
 
-## The learning check
+A lesson has no resource of its own, so a person who answered the same finding the other way later was counted twice. `learning.sync` weighs the answers about one resource and one family against each other: the newest answer that says whether the finding was right is what the person thinks now. An older answer that says the opposite is released (`superseded`) and no longer counts for what is counted for a pattern; one that the newest agrees with is kept. The count in the decision brief stays as it was. A changed resource looks like a changed mind.
 
-`tools/learning-check.py` replays closed requests in time order, offline and with no model, and decides each twice: with frozen memory (the stated confidence decides) and with updated memory (the lessons of requests that closed on an earlier day, through the `learning.hold` that the Watch calls). The later half is graded. The thresholds in `evaluation/learning-thresholds.json` were committed first, then the tool, then the replay set, then the first run. The set is 78 invented requests of seven kinds of resource over 155 days, written once and not changed after the run; the second table says what each kind shows.
+## What was removed on 2026-12-07
 
-<!-- learning-check:start -->
-| Threshold, written first | Bar | First run | |
-|---|---|---|---|
-| Graded requests that say whether the finding was right | at least 20 | 32 of the 39 graded | met |
-| Calibration: the Brier score of the deciding confidence | better by at least 0.02 | 0.206 with frozen memory and 0.190 with updated memory, better by 0.017 | **missed** |
-| Proposals that people declined as wrong, held back for a person | at least 0.5 | 7 of the 9, 0.78 | met |
-| Proposals that people approved, held back by mistake | at most 0.25 | 9 of the 23, 0.39 | **missed** |
-| Proposals with too few outcomes in their band, decided as before | all | 47 of the 47 | met |
-
-| Kind of resource, graded part | What the replay gives it | Declined held | Approved held |
-|---|---|---|---|
-| microsoft.compute/disks | right nine times in ten | 0 of 1 | 0 of 6 |
-| microsoft.compute/snapshots | an unlucky start | 0 of 0 | 2 of 5 |
-| microsoft.web/serverfarms | sure and mostly wrong | 3 of 3 | 2 of 2 |
-| microsoft.sql/servers/databases | the bands tell apart | 3 of 3 | 1 of 4 |
-| microsoft.storage/storageaccounts | people changed their minds | 1 of 1 | 4 of 4 |
-| microsoft.network/publicipaddresses | few labelled outcomes | 0 of 1 | 0 of 1 |
-| microsoft.cache/redis | too few answers | 0 of 0 | 0 of 1 |
-<!-- learning-check:end -->
-
-**What it says.** Updated memory holds back most of the proposals that people declined as wrong, and pays for it: 9 of the 23 that people approved were held too, 4 of them in the kind whose people changed their minds and 2 in the kind with an unlucky start. What was learned is not forgotten, so a hold lifts only as new approvals outweigh old declines; so too the calibration gain, 0.017, falls short of 0.02. Two ideas were tried afterwards on the same set as a what-if, not a run: holding only when the upper bound of the share approved is below 0.7 holds back 7 of the 23, and a window of the newest 5, 6, 8 or 10 outcomes holds back 9 or 10. Neither reaches 0.25, so neither is claimed as a fix.
-
-**What follows** ([rule 14 (c)](../../AGENTS.md)). The claim is withdrawn, and the hold is off until the owner switches `LEARNING_HOLD` on. A second experiment needs new requests, because these have been seen, and thresholds written first. The lessons and the line of the decision brief stay on: they count and decide nothing. Not measured: real requests (the set is invented: the result shows how the mechanism behaves on these patterns, not how often real findings are over-confident), money, the Investigator's use of its tools, the claims of the Study and boomerangs.
-
-## A hold that follows a change of mind
-
-A lesson has no resource of its own, so a person who answered the same finding the other way later was counted twice. `learning.sync` now weighs the answers about one resource and one family against each other: the newest answer that says whether the finding was right is what the person thinks now. An older answer that says the opposite is released (`superseded`) and no longer counts for the calibration; one that the newest agrees with is kept. The count in the decision brief stays as it was. A changed resource looks like a changed mind. Built with fakes; the replay set has no such rows, so its numbers did not change.
-
-## The check on real requests
-
-Operations has the button "Download the answers" (role ops): one row for each closed request, in the row shape of the check, with a number for the resource and no name. `tools/learning-check.py --real --cases FILE` replays it against the same thresholds. Only the app can read the table. Built with fakes; no lesson exists yet to run it on.
+The first run of the learning check (2026-11-09, on 78 invented requests of seven kinds over 155 days, thresholds committed first) missed two thresholds: the calibration gain was 0.017 where 0.02 was asked, and the hold held back 9 of the 23 proposals that people approved where at most 0.25 was allowed (7 of the 9 that they declined as wrong were held, as asked). The claim that learning improves proposals is not made, and the hold stayed off. On 2026-12-07 the whole mechanism was removed, with the owner's order to build the plan of [proposal 34](34-playbook.md) ("yes. do it al.... now"): the calibration (`calibrated_confidence`, `hold`), the setting `LEARNING_HOLD`, `tools/learning-check.py` with its thresholds and its replay set, and the download of the answers on the Operations page that fed it. What is not shown to help is not kept. The lessons, the line of the decision brief and the weighing of a change of mind stay. A case that an older run held back for its history still reads as it did.
 
 ## The Investigator's tools that recall
 
@@ -114,7 +84,6 @@ The price sheet is read with the Cost Management Reader that the Watch has, and 
 | Open questions | A Watch run while earlier findings are undecided | The Investigator cites a resource of one again: `judgedLately` in the `investigation.finding` line of the History |
 | The Study | The Hub action `study-run` with `STUDY` on | The lines `study.started`, `study.claim` and `study.finished` of that request, and rows in `mnclaims` whose quotes are on their pages |
 | The Scholar's replay | `tools/study-evals.py run` on the Operator | Its code graders against their thresholds |
-| The check on real requests | Operations, "Download the answers", then `tools/learning-check.py --real` on the file | Its thresholds, again, before the hold is on |
 
 ## What is not built
 

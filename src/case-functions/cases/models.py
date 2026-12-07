@@ -503,6 +503,7 @@ class LessonRecord(Record):
     boomerang_checked_at: str = ""
     updated_at: str = ""
     superseded: bool = False  # a later answer about the same resource and family contradicts this one, so it no longer counts for the calibration (learning.superseded_ids)
+    pattern: str = ""  # the pattern that the request's finding was kept as (the case's `learned["pattern"]`, docs/proposals/34-playbook.md), or empty: what became of the request is counted for that pattern
 
 
 @dataclass(frozen=True)

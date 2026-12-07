@@ -46,7 +46,7 @@ from .guards import Guards
 from .harness import HarnessRefused
 from .http import HttpError
 from .memory_store import parse, stamp
-from .models import ADVISE, AUTOMATED, GROUP_FACT, MISSING_EVIDENCE, CaseRecord, StoreError
+from .models import AUTOMATED, GROUP_FACT, MISSING_EVIDENCE, CaseRecord, StoreError
 from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm, writer_of
 from .roles import DetectiveAnswer, RoleError, SkepticAnswer, clean_text
 from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word, seen_hash, type_word
@@ -725,8 +725,19 @@ def _observe(s: "Services", findings: list[Finding], toolbox: Toolbox, note: Cal
 
 # -- the guards and the recheck ----------------------------------------------------------------------------------------------------------------------
 
-def _guards_of(s: "Services", lead: Lead, context: Context | None, locks: dict[str, list[str] | None]) -> Guards:
-    """The guards of one resource. The locks of a scope are read once for the whole investigation; a scope that cannot be read makes the resource unverified."""
+def _preferences(s: "Services") -> frozenset[str]:
+    """The scopes that the owner declined as "it is not our policy" (cases/playbook.py scope_of), read once for an investigation. A store that cannot be read gives none: what is not known holds nothing back."""
+    if s.extras is None:
+        return frozenset()
+    try:
+        return frozenset(policy.scope for policy in s.extras.store.policies_all() if policy.count > 0)
+    except StoreError:
+        return frozenset()
+
+
+def _guards_of(s: "Services", lead: Lead, context: Context | None, locks: dict[str, list[str] | None], preferred: frozenset[str] = frozenset()) -> Guards:
+    """The guards of one resource. The locks of a scope are read once for the whole investigation; a scope that cannot be read makes the resource unverified. A resource of a type that the owner declined
+    as "it is not our policy" is held back by the guard `preference`."""
     scope_locks: list[str] | None = []
     for scope in scopes_of(lead.resource_id):
         key = scope.lower()
@@ -741,7 +752,8 @@ def _guards_of(s: "Services", lead: Lead, context: Context | None, locks: dict[s
         scope_locks += locks[key]  # type: ignore[operator]
     approval = wiring.approval_settings(s.extras.settings) if s.extras is not None else None
     fixture = approval is not None and is_fixture(lead, approval)
-    return guards.evaluate(lead, context if context is not None else Context(), scope_locks, fixture=fixture, own=approval is not None and is_own_part(lead, approval))
+    return guards.evaluate(lead, context if context is not None else Context(), scope_locks, fixture=fixture, own=approval is not None and is_own_part(lead, approval),
+                           preferred=playbook.scope_of(DETECTOR, type_word(lead.resource_type)) in preferred)
 
 
 def _signature(facts: Mapping) -> tuple:
@@ -1425,6 +1437,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     held: dict[str, int] = {}
     open_questions = learning.OpenQuestions(s.extras.store, s.clock()) if s.extras is not None else None  # read once, when the first old case is looked at
     groups = _groups_lately(s)
+    preferred = _preferences(s)
     for finding in sorted(findings, key=_place_order):
         if finding.reason is not None:
             continue
@@ -1457,7 +1470,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             elif room <= 0:
                 finding.capped += 1
             else:
-                flags = _guards_of(s, lead, contexts.get(lead.subscription_id), locks)
+                flags = _guards_of(s, lead, contexts.get(lead.subscription_id), locks, preferred)
                 if flags.names:
                     finding.guarded += 1
                     out.guarded += 1
@@ -1770,11 +1783,7 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
     detective = DetectiveAnswer(finding.proposal, finding.confidence, finding.summary)
     judged = finding.verdict if item.shown else None
     outcome = decide.decide(lead, Guards({}), detective, judged, backed=bool(item.metrics), notes=(finding.note,) if finding.note else ())
-    # What past requests like this showed may hold a proposal back for a person, and never makes a finding stronger (cases/learning.py). It does so only when LEARNING_HOLD is on: the first run of
-    # tools/learning-check.py missed its thresholds (docs/proposals/15-learning.md). The case is always an advise plan's: no change is made for it.
-    store = s.extras.store if s.extras is not None and s.settings.learning_hold else None
-    outcome, held = learning.hold(store, learning.type_word(lead.resource_type), ADVISE, detective.confidence, outcome)
-    learned = {"skeptic": judged.verdict if judged is not None else "none", **({"held": "history"} if held else {})}
+    learned = {"skeptic": judged.verdict if judged is not None else "none"}
     if finding.pattern:
         learned["pattern"] = finding.pattern  # the pattern that the rule of the finding was kept as: what became of the request is counted for it (cases/playbook.py)
     access = capability.access_code(out.profile, finding.basis)

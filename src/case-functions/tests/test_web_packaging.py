@@ -111,7 +111,7 @@ class ThePackage(unittest.TestCase):
         self.assertEqual(sorted(web.__all__), ["Request", "Response", "Services", "handle", "parse_request"])
         for name in web.__all__:
             self.assertTrue(hasattr(web, name))
-        self.assertEqual([f.name for f in dataclasses.fields(web.Services)], ["store", "decider", "delegate", "people", "now", "host", "acts_on", "models", "base", "drift", "lessons", "checker", "teams", "escalating"])
+        self.assertEqual([f.name for f in dataclasses.fields(web.Services)], ["store", "decider", "delegate", "people", "now", "host", "acts_on", "models", "base", "drift", "checker", "teams", "escalating"])
         self.assertEqual([f.name for f in dataclasses.fields(web.Request)], ["method", "path", "query", "headers", "form", "body", "problem"])
         self.assertEqual([f.name for f in dataclasses.fields(web.Response)], ["status", "headers", "body"])
 
@@ -164,7 +164,7 @@ class ThePackage(unittest.TestCase):
             ("POST", "/me/settings/delete"), ("GET", "/me/notes"), ("POST", "/me/notes"), ("POST", "/me/notes/<id>/delete"), ("GET", "/ops"), ("GET", "/ops/runs"),
             ("GET", "/ops/permissions"), ("GET", "/ops/savings"), ("GET", "/ops/activity"), ("GET", "/ops/learned"), ("POST", "/ops/learned/use"), ("POST", "/ops/learned/stop"),
             ("POST", "/ops/learned/delete"), ("POST", "/ops/learned/forget"), ("GET", "/ops/pause"), ("POST", "/ops/pause"), ("GET", "/ops/two-people"), ("POST", "/ops/two-people"),
-            ("POST", "/ops/drift"), ("POST", "/ops/answers"), ("GET", "/ops/research/<id>")})
+            ("POST", "/ops/drift"), ("GET", "/ops/research/<id>")})
         self.assertNotIn(("POST", "/ok/<id>/withdraw"), shown, "an approval cannot be cancelled: the change is made right after the sign-in")
         self.assertEqual({method for method, *_ in router.ROUTES}, {"GET", "POST"}, "a page that shows something is a GET and a change is a POST")
         needs = {(method, re.sub(r"\(\?P<\w+>[^)]*\)", "<id>", pattern)): tuple(roles) for method, pattern, _, roles in router.ROUTES if roles}
@@ -172,7 +172,7 @@ class ThePackage(unittest.TestCase):
                                  ("GET", "/ops/activity"): ("ops", "owner"), ("GET", "/ops/learned"): ("ops", "owner"), ("POST", "/ops/learned/use"): ("owner",), ("POST", "/ops/learned/stop"): ("owner",),
                                  ("POST", "/ops/learned/delete"): ("owner",), ("POST", "/ops/learned/forget"): ("owner",), ("GET", "/ops/pause"): ("ops",), ("POST", "/ops/pause"): ("ops",),
                                  ("GET", "/ops/two-people"): ("ops", "owner"),
-                                 ("POST", "/ops/two-people"): ("owner",), ("POST", "/ops/drift"): ("ops",), ("POST", "/ops/answers"): ("ops",), ("GET", "/ops/research/<id>"): ("ops",)})
+                                 ("POST", "/ops/two-people"): ("owner",), ("POST", "/ops/drift"): ("ops",), ("GET", "/ops/research/<id>"): ("ops",)})
         self.assertNotIn(("GET", "/arm/return"), needs, "any listed person may come back from the sign-in: the delegate checks that the sign-in was started by this person")
 
 

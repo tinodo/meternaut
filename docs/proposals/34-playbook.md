@@ -87,13 +87,20 @@ The run started at 17:39 UTC on 2026-12-07 (`cases-run`, about $1 to $2). It rea
 
 Neither change was run on the estate when this was written.
 
-## Part 3: decided, not built
+## Part 3a: what is built
+
+Code only: no instruction, tool or lock changed, so no agent has a new version.
+
+- **What became of the requests that a pattern led to is counted from the lessons.** A lesson names the pattern that the case of its request was kept as (`LessonRecord.pattern`, from the case's `learned["pattern"]`). The sweep of the timer that writes the lessons (`learning.sync`, every 5 minutes) counts for each pattern that led to a request: approvals, declines by their reason, changes that were undone, and for the changes of which Cost Management showed the saving, how many, what was predicted and what was measured ([`playbook.outcomes`](../../src/case-functions/cases/playbook.py)). The counts are those of the lessons that stand, so a sweep that counts again counts the same, and a lesson that a later answer about the same resource contradicts is left out. The same sweep sends back to the owner an active pattern that has gone wrong (`review`: it is "Checked on the estate" again, with the reason) and stops one that nobody used for 90 days (`expired`).
+- **Two of the four confirmations are counted.** A planted resource of its kind that the pattern fits (from the replay) and a saving that Cost Management showed after a change that the pattern led to. An Azure Advisor item for a resource that fits it, and a change that somebody made by hand, are not counted yet, so a pattern has two confirmations at most.
+- **A decline with the reason `policy` is kept as a preference.** The scope is the detector of the case when a detector of the app made it, and the type of the resource when the investigation did ([`playbook.scope_of`](../../src/case-functions/cases/playbook.py)); each answer is counted, and the page lists it with "Delete this preference". The investigation holds back the resources of a type that has a preference with the guard `preference`, so nobody is asked about them again until the owner deletes it. It lowers no pattern.
+- **Rule 30 (c) is amended** with the owner's words of 2026-12-07 ("yes. do it al.... now"): beside the detectors for planted waste, a pattern that an AI stated and the owner said may run is run as code ([AGENTS.md](../../AGENTS.md)). The amendment lets the runner of part 3b be built; it does not say that one exists.
+- **What went**: the calibration and the hold of [proposal 15](15-learning.md) (`calibrated_confidence`, `hold`; `cases/learning.py` was no longer part of the agent lock, so no release was needed), the setting `LEARNING_HOLD`, the check `tools/learning-check.py` with its thresholds and its replay set, and the download of the answers on the Operations page. The claim that they improve proposals was not shown (the first run of the check missed two thresholds), and what is not shown to help is not kept. The lessons stay: they feed the counts above.
+
+## Part 3b: decided, not built
 
 - **A pattern that is in use runs as code** in each investigation over its kind. What it finds goes through the same recheck, guards and pricing as every finding, and opens a case with no second review, as the cases of Advisor's list do: a rule has no sentence to doubt.
-- **The four confirmations and the refutations are counted** from the records, as the steps of "What a pattern is" say. A change by hand is seen by the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on).
-- **A decline with the reason `policy` is kept as a preference**, and the page lists it.
-- **Rule 30 (c) is amended** with the owner's words of 2026-12-07 ("yes. do it al.... now"): beside the detectors for planted waste, a pattern that an AI stated and the owner said may run is run as code.
-- **What goes**: the calibration and the hold of [proposal 15](15-learning.md) (they are part of the agent lock, so they go with a release, [rule 40](../../AGENTS.md)), the check `tools/learning-check.py` with its thresholds, the setting `LEARNING_HOLD`, and the download of the answers on the Operations page.
+- **The other two confirmations are counted**: an Azure Advisor item for a resource that fits a pattern, and a change by hand, which the follow-up of [proposal 33](33-real-deletes.md#what-follows-worth-acting-on) sees.
 
 ## What is built, and what is not
 
@@ -101,7 +108,8 @@ Neither change was run on the estate when this was written.
 | --- | --- |
 | 1. The records, the page and Azure Advisor's list against Meternaut | Built, tested against fakes and deployed. The pages were read live on 2026-12-07. |
 | 2. What the AI states, and what each run is given | Released on 2026-12-07 and run once: each run records what it assessed and is told what earlier runs concluded. The AI stated no rule, because the form did not show it. The form shows it now, and no run has had that form. |
-| 3. Patterns that run as code, and what confirms or refutes them | Decided, not built. |
+| 3a. What became of the requests, the preference, rule 30 (c) and what went | Built and tested against fakes. Not run: no pattern exists. |
+| 3b. Patterns that run as code and the other two confirmations | Decided, not built. |
 
 ## What is not proved
 

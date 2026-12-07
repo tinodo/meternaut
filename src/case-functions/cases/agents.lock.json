@@ -2,7 +2,7 @@
   "agents": {
     "meternaut-investigator": {
       "connection": "aigateway",
-      "instructionsSha256": "9514831fa6ff9720770a7307e242b9e899e5dfcd6bab977886f7c6be7c31b8c1",
+      "instructionsSha256": "cddc53828ff4acb389beb35119338f52fdeed63eb80860442dc9c91f6e2da3c1",
       "kind": "prompt",
       "model": "gpt-5.5",
       "options": {
