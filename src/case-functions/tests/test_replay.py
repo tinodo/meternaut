@@ -92,6 +92,30 @@ class WhatAReplayCounts(unittest.TestCase):
             self.assertEqual((attempted.replayed, attempted.hits, attempted.replays, attempted.status, attempted.last_replay_at), (7, 6, 2, "shadow", NOW))
 
 
+class WhatAnAdvisorItemConfirms(unittest.TestCase):
+    @staticmethod
+    def item(**more) -> dict:
+        """An Advisor item as the toolbox records it for a resource that an answer showed."""
+        return {"savingUsdMonth": 12.0, "annualSavings": 144.0, "currency": "USD", "impact": "Medium", "typeId": "abc", "term": None, "lookback": None, "reservedType": None, "sku": None, **more}
+
+    def test_a_cost_item_of_advisor_for_a_resource_that_fits_the_pattern_confirms_it(self):
+        box = Holding({KIND: [rig(1), rig(2)]}, {"r1": {"advisor": [self.item()]}})
+        (counted,) = run(box, [stated(STOPPED)])
+        self.assertEqual((counted.confirmed, counted.confirmed_at), (("advisor",), NOW))
+
+    def test_an_item_for_a_resource_that_does_not_fit_and_an_item_that_buys_a_commitment_confirm_nothing(self):
+        box = Holding({KIND: [rig(1, "Running"), rig(2), rig(3)]}, {"r1": {"advisor": [self.item()]}, "r2": {"advisor": [self.item(term="P1Y"), self.item(reservedType="VirtualMachines")]}, "r3": {"advisor": []}})
+        (counted,) = run(box, [stated(STOPPED)])
+        self.assertEqual((counted.confirmed, counted.confirmed_at), ((), ""))
+        self.assertFalse(replay.advised(None) or replay.advised({"advisor": "text"}) or replay.advised({"advisor": ["not an item"]}), "a record that is not an item of Advisor is none")
+
+    def test_the_confirmation_stays_when_a_later_run_shows_no_item_and_is_kept_once(self):
+        (first,) = run(Holding({KIND: [rig(1)]}, {"r1": {"advisor": [self.item()]}}), [stated(STOPPED)])
+        (second,) = run(Holding({KIND: [rig(1)]}, {"r1": {"advisor": [self.item()]}}), [first])
+        (third,) = run(Holding({KIND: [rig(1)]}), [second])
+        self.assertEqual((first.confirmed, second.confirmed, third.confirmed), (("advisor",),) * 3)
+
+
 class WhatThePlantedResourcesAre(unittest.TestCase):
     def test_the_resources_that_the_rule_says_are_planted_are_counted_apart(self):
         box = Holding({KIND: [rig(1, **{"Meternaut-Planted": "x"}), rig(2, "Running", **{TAG: ""}), rig(3), rig(4, owner="maya")]})

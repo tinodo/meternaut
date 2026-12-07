@@ -29,6 +29,13 @@ def _order(toolbox: object, patterns: list[PatternRecord]) -> list[PatternRecord
     return sorted(patterns, key=lambda p: (not held[p.kind], p.last_replay_at, p.pattern_id))
 
 
+def advised(evidence: object) -> bool:
+    """Whether a tool showed an Azure Advisor cost item for the resource in this run that is no purchase of a commitment (no term and no reserved type): the recommendation is about the resource itself, to
+    remove it or to make it smaller, and Azure made it without any AI of this app. A commitment is about what the subscription buys and says nothing of whether the resource is waste."""
+    items = evidence.get("advisor") if isinstance(evidence, Mapping) else None
+    return isinstance(items, list) and any(isinstance(item, Mapping) and not item.get("term") and not item.get("reservedType") for item in items)
+
+
 def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Callable[[object], bool] | None, load: Callable[[str], None] | None, limit: int, loads: int) -> list[PatternRecord]:
     """The patterns of `patterns` (at most `limit`) that were tried, as they are after a replay over the resources that the toolbox holds of their kinds. One that some resource could be counted for has the counts of
     this replay (`playbook.replayed`); one that none could be counted for keeps its counts and has the day of the attempt (`playbook.attempted`), so that it does not go first in every run and keep the others out.
@@ -46,19 +53,21 @@ def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Calla
             except Exception:  # noqa: BLE001 (a read that fails leaves the pattern with the attempt only: a replay never fails a run)
                 pass
             rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
-        seen = fits = planted_seen = planted_fits = 0
+        seen = fits = planted_seen = planted_fits = advised_fits = 0
         for resource, properties, handle in rows:
-            metrics = (toolbox.evidence.get(handle) or {}).get("metrics", {}) if handle else {}  # type: ignore[attr-defined]
+            evidence = (toolbox.evidence.get(handle) or {}) if handle else {}  # type: ignore[attr-defined]
+            metrics = evidence.get("metrics", {})
             held = playbook.fits(conditions, lambda condition: value_of(condition, properties, metrics if isinstance(metrics, dict) else {}))
             if held is None:
                 continue
             seen += 1
             fits += held
+            advised_fits += bool(held and advised(evidence))
             if planted is not None and planted(resource):
                 planted_seen += 1
                 planted_fits += held
         if seen:
-            changed.append(playbook.replayed(pattern, seen, fits, now, fixture_seen=planted_seen, fixture_hits=planted_fits))
+            changed.append(playbook.replayed(pattern, seen, fits, now, fixture_seen=planted_seen, fixture_hits=planted_fits, advisor_hits=advised_fits))
         else:
             changed.append(playbook.attempted(pattern, now))
     return changed

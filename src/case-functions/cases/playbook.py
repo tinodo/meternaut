@@ -52,7 +52,7 @@ OP_WORDS = {"lt": "is below", "le": "is at most", "gt": "is above", "ge": "is at
 STAT_WORDS = {"total": "the total", "max": "the highest value", "average": "the average", "daysWithData": "the number of days with data"}
 PROPOSAL_WORDS = {"delete": "Delete the resource.", "change": "Change the resource, for example to a smaller size or count.", "investigate": "A person looks at the resource."}
 STATUS_WORDS = {"proposed": "Proposed", "shadow": "Checked on the estate", "active": "In use", "retired": "Stopped"}
-CONFIRMATION_WORDS = {"fixture": "a planted resource", "advisor": "an Azure Advisor item", "read-back": "a saving that Cost Management showed", "by-hand": "a change that somebody else made by hand"}
+CONFIRMATION_WORDS = {"fixture": "a planted resource", "advisor": "an Azure Advisor cost item for a resource that fits it", "read-back": "a saving that Cost Management showed", "by-hand": "a change that somebody else made by hand"}
 FLAG_WORDS = {"undone": "a change that it led to was undone", "wrong": "people declined its requests as wrong", "no-saving": "no change that it led to showed a saving"}
 MISSING_WORDS = {"longer-window": "a longer window of a measurement", "finer-grain": "a measurement at a finer grain", "other-measure": "another measurement", "dependencies": "what depends on the resource",
                  "history": "the age and the last changes of the resource", "price": "a price for the saving", "alternative": "what would carry the load after the change",
@@ -211,14 +211,16 @@ def propose(known: Mapping[str, PatternRecord], kind: str, basis: str, proposal:
                          updated_at=now), True
 
 
-def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0) -> PatternRecord:
+def replayed(pattern: PatternRecord, seen: int, hits: int, now: str, *, fixture_seen: int = 0, fixture_hits: int = 0, advisor_hits: int = 0) -> PatternRecord:
     """The pattern after code replayed it over the resources of its kind that a run held. `seen` is how many of them had every value that the conditions compare and `hits` how many of those fit: the
     latest replay replaces the earlier counts, so that the same resource is never counted twice. The planted resources that it met are kept from the replay that met the most of them (the
-    later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate."""
+    later one when it met as many): they decide whether it passes the bar, and a run that held none must not take that evidence away. A proposed pattern is now checked on the estate. `advisor_hits` is how
+    many of the resources that it fits had an Azure Advisor cost item that a tool showed in the run (cases/replay.py advised): one is an independent confirmation, kept once."""
     better = fixture_seen >= pattern.fixture_seen
     found = replace(pattern, status="shadow" if pattern.status == "proposed" else pattern.status, replayed=max(0, seen), hits=max(0, hits), replays=pattern.replays + 1, last_replay_at=now,
                     fixture_seen=max(0, fixture_seen) if better else pattern.fixture_seen, fixture_hits=max(0, fixture_hits) if better else pattern.fixture_hits, updated_at=now)
-    return confirmed_by(found, "fixture", now) if found.fixture_hits > 0 else found  # a planted resource of its kind that it fits is an independent check: planted waste has a known answer
+    found = confirmed_by(found, "fixture", now) if found.fixture_hits > 0 else found  # a planted resource of its kind that it fits is an independent check: planted waste has a known answer
+    return confirmed_by(found, "advisor", now) if advisor_hits > 0 else found  # Azure Advisor listed a resource that it fits: Advisor's list is not an input of the AIs
 
 
 def attempted(pattern: PatternRecord, now: str) -> PatternRecord:
