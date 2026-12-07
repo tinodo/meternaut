@@ -184,7 +184,7 @@ class WhileNoCodeRunsAPattern(unittest.TestCase):
     def test_no_button_offers_what_nothing_does_and_the_page_says_why(self):
         reply = self.console.get(PATH, oid=OWNER)
         self.assertEqual({b.text() for b in reply.root.find_all("button")}, {"Delete this pattern"})
-        self.assertIn("No code runs a pattern yet, so none can be put in use.", reply.content)
+        self.assertEqual(reply.content.count("No code runs a pattern yet, so none can be put in use."), 2, "once under the pattern and once in the words of the page")
         self.assertEqual(tiles(reply)["Learned patterns"][1], "No pattern runs as code yet: that is not built. 1 checked on the estate or proposed, 0 stopped. 1 confirmed by an independent check.")
 
     def test_a_form_that_puts_a_pattern_in_use_is_refused_and_the_pattern_stays_as_it_was(self):

@@ -179,7 +179,7 @@ def learned_page(ctx: Ctx, *, banner: Safe | None = None, status: int = 200) -> 
     parts: list[object] = [head("What Meternaut has learned", LEAD)]
     if banner is not None:
         parts.append(banner)
-    parts += [_board(ctx, patterns, cases), details("What the words on this page mean", *WORDS), Safe("<h2>What the AI found, as patterns</h2>")]
+    parts += [_board(ctx, patterns, cases), details("What the words on this page mean", *WORDS, *(() if playbook.RUNS_AS_CODE else (NOT_BUILT,))), Safe("<h2>What the AI found, as patterns</h2>")]
     if not ok:
         parts.append(notice("error", "The patterns cannot be read", "The patterns cannot be read now."))
     elif not patterns:
