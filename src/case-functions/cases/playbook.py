@@ -2,8 +2,9 @@
 
 A pattern is the unit that is learned. The AI states it with a finding: conditions on typed values that the tools showed (a property of a resource, or a number of a measurement over some days) and
 the change that the finding proposes. Code keeps only a pattern that is true of the resources that the finding was made on, replays it over the other resources of the kind, and counts what it meets;
-an independent check confirms it (a planted resource, an Azure Advisor item, a saving that Cost Management showed, a resource that somebody else deleted or lowered), and only the owner says that it
-may run as code. What the owner prefers (a purchase that is not done here) is kept apart from whether something is waste.
+an independent check confirms it (a planted resource, an Azure Advisor item, a saving that Cost Management showed, a resource that somebody else deleted or lowered). It goes in use by itself once code has
+checked it on the estate (`started`, 2026-12-09, the owner's order), and the owner stops it: a pattern that was stopped stays stopped. What the owner prefers (a purchase that is not done here) is kept apart
+from whether something is waste.
 
 Nothing here names a kind of resource, a measurement or a limit: a kind comes in as the word that the tools gave and goes out as the same word, a condition names a property or a metric as a tool
 showed it, and the numbers are the AI's. The pure functions only: no store call is made here, no model is asked and nothing of Azure is read.
@@ -38,6 +39,8 @@ EXPIRE_DAYS = 90  # a pattern that nobody activated expires after this many days
 FLAG_UNDONE = 2  # an active pattern whose changes were undone this many times goes back to the owner
 FLAG_WRONG = 3  # and one that people declined as wrong this many times, with no change that was approved
 FLAG_DAYS = 180  # and one with approved changes and no saving that Cost Management showed, this many days after it was activated
+BROAD_MIN = 6  # a pattern that fits every one of at least this many resources that it was checked on tells none of them from the others: its counts on the page say so (more than the 5 resources up to which a finding is a case for each)
+BY_DEFAULT = "default"  # `activated_by` of a pattern that went in use by itself, and not because the owner pressed "Use this pattern"
 METRIC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/%()-]{0,98}")  # the name of a metric exactly as a tool returned it
 PROPERTY_PATH = re.compile(r"[A-Za-z][A-Za-z0-9.]{0,100}")  # the key path of a property exactly as a tool returned it
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,32}")
@@ -266,6 +269,21 @@ def expired(pattern: PatternRecord, now: str) -> PatternRecord | None:
     return stop(pattern, now, "expired") if last is not None and (parse(now) - last).days >= EXPIRE_DAYS else None
 
 
+def broad(pattern: PatternRecord) -> bool:
+    """Whether the pattern fits every one of at least BROAD_MIN resources that it was checked on: it tells none of them from the others. The page says so in its counts; the owner decides what that is worth (a fleet that
+    nothing uses is a finding of its own, and a metric that no resource reports is not), so it keeps no pattern out of use."""
+    return pattern.replayed >= BROAD_MIN and pattern.hits >= pattern.replayed
+
+
+def started(pattern: PatternRecord, now: str) -> PatternRecord | None:
+    """The pattern gone in use by itself, or None when it does not go in use by itself (the owner's order of 2026-12-09: a pattern that code kept runs until the owner stops it). It goes in use when code has
+    checked it on the estate (`replays`). It does not when it is in use already, when code sent it back to the owner (`flag`), when it was in use before (`activated_at`) or when it is stopped: a pattern
+    that the owner stopped stays stopped, and an AI that states it again does not turn it on (`propose`)."""
+    if pattern.status not in ("proposed", "shadow") or pattern.flag or pattern.activated_at or pattern.replays < 1:
+        return None
+    return replace(pattern, status="active", activated_at=now, activated_by=BY_DEFAULT, updated_at=now)
+
+
 def request_made(pattern: PatternRecord) -> PatternRecord:
     return replace(pattern, requests=pattern.requests + 1)
 
@@ -348,7 +366,7 @@ def passed(pattern: PatternRecord) -> bool | None:
 
 
 def learned(pattern: PatternRecord) -> bool:
-    """Whether a pattern counts as learned: an AI stated it, the owner said that it may run, and it did not fail the bar. What the app was given is never learned."""
+    """Whether a pattern counts as learned: an AI stated it, it is in use (it goes in use by itself, and the owner may stop it) and it did not fail the bar. What the app was given is never learned."""
     return pattern.source == "ai" and pattern.status == "active" and passed(pattern) is not False
 
 
@@ -460,8 +478,8 @@ class Scoreboard:
     """What the page shows at its top: the numbers that say whether the system learns. All of them are counts of the records, and none is a claim."""
 
     learned: int = 0  # patterns that count as learned (`learned`)
-    in_use: int = 0  # patterns that the owner said may run, learned or not
-    waiting: int = 0  # proposed or checked on the estate, not yet approved
+    in_use: int = 0  # patterns that run as code, learned or not
+    waiting: int = 0  # proposed or checked on the estate and not in use: ones that code sent back to the owner and ones that were not checked yet
     stopped: int = 0
     confirmed: int = 0  # patterns with at least one independent confirmation
     given: int = 0  # what the app was given: not learned

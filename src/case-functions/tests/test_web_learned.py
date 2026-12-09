@@ -26,7 +26,7 @@ def pattern(ident=SHADOW, **more):
 
 
 def active(ident=ACTIVE, **more):
-    return pattern(ident, status="active", activated_by="Olga", activated_at=at(days=-3), updated_at=at(days=-2), **more)
+    return pattern(ident, **{"status": "active", "activated_by": "Olga", "activated_at": at(days=-3), "updated_at": at(days=-2), **more})
 
 
 def tiles(reply):
@@ -50,7 +50,7 @@ class WhatThePageShows(unittest.TestCase):
                                                                          "empty-app-service-plan", "stopped-vm"])
         self.assertIn("Checks that a person wrote. The scoreboard counts none of them as learned.", reply.content)
         self.assertEqual(reply.forms(), [], "a person with the role ops reads and decides nothing")
-        self.assertEqual(tiles(reply), {"Learned patterns": ("0", "0 in use, 0 waiting for you, 0 stopped. 0 confirmed by an independent check."),
+        self.assertEqual(tiles(reply), {"Learned patterns": ("0", "0 in use, 0 not in use, 0 stopped. 0 confirmed by an independent check."),
                                         "Advisor items that Meternaut's own checks found": ("0 of 0", "Items about one resource. A purchase is about a subscription and is not counted."),
                                         "What the second review said": ("0 resources", "none yet. 0 not sure and said what was missing."),
                                         "What an investigation costs": ("no run", "No investigation is recorded.")})
@@ -90,7 +90,7 @@ class WhatThePageShows(unittest.TestCase):
         store.investigation_put(InvestigationRecord(run_id="r1", at=at(days=-1), tokens=400_000))
         store.investigation_put(InvestigationRecord(run_id="r0", at=at(days=-2), tokens=0))
         reply = self.console.get(PATH, oid=OPS)
-        self.assertEqual(tiles(reply), {"Learned patterns": ("1", "1 in use, 1 waiting for you, 1 stopped. 2 confirmed by an independent check."),
+        self.assertEqual(tiles(reply), {"Learned patterns": ("1", "1 in use, 1 not in use, 1 stopped. 2 confirmed by an independent check."),
                                         "Advisor items that Meternaut's own checks found": ("2 of 3", "Items about one resource. A purchase is about a subscription and is not counted."),
                                         "What the second review said": ("2 resources", "agree 1, unsure 1. 1 not sure and said what was missing."),
                                         "What an investigation costs": ("about $2.00", "Estimated from the tokens of 1 investigation at $5 for a million.")})
@@ -113,6 +113,27 @@ class WhatThePageShows(unittest.TestCase):
         self.console.store.pattern_put(active("e" * 12, applied=1, applied_at=at(hours=-4), used_at=at(hours=-4)))
         used = [r["Last used"] for r in self.console.get(PATH, oid=OPS).table("patterns").rows]
         self.assertEqual(sorted(v.split("Code applied it and found ")[1] for v in used), ["1 resource.", "3 resources."])
+
+    def test_a_pattern_that_went_in_use_by_itself_says_so_and_one_that_the_owner_turned_on_says_who(self):
+        self.console.store.pattern_put(active("a" * 12, activated_by=pb.BY_DEFAULT))
+        self.console.store.pattern_put(active("b" * 12, activated_by="Olga"))
+        reply = self.console.get(PATH, oid=OPS)
+        self.assertEqual(sorted(r["State"].split(" Stated ")[0] for r in reply.table("patterns").rows), ["In use, on by default.", "In use, turned on by Olga."])
+        self.assertTrue(all("In use since " in r["State"] for r in reply.table("patterns").rows))
+
+    def test_a_pattern_that_fits_every_resource_it_was_checked_on_says_that_it_does_not_tell_them_apart_and_the_others_do_not(self):
+        self.console.store.pattern_put(pattern("c" * 12, replayed=98, hits=98, fixture_seen=0, fixture_hits=0, confirmed=(), updated_at=at(hours=-1)))
+        self.console.store.pattern_put(pattern("d" * 12, updated_at=at(hours=-2)))
+        first, second = self.console.get(PATH, oid=OPS).table("patterns").rows
+        self.assertIn("Fits 98 of the 98 resources that it was checked on. It fits every one, so it does not tell one from another.", first["On the estate"])
+        self.assertNotIn("does not tell one from another", second["On the estate"])
+
+    def test_the_words_of_the_page_say_what_goes_in_use_by_itself_and_what_stop_and_delete_do(self):
+        content = self.console.get(PATH, oid=OPS).content
+        self.assertIn("A pattern goes in use by itself once code has checked it on the estate, and you can stop it.", content)
+        self.assertIn("A pattern that code sent back to you does not go in use by itself: you can use it.", content)
+        self.assertIn("A pattern that fits every one of the resources that it was checked on does not tell one from another: its counts say so, and you decide what that is worth.", content)
+        self.assertIn("Stop keeps a pattern stopped: an AI that states it again does not turn it on. Delete removes it: an AI that states it again makes a new pattern, which goes in use by itself.", content)
 
     def test_a_pattern_that_nothing_was_made_of_says_what_is_not_there_yet(self):
         self.console.store.pattern_put(pattern(status="proposed", replayed=0, hits=0, fixture_seen=0, fixture_hits=0, confirmed=()))

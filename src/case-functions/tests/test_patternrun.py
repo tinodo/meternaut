@@ -1,4 +1,4 @@
-"""What code does with the patterns that the owner put in use (cases/patternrun.py, docs/proposals/34-playbook.md): the pattern is applied over what the run measured, what meets it is a finding that no AI judged,
+"""What code does with the patterns that are in use (cases/patternrun.py, docs/proposals/34-playbook.md): the pattern is applied over what the run measured, what meets it is a finding that no AI judged,
 and every check that a finding has is applied to it. Every kind, name and number in this file is invented."""
 import json
 import unittest
@@ -9,7 +9,7 @@ import support  # noqa: F401  (puts the app on the path)
 import test_investigate as ti
 from test_playbook_run import IDLE, KIND, HeldToolbox, harness, stated
 
-from cases import agents, brief as brief_mod, investigate, letters, patternrun, playbook
+from cases import agents, brief as brief_mod, investigate, learning, letters, patternrun, playbook
 from cases.memory_store import stamp
 from cases.models import GROUP_FACT, PolicyRecord, StoreError
 from cases.people import Person
@@ -36,11 +36,12 @@ class WhichPatternsRun(unittest.TestCase):
         edited = replace(active(conditions=[{**IDLE, "value": 20}]), when=({"on": "bogus"},))
         self.assertEqual(patternrun.chosen([*others, edited, in_use]), [in_use])
 
-    def test_the_patterns_that_more_checks_confirmed_come_first_then_the_ones_that_more_resources_fitted_and_a_run_applies_six_at_most(self):
-        patterns = [active(conditions=[{**IDLE, "value": n}], confirmed=("fixture",) if n == 3 else (), hits=n) for n in range(1, 9)]
+    def test_the_patterns_that_more_checks_confirmed_come_first_then_the_ones_that_more_resources_fitted_and_a_run_applies_the_most_that_it_may(self):
+        total = patternrun.MAX_PATTERNS + 3
+        patterns = [active(conditions=[{**IDLE, "value": n}], confirmed=("fixture",) if n == 3 else (), hits=n) for n in range(1, total + 1)]
         chosen = patternrun.chosen(patterns)
         self.assertEqual(len(chosen), patternrun.MAX_PATTERNS)
-        self.assertEqual([p.hits for p in chosen], [3, 8, 7, 6, 5, 4])
+        self.assertEqual([p.hits for p in chosen], [3, *range(total, total - patternrun.MAX_PATTERNS + 1, -1)])
 
 
 class WhatAPatternFindsOverWhatTheRunMeasured(unittest.TestCase):
@@ -50,15 +51,15 @@ class WhatAPatternFindsOverWhatTheRunMeasured(unittest.TestCase):
         raw = found.raw
         self.assertEqual((raw["basis"], raw["proposal"], raw["confidence"], raw["handles"]), ("no-usage", "delete", 0, ["r5", "r4", "r3", "r2", "r1"]))
         self.assertEqual(raw["metric_evidence"][:2], [ti.entry("r5", "MetricA", 0), ti.entry("r4", "MetricA", 0)], "the totals that the tools recorded are what the finding cites")
-        self.assertEqual(raw["summary"], "5 of the 5 resources of this kind that the run could check meet the pattern that you put in use: the total of the metric MetricA over 30 days is at most 0.")
+        self.assertEqual(raw["summary"], "5 of the 5 resources of this kind that the run could check meet the pattern that is in use: the total of the metric MetricA over 30 days is at most 0.")
 
     def test_a_resource_whose_value_is_not_known_is_neither_a_hit_nor_a_miss_and_the_words_say_how_many_could_be_checked(self):
         box = measured(5, r3={}, r4=ti.metrics(MetricA=0) | {"metrics": {"MetricA": {"total": 0, "days": 7, "days_with_data": 7}}}, r5=ti.metrics(MetricA=3))
         found = patternrun.apply(box, active())
         self.assertEqual((found.held, found.seen, found.hits, found.handles), (5, 3, 2, ("r2", "r1")), "r3 has no measurement, r4 has one of another window, r5 shows use")
-        self.assertEqual(found.raw["summary"], "2 of the 3 resources of this kind that the run could check meet the pattern that you put in use: the total of the metric MetricA over 30 days is at most 0. "
+        self.assertEqual(found.raw["summary"], "2 of the 3 resources of this kind that the run could check meet the pattern that is in use: the total of the metric MetricA over 30 days is at most 0. "
                                                "The run had every value for 3 of the 5 that it held.")
-        self.assertEqual(patternrun.words(active(), 1, 1, 1), "1 of the 1 resources of this kind that the run could check meets the pattern that you put in use: the total of the metric MetricA over 30 days is at most 0.")
+        self.assertEqual(patternrun.words(active(), 1, 1, 1), "1 of the 1 resources of this kind that the run could check meets the pattern that is in use: the total of the metric MetricA over 30 days is at most 0.")
 
     def test_a_property_is_read_as_the_toolbox_holds_it(self):
         pattern = stated(conditions=[{"on": "property", "name": "state", "op": "eq", "value": "Stopped"}], status="active")
@@ -77,6 +78,35 @@ class WhatAPatternFindsOverWhatTheRunMeasured(unittest.TestCase):
         found = patternrun.apply(measured(agents.MAX_HANDLES + 5), active())
         self.assertEqual((found.hits, len(found.handles), found.handles[0]), (agents.MAX_HANDLES + 5, agents.MAX_HANDLES, f"r{agents.MAX_HANDLES + 5}"))
         self.assertTrue(found.raw["summary"].startswith(f"{agents.MAX_HANDLES + 5} of the {agents.MAX_HANDLES + 5} resources"))
+
+
+class WhatHappensWhenNobodyTurnsAPatternOn(unittest.TestCase):
+    def test_a_pattern_that_a_run_kept_goes_in_use_by_itself_and_the_next_run_applies_it(self):
+        first = harness(ti.finding(handles=["r1", "r2"], rule=[IDLE]), toolbox=measured(2))
+        first.go()
+        (kept,) = first.store.patterns_all()
+        self.assertEqual((kept.status, kept.activated_at, kept.replays), ("shadow", "", 1), "kept, and checked on the estate by the replay at the end of the run")
+        learning.sync(first.store, NOW)  # the sweep of the timer, every 5 minutes
+        (on,) = first.store.patterns_all()
+        self.assertEqual((on.status, on.activated_by, on.activated_at), ("active", playbook.BY_DEFAULT, stamp(NOW)))
+        second = harness(ti.finding(handles=["r1"]), toolbox=measured(5), extras=first.extras)
+        second.go()
+        found = sorted(case.resource_name for case in second.store.cases_recent() if case.learned.get("found") == "pattern")
+        self.assertEqual(found, ["thing-3", "thing-4", "thing-5"], "the two resources that were judged lately are left out")
+        self.assertEqual(second.store.pattern_get(on.pattern_id).applied, 5)
+
+    def test_a_pattern_that_the_owner_stopped_is_not_applied_and_is_not_turned_on_again_by_a_run_that_states_it_again(self):
+        first = harness(ti.finding(handles=["r1", "r2"], rule=[IDLE]), toolbox=measured(2))
+        first.go()
+        learning.sync(first.store, NOW)
+        (on,) = first.store.patterns_all()
+        first.store.pattern_put(playbook.stop(on, stamp(NOW)))
+        second = harness(ti.finding(handles=["r3", "r4"], rule=[IDLE]), toolbox=measured(5), extras=first.extras)
+        second.go()
+        learning.sync(second.store, NOW)
+        (still,) = second.store.patterns_all()
+        self.assertEqual((still.status, still.retired_by, still.refound), ("retired", "owner", 1), "stated again: counted, and still stopped")
+        self.assertEqual({case.learned.get("found") for case in second.store.cases_recent()}, {None})
 
 
 class WhatARunDoesWithAPatternInUse(unittest.TestCase):
@@ -175,7 +205,7 @@ class WhatARunDoesWithAPatternInUse(unittest.TestCase):
 class WhatAPersonReadsOfACaseThatAPatternMade(unittest.TestCase):
     def case(self, **more):
         values = dict(detector="investigation", status="needs_human", recommendation="delete", confidence=0.0, models={}, objections=(),
-                      summary="3 of the 5 resources of this kind that the run could check meet the pattern that you put in use: the total of the metric MetricA over 30 days is at most 0.",
+                      summary="3 of the 5 resources of this kind that the run could check meet the pattern that is in use: the total of the metric MetricA over 30 days is at most 0.",
                       learned={"skeptic": "none", "found": "pattern", "pattern": "a" * 12})
         values.update(more)
         return make_case(**values)
@@ -186,7 +216,7 @@ class WhatAPersonReadsOfACaseThatAPatternMade(unittest.TestCase):
         self.assertFalse(brief.by_code)
         self.assertEqual((brief.confidence.level, brief.confidence.because, brief.doubt), ("Medium", brief_mod.PATTERN_SURE, ""))
         self.assertEqual(brief_mod.why_a_person(self.case()), brief_mod.PATTERN_FOUND)
-        self.assertEqual(brief.ledger[0].text, "A pattern that you put in use found it. No AI looked at it in this run.")
+        self.assertEqual(brief.ledger[0].text, "A pattern that is in use found it. No AI looked at it in this run.")
         self.assertNotIn("Concluded", [row.label for row in brief.ledger], "no first review recommended anything")
 
     def test_a_finding_of_the_investigation_that_no_pattern_made_is_read_as_it_always_was(self):
@@ -200,7 +230,7 @@ class WhatAPersonReadsOfACaseThatAPatternMade(unittest.TestCase):
         case = next(c for c in h.store.cases_recent() if c.learned.get("found") == "pattern")
         plan = next(p for p in h.store.plans_open() if p.case_id == case.case_id)
         text = Console(store=h.store).get(f"/ok/{plan.plan_id}").content.replace("&#x27;", "'")
-        for said in ("A pattern that you put in use found it. No AI looked at it in this run.", "5 of the 5 resources of this kind that the run could check meet the pattern that you put in use: "
+        for said in ("A pattern that is in use found it. No AI looked at it in this run.", "5 of the 5 resources of this kind that the run could check meet the pattern that is in use: "
                      "the total of the metric MetricA over 30 days is at most 0.", "The typed facts that Meternaut recorded", brief_mod.PATTERN_SURE):
             self.assertIn(said, text)
         for not_said in ("The reviews, in full", "First review", "Second review", "There was no second review", "Models:", "The typed facts that the reviews saw"):

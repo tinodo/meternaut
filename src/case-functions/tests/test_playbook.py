@@ -185,6 +185,42 @@ def observation(resource_hash, verdict="", missing=(), fate="none", at=NOW, sour
     return pb.observe(None, resource_hash=resource_hash, kind=KIND, source=source, at=at, run_id="run1", verdict=verdict, missing=missing, fate=fate, **more)
 
 
+def checked(**changes):
+    """A pattern that code replayed over the estate: it fits 3 of the 10 resources that it was checked on."""
+    base = dict(status="shadow", replays=1, replayed=10, hits=3)
+    base.update(changes)
+    return pattern(**base)
+
+
+class WhatGoesInUseByItself(unittest.TestCase):
+    def test_a_pattern_that_code_checked_on_the_estate_goes_in_use_by_itself_and_says_so(self):
+        on = pb.started(checked(), LATER)
+        self.assertEqual((on.status, on.activated_by, on.activated_at, on.updated_at, on.flag), ("active", pb.BY_DEFAULT, LATER, LATER, ""))
+        self.assertTrue(pb.learned(on))
+
+    def test_the_first_replay_of_a_proposed_pattern_is_all_that_it_needs(self):
+        first = pb.replayed(pattern(), seen=10, hits=3, now=NOW)
+        self.assertEqual((first.status, pb.started(first, LATER).status), ("shadow", "active"))
+
+    def test_it_does_not_for_a_pattern_that_is_in_use_stopped_sent_back_in_use_before_or_not_checked(self):
+        for label, record in (("in use", checked(status="active")), ("stopped by the owner", pb.stop(checked(), NOW)), ("sent back by code", checked(flag="undone", activated_at=NOW)), ("flagged", checked(flag="undone")),
+                              ("in use before", checked(activated_at=NOW)), ("not checked", pattern())):
+            with self.subTest(label):
+                self.assertIsNone(pb.started(record, LATER))
+
+    def test_a_pattern_that_fits_every_one_of_six_or_more_resources_it_was_checked_on_goes_in_use_all_the_same_and_its_counts_say_that_it_does_not_tell_them_apart(self):
+        for seen, hits, broad in ((6, 6, True), (98, 98, True), (6, 5, False), (98, 97, False), (5, 5, False), (1, 1, False)):
+            with self.subTest(seen=seen, hits=hits):
+                record = checked(replayed=seen, hits=hits)
+                self.assertEqual((pb.broad(record), pb.started(record, LATER) is not None), (broad, True))
+
+    def test_a_pattern_that_the_owner_stopped_stays_stopped_when_the_ai_states_it_again(self):
+        first, _ = pb.propose({}, KIND, "no-usage", "delete", (IDLE,), "run1", NOW)
+        stopped = pb.stop(pb.started(pb.replayed(first, 10, 3, NOW), NOW), LATER)
+        again, _ = pb.propose({stopped.pattern_id: stopped}, KIND, "no-usage", "delete", (IDLE,), "run2", LATER)
+        self.assertEqual((again.status, again.refound, pb.started(again, LATER)), ("retired", 1, None))
+
+
 class WhatARunConcluded(unittest.TestCase):
     def test_an_observation_replaces_the_earlier_one_for_the_same_resource_and_source_and_counts_the_runs(self):
         first = observation("a" * 12, "unsure", ("price", "history"), "person", confidence=0.456)

@@ -7,7 +7,7 @@ from support import APP_ROOT  # noqa: F401  (puts the app on the path)
 
 import test_learning as tl
 from cases import learning, playbook as pb
-from cases.memory_store import MemoryStore
+from cases.memory_store import MemoryStore, stamp
 from cases.models import PatternRecord
 
 NOW = tl.NOW
@@ -112,6 +112,18 @@ class TheSweepForPatterns(unittest.TestCase):
         learning.sync(self.store, NOW)
         got = {p.pattern_id: p for p in self.store.patterns_all()}
         self.assertEqual((got["aaaaaaaaaaaa"].status, got["aaaaaaaaaaaa"].retired_by, got["bbbbbbbbbbbb"].status), ("retired", "expired", "active"))
+
+    def test_the_sweep_puts_in_use_a_pattern_that_code_checked_and_leaves_the_others_as_they_are(self):
+        checked = dict(status="shadow", requests=0, activated_at="", activated_by="", replays=1, replayed=10, hits=3)
+        for ident, changes in (("aaaaaaaaaaaa", {}), ("bbbbbbbbbbbb", {"replayed": 98, "hits": 98}), ("cccccccccccc", {"replays": 0}), ("dddddddddddd", {"flag": "wrong", "activated_at": STAMP}),
+                               ("eeeeeeeeeeee", {"status": "retired", "retired_by": "owner", "retired_at": STAMP})):
+            self.store.pattern_put(pattern(pattern_id=ident, **{**checked, **changes}))
+        self.assertEqual(learning.sync(self.store, NOW), 2)
+        got = {p.pattern_id: p for p in self.store.patterns_all()}
+        self.assertEqual({key: p.status for key, p in got.items()}, {"aaaaaaaaaaaa": "active", "bbbbbbbbbbbb": "active", "cccccccccccc": "shadow", "dddddddddddd": "shadow", "eeeeeeeeeeee": "retired"},
+                         "checked: in use, and so is one that fits all 98. Not checked: off. Sent back: off. Stopped: stopped")
+        self.assertEqual((got["aaaaaaaaaaaa"].activated_by, got["aaaaaaaaaaaa"].activated_at), (pb.BY_DEFAULT, stamp(NOW)))
+        self.assertEqual(learning.sync(self.store, NOW + dt.timedelta(minutes=5)), 0)
 
     def test_a_pattern_that_led_to_no_request_is_not_looked_up_in_the_lessons(self):
         class Counting(MemoryStore):

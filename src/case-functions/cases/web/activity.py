@@ -105,7 +105,7 @@ def _second(found: dict) -> Safe:
     if not found.get("kept"):
         return Safe("Not asked: the finding was dropped before it")
     if found.get("by") == "pattern":
-        return Safe("Not asked: a pattern that you put in use found it")
+        return Safe("Not asked: a pattern that is in use found it")
     doubts = [_text(doubt, 120) for doubt in (found.get("doubts") if isinstance(found.get("doubts"), list) else [])]
     return fmt("{verdict}{doubts}", verdict=VERDICTS.get(found.get("verdict"), "Gave no verdict"), doubts=fmt("<br>{list}", list=items(doubts)) if doubts else "")
 
@@ -115,7 +115,7 @@ def _finding(found: dict) -> list[object]:
     proposal = words.recommendation_word(found.get("proposal")).lower() if found.get("proposal") else "none"
     sure = found.get("sure")
     says = fmt('{says}<br><span class="muted">{basis}. Proposal: {proposal}.{code}</span>{note}', says=_text(found.get("says")) or "The AI wrote no sentence.", basis=basis, proposal=proposal,
-               code=" Found by a pattern that you put in use. Written by code, not by the AI." if found.get("by") == "pattern" else "",
+               code=" Found by a pattern that is in use. Written by code, not by the AI." if found.get("by") == "pattern" else "",
                note=fmt('<br><span class="muted">Code: {note}</span>', note=_text(found.get("note"), 160)) if found.get("note") else "")
     resources = _count(found.get("resources"))
     return [says, f"{sure:.2f}" if isinstance(sure, (int, float)) and not isinstance(sure, bool) else "none", str(resources) if found.get("kept") else f"{resources} listed", _second(found), _fates(found)]

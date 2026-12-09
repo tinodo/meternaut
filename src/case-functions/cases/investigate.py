@@ -93,7 +93,7 @@ DETAIL = ((SKEPTIC_METRICS, FULL, True, True), (SKEPTIC_METRICS, FULL, True, Fal
           (1, LEAST, False, False))
 
 NO_VERDICT = "no verdict for this finding"
-PATTERN_STEP = "a pattern that was put in use found it; no AI looked at it in this run"  # the step of a case that a pattern in use made (Finding.settled)
+PATTERN_STEP = "a pattern that is in use found it; no AI looked at it in this run"  # the step of a case that a pattern in use made (Finding.settled)
 NOT_SHOWN = "this resource was not shown to the Skeptic"
 
 
@@ -157,7 +157,7 @@ class Finding:
     rule: tuple[dict, ...] | None = None  # the rule that the Investigator stated (cases/playbook.py parse_conditions), and after `_rule_fits` only a rule that every resource of the finding meets by what the tools showed
     rule_note: str = ""  # why a rule that was stated was dropped, for the notes of the run
     pattern: str = ""  # the id of the pattern that the rule was kept as (`_keep_patterns`), or of the pattern that found the finding when `settled`
-    settled: bool = False  # a pattern that the owner put in use found it, and no AI judged it (cases/patternrun.py)
+    settled: bool = False  # a pattern that is in use found it, and no AI judged it (cases/patternrun.py)
 
     @property
     def total_differs(self) -> int:
@@ -669,7 +669,7 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
 
 
 def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], taken: set[str], holders: dict[str, Finding], note: Callable[[str], None]) -> int:
-    """Applies the patterns that the owner put in use over what the beats measured (cases/patternrun.py): one finding for each that found something, made as the Investigator's are (`parse_finding`, `_verify`,
+    """Applies the patterns that are in use over what the beats measured (cases/patternrun.py): one finding for each that found something, made as the Investigator's are (`parse_finding`, `_verify`,
     `_hold_delete`) and marked `settled`: no AI judges it, and a person is asked about it as about any finding that no second review agreed with. The patterns are read from the store now and not at the start of the
     run, so that a pattern that the owner stopped while the beats ran is not applied. A resource that a finding of an AI has already is left to that finding. A store that cannot be read applies none, and says so.
     Returns how many findings it made."""
@@ -1466,7 +1466,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         return out
     out.examined = out.examined[:EXAMINED_KEPT]
 
-    # 1b. The patterns that the owner put in use run as code over what the beats measured (cases/patternrun.py): a finding for each, made as the Investigator's are and judged by no AI.
+    # 1b. The patterns that are in use run as code over what the beats measured (cases/patternrun.py): a finding for each, made as the Investigator's are and judged by no AI.
     raw_total += _safely(note, "applying the patterns that are in use", _apply_patterns, s, toolbox, findings, taken, holders, note)
     # 2. Then the recheck and the guards hold every resource of the findings of all the beats.
     locks: dict[str, list[str] | None] = {}
@@ -1824,7 +1824,7 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
     outcome = decide.decide(lead, Guards({}), detective, judged, backed=bool(item.metrics), notes=(finding.note,) if finding.note else ())
     learned = {"skeptic": judged.verdict if judged is not None else "none"}
     if finding.settled:
-        learned["found"] = "pattern"  # code found it by a pattern that the owner put in use, and no AI looked at it: the pages say so (cases/brief.py)
+        learned["found"] = "pattern"  # code found it by a pattern that is in use, and no AI looked at it: the pages say so (cases/brief.py)
     if finding.pattern:
         learned["pattern"] = finding.pattern  # the pattern that the rule of the finding was kept as: what became of the request is counted for it (cases/playbook.py)
     access = capability.access_code(out.profile, finding.basis)

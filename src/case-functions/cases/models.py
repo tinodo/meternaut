@@ -88,8 +88,8 @@ CLAIM_KINDS = ("bills-while-idle", "scales-to-zero", "minimum-charge", "retires-
 STUDIED = "studied"
 CLAIM_STATES = ("fresh", "stale")
 # The Playbook (docs/proposals/34-playbook.md): what the AI found and stated so that code can check every other resource of the kind, and what the owner prefers.
-# A pattern is `proposed` when the AI stated it and code found it true of the resources that it was found on, `shadow` once code has replayed it over the estate, `active` when the owner has said
-# that it may run as code, and `retired` when the owner stopped it or it expired. `ai` is a pattern that an AI stated; `given` is what the app was given (the detectors for planted waste).
+# A pattern is `proposed` when the AI stated it and code found it true of the resources that it was found on, `shadow` once code has replayed it over the estate, `active` when it runs as code (it goes in
+# use by itself once code has checked it on the estate, and the owner may stop it: cases/playbook.py started) and `retired` when the owner stopped it or it expired. `ai` is a pattern that an AI stated; `given` is what the app was given (the detectors for planted waste).
 PATTERN_STATUSES = ("proposed", "shadow", "active", "retired")
 PATTERN_SOURCES = ("ai", "given")
 # What confirms a pattern, each one independent of the AI that stated it: a planted resource of the kind that it fits (the answer is known), an Azure Advisor item on a resource that it fits, a saving that
@@ -557,7 +557,7 @@ class PatternRecord(Record):
     proposed_run: str = ""
     updated_at: str = ""
     activated_at: str = ""
-    activated_by: str = ""  # the name of the owner who said that it may run as code
+    activated_by: str = ""  # the name of the owner who said that it may run as code, or `default` (cases/playbook.py BY_DEFAULT) when it went in use by itself
     retired_at: str = ""
     retired_by: str = ""  # one of RETIRED_BY
     refound: int = 0  # how many later runs of the AI stated the same pattern again
