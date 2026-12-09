@@ -20,7 +20,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
-from .models import (CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, LessonRecord, ObservationRecord, PatternRecord,
+from .models import (ADVISE, CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, LessonRecord, ObservationRecord, PatternRecord,
                      PolicyRecord)
 
 OPS = ("lt", "le", "gt", "ge", "eq", "ne")
@@ -38,7 +38,7 @@ RATE_DAYS = 90  # the investigations that count for how often a kind has somethi
 EXPIRE_DAYS = 90  # a pattern that nobody activated expires after this many days without a new reason to keep it
 FLAG_UNDONE = 2  # an active pattern whose changes were undone this many times goes back to the owner
 FLAG_WRONG = 3  # and one that people declined as wrong this many times, with no change that was approved
-FLAG_DAYS = 180  # and one with approved changes and no saving that Cost Management showed, this many days after it was activated
+FLAG_DAYS = 180  # and one with approved changes and no saving that Cost Management showed, this many days after it was activated (advice that a person called worth acting on is no change: `changed`)
 BROAD_MIN = 6  # a pattern that fits every one of at least this many resources that it was checked on tells none of them from the others: its counts on the page say so (more than the 5 resources up to which a finding is a case for each)
 BY_DEFAULT = "default"  # `activated_by` of a pattern that went in use by itself, and not because the owner pressed "Use this pattern"
 METRIC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/%()-]{0,98}")  # the name of a metric exactly as a tool returned it
@@ -288,10 +288,11 @@ def request_made(pattern: PatternRecord) -> PatternRecord:
     return replace(pattern, requests=pattern.requests + 1)
 
 
-def answered(pattern: PatternRecord, answer: str, reason: str = "") -> PatternRecord:
-    """The pattern after a person answered a request that it led to: an approval, or a decline with its reason (`policy` is the person's preference, and counts against nothing)."""
+def answered(pattern: PatternRecord, answer: str, reason: str = "", change: bool = True) -> PatternRecord:
+    """The pattern after a person answered a request that it led to: an approval (of a change, or, when `change` is false, of advice that a person called worth acting on: nothing is changed or measured
+    for it), or a decline with its reason (`policy` is the person's preference, and counts against nothing)."""
     if answer == "approve":
-        return replace(pattern, approved=pattern.approved + 1)
+        return replace(pattern, approved=pattern.approved + 1, changed=pattern.changed + (1 if change else 0))
     if answer == "decline":
         key = reason if reason in DECLINE_REASONS else "none"
         return replace(pattern, declined={**pattern.declined, key: int(pattern.declined.get(key, 0)) + 1})
@@ -322,9 +323,9 @@ def outcomes(pattern: PatternRecord, lessons: Iterable[LessonRecord], now: str) 
     mine = [lesson for lesson in lessons if lesson.pattern == pattern.pattern_id and not lesson.superseded]
     if not mine:
         return pattern
-    found = replace(pattern, approved=0, declined={}, undone=0, measured=0, predicted_usd_month=None, measured_usd_month=None)
+    found = replace(pattern, approved=0, changed=0, declined={}, undone=0, measured=0, predicted_usd_month=None, measured_usd_month=None)
     for lesson in mine:
-        found = answered(found, lesson.answer, lesson.reason)
+        found = answered(found, lesson.answer, lesson.reason, change=lesson.family != ADVISE)
         if lesson.measured_usd_month is not None:
             found = measured(found, lesson.predicted_usd_month, lesson.measured_usd_month)
         if lesson.boomerang:
@@ -341,7 +342,8 @@ def wrong(pattern: PatternRecord) -> int:
 
 def review(pattern: PatternRecord, now: str) -> PatternRecord | None:
     """An active pattern that has gone wrong goes back to the owner, checked on the estate and no longer run as code, with the reason: its changes were undone FLAG_UNDONE times, people declined FLAG_WRONG of
-    its requests as wrong and none was approved, or FLAG_DAYS days after it was activated changes had been approved and none showed a saving. None when it is fine, or is not active."""
+    its requests as wrong and none was approved, or FLAG_DAYS days after it was activated changes had been approved and none showed a saving. Advice that a person called worth acting on is no change and
+    has no saving to show, so it counts for neither side of that last rule (a pattern of flags would otherwise be sent back at 180 days whatever people said). None when it is fine, or is not active."""
     if pattern.status != "active" or pattern.flag:
         return None
     flag = ""
@@ -349,7 +351,7 @@ def review(pattern: PatternRecord, now: str) -> PatternRecord | None:
         flag = "undone"
     elif wrong(pattern) >= FLAG_WRONG and pattern.approved == 0:
         flag = "wrong"
-    elif pattern.approved >= 2 and pattern.measured == 0 and pattern.activated_at and (parse(now) - parse(pattern.activated_at)).days >= FLAG_DAYS:
+    elif pattern.changed >= 2 and pattern.measured == 0 and pattern.activated_at and (parse(now) - parse(pattern.activated_at)).days >= FLAG_DAYS:
         flag = "no-saving"
     return replace(pattern, status="shadow", flag=flag, updated_at=now) if flag else None
 

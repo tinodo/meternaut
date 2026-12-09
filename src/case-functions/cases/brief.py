@@ -23,8 +23,8 @@ from . import pricing, restore
 from .twopeople import confirmations, counts, needs, standing
 from .families import words as family_words  # the words of the family that lowers a number: its level of risk is the one that advice about the same act uses
 from .families.words import TYPE_WORDS, act_of, also_changed, called_of, days_text, figure as _figure, kinds, measured_value, number_text, quantity as _quantity, short_of, shown, type_noun, type_of, words_of  # the measurement helpers are the words' own, which a plan of a change says its measurements with too; called_of, also_changed and kinds are also read by the pages, which know the brief and the records and nothing else
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, FOLLOWED_BACK, FOLLOWED_GONE, GROUP_FACT, HELD, INVESTIGATION, REFUSED, REOFFERED,
-                     TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord, CaseRecord, DecisionRecord, PlanRecord, Readiness, followed, started)
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVISE, ADVISOR, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_SEEN, FLAG_OPEN_HARD, FLAG_OPEN_MAX, FOLLOWED_BACK, FOLLOWED_GONE, GROUP_FACT, HELD, INVESTIGATION,
+                     REFUSED, REOFFERED, TIME_FORMAT, TWO_PEOPLE_CLASS, ActionRecord, CaseRecord, DecisionRecord, PlanRecord, Readiness, followed, started)
 
 if TYPE_CHECKING:
     from . import proposals  # the shape of what a finding proposes reads the toolbox, which reads the approvals, which read this module: it is imported where it is used, never at the top
@@ -109,6 +109,8 @@ HOLD_WORDS = {
                 f"Nothing holds it back any more, but {ADVICE_OPEN_MAX} requests about findings that the reviews did not settle are open already (up to {ADVICE_OPEN_HARD} when a finding is worth more than the smallest of them).",
                 "Asked about when a place is free."),
 }
+# The same reason for a flag (is_flag), whose places are its own.
+FLAG_WAITING = (f"Nothing holds it back any more, but {FLAG_OPEN_MAX} requests that ask for a look at a cost are open already (up to {FLAG_OPEN_HARD} when a finding costs more than the least of them).")
 # What removing the resource would do (cases/impact.py makes the digest of the check, code gives the verdict and no model sees it), kept in the facts of the case under IMPACT.
 IMPACT = "impact"
 IMPACT_VERSION = 2  # the version of the words and rows of a digest: the Watch reads a digest of an older version again, so that a change of words reaches the pages that hold one
@@ -935,21 +937,31 @@ def stated_saving(case: CaseRecord) -> float | None:
     return case.saving_usd_month if (case.saving_usd_month or 0) > 0 else advisor_saving(case)
 
 
+def is_flag(case: CaseRecord | None) -> bool:
+    """Whether a finding of the investigation is a flag: it asks for a look (proposal_of: a resource that others share is never asked to be deleted, and nothing that was not measured to zero is either),
+    no saving was priced for it, and code read what is around its resources (the digest of cases/surroundings.py). A flag is asked about although no saving is stated and nothing was measured of the use of
+    its resources: what a person is given to look at is what code read, with where it read it, and the page says that nothing was measured and what the finding costs. A finding that asks for a change, or that
+    has a saving, or that has no digest is judged by the rules of asking as it always was (why_not_ask)."""
+    return (case is not None and case.detector == INVESTIGATION and not stated_saving(case) and proposal_of(case) == "investigate" and _surroundings_digest(case.facts) is not None)
+
+
 def why_not_ask(case: CaseRecord) -> str | None:
     """None when a finding gives a person something to decide with; otherwise why not, the first key of NOT_ASKED that holds. A recommendation of Azure Advisor (its own case, made by code) that states
     no saving is held back (NO_FIGURE): none in dollars, or an alternative of a purchase that saves more, whose figure is not counted; one that cannot say what to look at keeps its own words
     (says_nothing), and one that carries the finding of an older check about the same resource (`also` in its digest: the check's lead is left to this case) is asked about as before, because nothing else
     would ask about the resource. A finding of the investigation is held back when code priced no saving for it, whatever its resource costs (UNPRICED); when no measurement of the resource was read
     (NO_MEASUREMENT: UNMEASURED), whatever it saves; or, when the finding is a switch to another price of the price list (pricing.is_switch), unless the second AI agreed and the first was sure enough
-    (UNCONFIRMED): nothing in the bill or in a measurement can check that this resource can move to that tier, so both AIs must be sure. The older detectors state their own figure or none, and a person is
+    (UNCONFIRMED): nothing in the bill or in a measurement can check that this resource can move to that tier, so both AIs must be sure. A flag (is_flag) is held back by none of the first two: it asks
+    for a look, and what it gives a person to decide with is what code read around its resources. The older detectors state their own figure or none, and a person is
     asked about them as ever."""
     if case.detector == ADVISOR:
         return None if stated_saving(case) or says_nothing(case) or (advisor_digest(case) or {}).get("also") else NO_FIGURE
     if case.detector != INVESTIGATION:
         return None
-    if not stated_saving(case):
+    flag = is_flag(case)  # asked about as a look: nothing is stated or measured, and what code read of its surroundings is what a person is given
+    if not stated_saving(case) and not flag:
         return UNPRICED
-    if NO_MEASUREMENT in case.objections:
+    if NO_MEASUREMENT in case.objections and not flag:
         return UNMEASURED
     return UNCONFIRMED if pricing.is_switch(case.facts) and ((case.learned or {}).get("skeptic") != "agree" or (case.confidence or 0) < SURE_ENOUGH) else None
 
@@ -967,6 +979,8 @@ def hold_of(plan: PlanRecord | None, case: CaseRecord | None, now: dt.datetime) 
     if not reason:
         return None
     heading, why, needs = HOLD_WORDS[reason]
+    if reason == "waiting" and is_flag(case):
+        why = FLAG_WAITING
     owner = case.owner if case is not None and isinstance(case.owner, dict) else {}
     return Hold(reason, heading, why.format(when=ago_text(now, str(_automated_at(owner) or ""))[1] or "lately"), needs)
 
