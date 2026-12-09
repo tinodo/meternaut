@@ -19,7 +19,7 @@ from typing import Callable, Mapping, Sequence
 
 from . import config as cfg
 from . import costs as cost_words
-from . import advisor, decide, detectors, escalation, evidence, follow, guards, impact, investigate, restore, roles, upkeep, usage, verify, wiring
+from . import advisor, decide, detectors, escalation, evidence, follow, guards, impact, investigate, restore, roles, surroundings, upkeep, usage, verify, wiring
 from . import brief as brief_mod
 from . import harness as harness_module
 from . import scope as scope_mod
@@ -34,7 +34,7 @@ from .http import Client, HttpError, allowed_calls, default_transport, docs_call
 from .identity import Identity
 from .memory_store import parse, stamp
 from .modelcalls import ModelError, Models
-from .models import ADVISE, AUTOMATED, COST_DAYS, GROUP_FACT, CaseRecord, PlanRecord, RunRecord, StoreError, members
+from .models import ADVISE, AUTOMATED, COST_DAYS, GROUP_FACT, INVESTIGATION, CaseRecord, PlanRecord, RunRecord, StoreError, members
 from .ownership import OwnerReader
 from .redact import Redactor
 from .roles import RoleError, clean_text
@@ -702,6 +702,8 @@ def _renewed(owner: object, found: dict) -> dict:
 IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
 IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete is made only on one that is not older than brief.IMPACT_FRESH_DAYS
 IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
+SURROUNDINGS_CHECKS = 1  # the cases whose surroundings one Watch reads: a group of resources of one kind takes about ten queries and a read of a metric for each of them, about a minute (cases/surroundings.py)
+SURROUNDINGS_AGE_DAYS = 7  # a digest of what is around the resources of a case that is older is read again
 RESTORE_READS = 40  # the resources whose file that makes them again one Watch reads
 RESTORE_CHUNK = 25  # the ids in one query of Resource Graph
 
@@ -738,6 +740,53 @@ def _check_impacts(s: Services, estate: "detectors.Estate", say: Callable[[str],
         say(f"what depends on the resource was checked for {done} open request{'s' if done != 1 else ''} about a resource that has such a check")
     except Exception as error:  # noqa: BLE001 (this step never stops the run)
         say(f"what depends on the resources of the open requests could not be checked ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
+
+
+def _group_of_case(case: CaseRecord) -> dict:
+    found = case.facts.get(GROUP_FACT) if isinstance(case.facts, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def _kind_of(case: CaseRecord) -> str:
+    """The kind of the resources of a case, as cases/surroundings.py reads it: the one kind of the resources of a group ("other" when they differ), or the kind of the resource."""
+    group = _group_of_case(case)
+    return str(group.get("type") or "").lower() if group else (case.resource_type or "").strip().lower()
+
+
+def _check_surroundings(s: Services, say: Callable[[str], None]) -> None:
+    """Gives each case that a person has still to answer, or answered "worth acting on", and whose resources are of a kind that cases/surroundings.py reads, the digest of what is around them, kept in the
+    facts of its case where the pages read it: for the resources of a group as well as for one. The cases with no digest go first, then the oldest; a digest younger than SURROUNDINGS_AGE_DAYS is kept; at most
+    SURROUNDINGS_CHECKS cases are read in a Watch. It reads with the reader identity of the app, writes the records of the app only, and never fails the run."""
+    try:
+        ex, now = s.extras, s.clock()
+        asking = [case for case in ex.store.cases_recent(advisor.CASES_READ) if case.detector == INVESTIGATION and case.status in IMPACT_STATUSES and surroundings.has_module(_kind_of(case))]
+
+        def due(case: CaseRecord) -> bool:
+            read = _when(brief_mod.surroundings_read_at(case.facts))
+            return read is None or now - read >= dt.timedelta(days=SURROUNDINGS_AGE_DAYS)
+
+        wanted = sorted((case for case in asking if due(case)), key=lambda case: (brief_mod.surroundings_read_at(case.facts), case.case_id))[:SURROUNDINGS_CHECKS]
+        if not wanted:
+            return
+        own = investigate.own_ids(s)
+        ctx = surroundings.Context(impact.Reader(s.arm, s.settings.subscriptions, now, own=own, max_reads=surroundings.READS), own=own)
+        done = 0
+        for case in wanted:
+            group = _group_of_case(case)
+            ids = [text for text in (group.get("resourceIds") if group else [case.resource_id]) or [] if isinstance(text, str)]
+            result = surroundings.analyse(ctx, _kind_of(case), ids)
+            if result is None:
+                continue
+            found = result.digest(ids, total=group.get("count") if group and isinstance(group.get("count"), int) else None)
+            if ex.store.case_update(case.case_id, lambda kept, found=found: replace(kept, facts={**kept.facts, surroundings.KEY: found})):
+                done += 1
+                states = ", ".join(f"{count} {state}" for state, count in found["states"].items())
+                say(f"what is around the {len(ids)} resources of an open case was read ({states}; {found['routes'].get('where-defined', 0)} named by a policy or written by an application; "
+                    f"{ctx.reader.reads} reads in all). Not read: {'; '.join(found['unchecked'][:3])}")
+        for text in ctx.reader.notes:
+            say(clean_text(s.redact(text), 300))
+    except Exception as error:  # noqa: BLE001 (this step never stops the run)
+        say(f"what is around the resources of the open cases could not be read ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
 
 
 def _keep_restores(s: Services, say: Callable[[str], None]) -> None:
@@ -1043,6 +1092,7 @@ def execute(s: Services, trigger: str) -> Summary:
         _revive(s, say)  # before the take-back: a request that comes back and that the rules hold back is taken back in the same Watch, and the ladder never chases it
         held.update(_take_back_empty(s, say))  # the requests that cannot say what to look at, that a rule holds back or that were made under rules that have changed, are taken back before the cost of the others is read
         _check_impacts(s, estate, say)  # what depends on a resource that has such a check (the private endpoint), before the upgrade: a request to delete it is made only on that digest
+        _check_surroundings(s, say)  # what is around the resources of an open case whose kind cases/surroundings.py reads (the private DNS zone): a digest that asks for nothing
         _keep_restores(s, say)  # the file that makes a resource again, for each request to delete one: the person reads it before they answer
         _upgrade(s, say)  # a request that only asks whether a change is worth it becomes the request of the change when Meternaut can make it, and a request of a change that does not hold any more is made again
         there = _take_back_gone(s, estate, say)  # after the revival: a request that comes back for a resource that is gone is taken back at once

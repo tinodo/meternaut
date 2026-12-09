@@ -16,7 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from ..brief import ADVISOR_KEY, CHANGE, COULD_NOT_LOOK, GUID, HEADS_UP, IF_ACTED, IMPACT, IMPACT_VERDICTS, IN_PLACE, LOOKS_AGAIN, NOT_MADE_BEFORE, NOT_NOW_NEXT, NOT_NOW_TITLE, OPTIONS_END, PAUSED_ADVICE, PAUSED_CHANGES, RESTORE, TWO_PEOPLE, ago_text, day_text, group_things, not_now_reason, plan_headline, taken_back, text_of, times_text, waiting_line, way_note, why_a_person, ways_sentences, Brief
+from ..brief import ADVISOR_KEY, CHANGE, COULD_NOT_LOOK, GUID, HEADS_UP, IF_ACTED, IMPACT, IMPACT_VERDICTS, IN_PLACE, LOOKS_AGAIN, NOT_MADE_BEFORE, NOT_NOW_NEXT, NOT_NOW_TITLE, OPTIONS_END, PAUSED_ADVICE, PAUSED_CHANGES, RESTORE, SURROUNDINGS, TWO_PEOPLE, ago_text, day_text, group_things, not_now_reason, plan_headline, taken_back, text_of, times_text, waiting_line, way_note, why_a_person, ways_sentences, Brief
 from ..cardlinks import label
 from ..models import ADVISE, GROUP_FACT, HELD, READY, REFUSED, UNKNOWN, ActionRecord, CaseRecord, DecisionRecord, PlanRecord
 from . import words
@@ -301,6 +301,19 @@ def _impact(ctx: Ctx, brief: Brief) -> Safe:
     return join(block(part) for part in parts)
 
 
+def _surroundings(brief: Brief) -> Safe:
+    """What is around the resources of the finding (cases/surroundings.py): the sentences of what was read, the facts with where each was read, and what could not be read. Code made all of it and no AI
+    wrote any; Azure's own text (a name, a tag, a record) is in none of it."""
+    found = brief.surroundings
+    if found is None:
+        return Safe("")
+    rows = [[name, value, fmt('<span class="muted">{source}</span>', source=source)] for name, value, source in found.rows]
+    parts: list[object] = [Safe("<h2>Surroundings</h2>"), paragraph(found.read, "muted"), items(found.lines)]
+    parts += [table("surroundings", "What was read", ["Fact", "Value", "Source"], rows, row_header=True, quiet_caption=True)] if rows else []
+    parts += [paragraph(found.unchecked, "muted")] if found.unchecked else []
+    return join(block(part) for part in parts)
+
+
 def _check_first(brief: Brief) -> Safe:
     """What to check before acting on advice about a resource that others share, or that may not be used any more: what it connects to, who owns it and its traffic, in the words of code."""
     if not brief.check_first:
@@ -323,7 +336,7 @@ def next_steps(ctx: Ctx, brief: Brief, warning: str = "") -> Safe:
                            paragraph("This page says when the resource is gone from Azure (checked at every run).")]
     if warning:
         parts.append(paragraph(fmt("<strong>{label}:</strong> {text}", label=HEADS_UP, text=warning)))
-    parts += [_check_first(brief), _impact(ctx, brief), _options(brief), _whose(brief)]
+    parts += [_check_first(brief), _impact(ctx, brief), _surroundings(brief), _options(brief), _whose(brief)]
     return join(parts)
 
 
@@ -463,7 +476,7 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
             parts += [_ai_words(case), Safe("<h3>Steps</h3>"), _steps(case)]
         from ..brief import PROPOSED  # read here and not at the top: the key is kept by cases/proposals.py, which reads more than a page may load when it starts
 
-        typed = {name: value for name, value in (case.facts if isinstance(case.facts, dict) else {}).items() if name not in (GROUP_FACT, IMPACT, ADVISOR_KEY, CHANGE, PROPOSED, RESTORE)}  # what code made of the estate is in the evidence above, and no AI saw it
+        typed = {name: value for name, value in (case.facts if isinstance(case.facts, dict) else {}).items() if name not in (GROUP_FACT, IMPACT, SURROUNDINGS, ADVISOR_KEY, CHANGE, PROPOSED, RESTORE)}  # what code made of the estate is in the evidence above, and no AI saw it
         parts.append(table("facts", "The typed facts that Meternaut recorded" if by_code or brief.by_pattern else "The typed facts that the reviews saw", ["Fact", "Value"],
                            [[code(name), _fact(value)] for name, value in sorted(typed.items())], row_header=False)
                      if typed else paragraph("No typed fact is recorded for this finding."))
@@ -492,7 +505,7 @@ def render(ctx: Ctx, brief: Brief, *, case: CaseRecord | None, plan: PlanRecord 
         side = fmt('<section class="panel" aria-labelledby="answer-title"><h2 id="answer-title">Your answer</h2>{earlier}{answer}</section>', earlier=_own_answers(ctx, decisions), answer=answer)
     elif brief.state == "open" and plan is not None:
         side = fmt('<section class="panel" aria-labelledby="answer-title"><h2 id="answer-title">Your answer</h2><p>Only the people who are named for this request can answer it.</p></section>')
-    reading = join(block(part) for part in (_impact(ctx, brief), _measured(brief), _options(brief), _check_first(brief), _why(brief), _whose(brief)))
+    reading = join(block(part) for part in (_impact(ctx, brief), _surroundings(brief), _measured(brief), _options(brief), _check_first(brief), _why(brief), _whose(brief)))
     parts.append(fmt('<div class="cols{solo}"><div>{reading}</div>{side}</div>', solo="" if side is not None else " solo", reading=reading, side=side if side is not None else Safe("")))
     parts.append(_details(ctx, brief, case, plan, action))
     return page(ctx, plain_title, join(block(p) for p in parts), status=status, ai=True, models=() if brief.by_code or brief.by_pattern else brief.models or None,

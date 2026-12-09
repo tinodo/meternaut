@@ -112,6 +112,9 @@ HOLD_WORDS = {
 # What removing the resource would do (cases/impact.py makes the digest of the check, code gives the verdict and no model sees it), kept in the facts of the case under IMPACT.
 IMPACT = "impact"
 IMPACT_VERSION = 2  # the version of the words and rows of a digest: the Watch reads a digest of an older version again, so that a change of words reaches the pages that hold one
+# What is around the resources of a finding (cases/surroundings.py reads it, code makes the digest and no model makes or sees it), kept in the facts of the case under SURROUNDINGS.
+SURROUNDINGS = "surroundings"
+SURROUNDINGS_VERSION = 1  # the version of the words and rows of that digest: the Watch reads a digest of an older version again
 CHANGE = pricing.KEY  # the key of the change that a finding states, kept in the facts of the case (cases/pricing.py makes its digest)
 RESTORE = restore.KEY  # the key of the file that makes a deleted resource again, kept in the facts of the case (cases/restore.py makes it)
 
@@ -405,6 +408,17 @@ class Impact:
 
 
 @dataclass(frozen=True)
+class Surroundings:
+    """What is around the resources of a finding, from the digest of cases/surroundings.py in the words of a page: `lines` the sentences, `rows` what was read with where it was read, `unchecked` the line
+    "Not read: ..." ("" when everything was read), `read` the sentence that says when it was read (a page may be opened days after the read)."""
+
+    lines: tuple[str, ...]
+    rows: tuple[tuple[str, str, str], ...]
+    unchecked: str
+    read: str
+
+
+@dataclass(frozen=True)
 class Restore:
     """The Bicep file that makes a deleted resource again (cases/restore.py), as the case keeps it: its name, its text, the notes of what it does not bring back, the day the resource was read and whether
     the data of the resource is lost with it (a disk)."""
@@ -500,6 +514,8 @@ class Brief:
     check_first: tuple[str, ...] = ()
     # What removing the resource would do (impact_of); None for every request that is not advice about the use of a resource.
     impact: Impact | None = None
+    # What is around the resources of the finding (surroundings_of): None when the case holds no digest of it.
+    surroundings: Surroundings | None = None
     # The file that makes the resource again after a delete (restore_file): None when the case holds none.
     restore: Restore | None = None
     # What Azure Advisor says (advisor_of): its figure, its rows and what was not counted. None for a case that holds nothing of Advisor's. `by_code` is a request that Advisor's own recommendation made
@@ -1087,6 +1103,35 @@ def impact_of(case: CaseRecord | None, now: dt.datetime | None = None, digest_on
     unchecked = f"Not read: {and_list(gaps)}." if gaps and not any(reason.startswith("Not read:") for reason in reasons) else ""  # the reasons of a verdict to check first say it already
     return Impact(found["verdict"], reasons, rows, lines("removal", 400), text_of(found.get("undo"), 300), unchecked,
                   " ".join(part for part in (IMPACT_SAYS[found["verdict"]], first, read, "" if found.get("complete") is True else "Not everything could be read.") if part), read)
+
+
+def _surroundings_digest(facts: object) -> dict | None:
+    """The digest of cases/surroundings.py that a case keeps in its facts, or None when it holds none of the current version."""
+    found = facts.get(SURROUNDINGS) if isinstance(facts, Mapping) else None
+    return found if isinstance(found, dict) and found.get("v") == SURROUNDINGS_VERSION and isinstance(found.get("rows"), list) else None
+
+
+def surroundings_read_at(facts: object) -> str:
+    """When the digest of what is around the resources of a case was read (a stamp), or "" when it holds none."""
+    found = _surroundings_digest(facts)
+    return str(found.get("readAt") or "") if found is not None else ""
+
+
+def surroundings_of(case: CaseRecord | None, now: dt.datetime | None = None) -> Surroundings | None:
+    """What is around the resources of a finding: the digest of cases/surroundings.py, cleaned again here (code made it, no model sees it). None for a case that holds none."""
+    found = _surroundings_digest(case.facts) if case is not None else None
+    if found is None:
+        return None
+
+    def lines(key: str, limit: int) -> tuple[str, ...]:
+        value = found.get(key)
+        return tuple(text for text in (text_of(item, limit) for item in value if isinstance(item, str)) if text) if isinstance(value, list) else ()
+
+    rows = tuple((text_of(row[0], 60), text_of(row[1], 240), text_of(row[2], 90)) for row in found["rows"] if isinstance(row, list) and len(row) == 3)
+    gaps = lines("unchecked", 160)
+    when = parse_time(found.get("readAt"))
+    return Surroundings(lines("lines", 240), rows, f"Not read: {and_list(gaps)}." if gaps else "",
+                        f"Read {day_text(when.date().isoformat(), now)}." if when else "The day of this read is not known.")
 
 
 def measured_zero(facts: object) -> bool:
@@ -2493,6 +2538,7 @@ def build_brief(case: CaseRecord | None, plan: PlanRecord | None, action: Action
         held=bool(changes_paused and may_answer and state == "open" and kind in ("change", "advice")), second=second, ready=looked, refused_before=last_try,
         cost_state=read, scope=scope, made_of=made_of_text(case), estimate=estimate_for(case, read, together), cost_url=cost_url, cost_scope=cost_scope,
         check_first=check_first(case) if kind == "advice" else (), impact=impact_of(case, now, digest_only=kind == "change") if kind in ("advice", "change") else None, restore=made_again,
+        surroundings=surroundings_of(case, now) if kind in ("advice", "change") else None,
         advisor=advisor_of(case), by_code=_by_advisor(case), by_pattern=_by_pattern(case),
         waiting=waiting_of(plan, saving, ladder, now) if plan is not None and state == "open" else None,
         hold=hold_of(plan, case, now), heads_up=heads_up_of(plan, now, case=case), verb=verb_of(case, recommendation),

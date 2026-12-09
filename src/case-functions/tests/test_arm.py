@@ -45,6 +45,16 @@ class Graph(unittest.TestCase):
                 arm.graph(SUBSCRIPTION, "q")
 
 
+    def test_a_query_can_ask_for_what_is_assigned_above_the_subscriptions_too_and_one_that_does_not_is_as_it_was(self):
+        arm, script = arm_with(ok({"data": [{"id": "a"}]}), ok({"data": []}))
+        self.assertEqual(arm.graph_many([SUBSCRIPTION], "q", authorization_scope="AtScopeAboveAndBelow"), [{"id": "a"}])
+        self.assertEqual(arm.graph_many([SUBSCRIPTION], "q"), [])
+        first, second = (json.loads(call[3]) for call in script.calls)
+        self.assertEqual(first["options"], {"resultFormat": "objectArray", "$top": 1000, "authorizationScopeFilter": "AtScopeAboveAndBelow"})
+        self.assertNotIn("authorizationScopeFilter", second["options"])
+        self.assertIn("api-version=2022-10-01", script.calls[0][1], "the version that takes the option: 2021-03-01 refuses it")
+
+
 class Costs(unittest.TestCase):
     PAGE = {"properties": {"columns": [{"name": "Cost"}, {"name": "ResourceId"}, {"name": "ServiceName"}, {"name": "Currency"}],
                            "rows": [[1.5, RESOURCE, "Storage", "USD"], [2.0, RESOURCE.upper(), "Bandwidth", "USD"], [0.25, "/subscriptions/x/other", "Support", "USD"]]}}

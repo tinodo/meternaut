@@ -1,6 +1,6 @@
 # Research per finding: Meternaut reads the surroundings of a resource before it speaks, and a flag reaches a person
 
-**Status: proposed on 2026-12-09, for the owner's decision. Nothing is built.** Each decision below has a recommendation and the reasons for it. The first kind that it covers is the private DNS zone.
+**Status: decided on 2026-12-09 (the owner said go). Part 1 is built and tested against fakes, and it was run once, read-only, over the estate: see "Part 1: what is built". Parts 2 and 3 are not built.** Each decision below has a recommendation and the reasons for it. The first kind that it covers is the private DNS zone.
 
 A finding names a resource and says that it costs money for nothing. Today it says little more, and when no saving was priced it says it to nobody. This proposal makes Meternaut read what is around the resource first (what made it, what uses it, what depends on it, what changing it does), show what it read as facts that code collected, and put the finding to a person even when no saving can be priced.
 
@@ -163,12 +163,12 @@ The set of kinds is open. Each module is a unit of its own, and the build plan o
 
 ## What is not proved
 
-- That `QueryVolume` reports at all for zones in this estate. All 98 zones showed no data, and no zone has been shown to be queried. The first real read, with DNS query logs where the customer has them, answers it.
+- That `QueryVolume` reports at all for zones in this estate. All 96 zones showed no data, including 34 whose records belong to endpoints that exist, and no zone has been shown to be queried. DNS query logs, where the customer has them, would answer it.
 - That a case that a pattern opens, which no AI judges, can be asked about: the sentence of rule 30 (c) has to change first.
 - That the effect of a policy assignment is what the digest says it is: the policy deploys the zone group of an endpoint, not the zone, and its effective state depends on its definition, its enforcement mode and its exemptions.
-- That the Reader role sees the policy assignments that a management group holds, and that the query with `authorizationScopeFilter` returns them. If not, the digest says "not read" and the route stays `look`.
-- That the owner's zones are written by an automation that the Activity Log can name. They may be older than 90 days.
-- That a lookup of the addresses of A records against network interfaces, private endpoints and load balancers stays within the limits of Resource Graph for zones with thousands of records. The module reads at most a fixed number of addresses and says so when it stops.
+- That the identity of the app, which holds the Reader role on the subscriptions, sees the policy assignments above them. The account that ran the first read did, with the option `authorizationScopeFilter`. For the app, the digest says "policy assignments above the subscriptions (none was returned)" when none is, and then the route stays `look` for a zone that nothing else names.
+- That the owner's zones are written by an automation that the Activity Log can name. The log named an application for 66 of 96 in 90 days, and the other 30 may be older than that.
+- That a lookup of the addresses of A records against network interfaces and load balancers stays within the limits of Resource Graph for zones with thousands of records. It read 14 addresses in two queries here. The module reads at most 300 addresses and says so when it stops.
 - That 5 open flags are the right number for a person. The answers show it: a flag that is often declined as "not worth it" says that the places are too many.
 - That the Skeptic, with the facts in its input, weighs a group that is partly live better than it does now.
 - That the facts-based patterns, once they exist, are confirmed by an independent check. No planted zone can be made (see below), so only the answers of people and Advisor confirm them.
@@ -188,3 +188,28 @@ The set of kinds is open. Each module is a unit of its own, and the build plan o
 - Tests that a delete is never requested for a digest whose route is not `delete`, that a flag states no saving, and that a pattern of flags is not sent back by the rule of 180 days.
 - One test takes a fake of the group of 7 December (51 zones, $5.31, no priced saving, a metric with no data) through the whole path, from the finding to an open flag with the digest on its page. The build is not done until it passes. The most likely failure of the design is that this group is still not asked about, because a hold stays: the sentence of rule 30 (c), the floor, `UNMEASURED` or an empty digest.
 - The cards and letters that show a flag pass the lint of the cards, and the facts-only wording test covers the page.
+
+## Part 1: what is built
+
+The step that reads what is around the resources of a finding, for the private DNS zone, and the digest on the page of a case. It asks nobody and drops nothing. It is in [`surroundings.py`](../../src/case-functions/cases/surroundings.py), because `research.py` is the module of another job.
+
+- **Where it runs.** In the investigation after the guards and before the Skeptic, for a group as well as for one resource (`_surroundings`), and in the Watch for an open case of a kind that has a module (`_check_surroundings`): one case in a Watch, and a digest younger than 7 days is kept. The existing case of 51 zones gets its digest at the first Watch, with no run of an AI.
+- **What it reads, with the reader identity and the calls that are allowed already.** The zones themselves (their counts of record sets and of linked networks are properties of the zone), their records, the private endpoints (the tag that an endpoint writes on the records that it registers holds its guid, and every endpoint has that guid in Resource Graph), the addresses of the records that no endpoint made (network interfaces and load balancer frontends), the policy assignments that name a zone (with `authorizationScopeFilter`, which the version 2022-10-01 of the API takes and 2021-03-01 refuses), the Activity Log of the resource groups and the metric of queries, 8 reads at a time. A group of 96 zones takes 109 reads and about a minute.
+- **What it keeps.** One digest in the facts of the case, under `surroundings`: counts by state and by route, the sentences and rows of the page, what was not read, and the facts of each resource only when there are 12 or fewer, because a record of the store holds 30,000 characters. The digest of the 96 zones is 1.1 KB. The investigation says it in one note (`run.note`) with counts only.
+- **What it does not do.** The check of a private endpoint stays in `impact.py`: the delete path of rule 42 depends on it, and moving it adds risk. A kind without a module gets no digest, and the shared readers for such a kind are not built. The Skeptic does not see the digest. No flag is made, and no setting, rule or instruction changes.
+- **What differs from the decisions above.** The metric of queries follows the rule of the impact check and nothing more: the idea of a zone with data as a control was dropped. Records that a private endpoint made are checked by the guid of the endpoint, and addresses are looked up only for the records that no endpoint made.
+
+What the read showed on 2026-12-09, run with the module over the 96 private DNS zones that the signed-in account of the developer can read (not with the identity of the app, whose view of the policy assignments above the subscriptions the first Watch shows):
+
+| What | Read |
+| --- | --- |
+| Zones, and how many are linked to a network | 96, all linked |
+| Hold no record besides the start-of-authority record | 62 |
+| Hold records | 34, with 124 record sets in all: 110 made by a private endpoint that exists (none by one that is not there), and 14 made by none that point at an address that a network interface or a load balancer holds |
+| In use by a record or by queries | 34 |
+| Named by a policy assignment | 80, by 5 assignments above the subscription. 60 of the 62 empty zones are among them |
+| Written by an application in the last 90 days | 66 |
+| Named by a policy or written by an application (the route where it is defined) | 94. Two are named by none: one empty zone and one that holds records |
+| Queries counted in the last 30 days | no data for any of the 96, including the 34 whose records belong to endpoints that exist |
+
+So the zones are what the owner said they are: pre-made, linked and empty, and named by the policy that registers endpoints in them. The metric of queries does not separate a used zone from an unused one in this estate. Without the option `authorizationScopeFilter` the policy query returns none of the 133 assignments above the three subscriptions that hold zones.
