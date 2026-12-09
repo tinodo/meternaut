@@ -228,7 +228,7 @@ RESEARCH_READS = {
     "data_volume": "Volume of data written", "data_readers": "What reads the data", "data_writers": "What writes the data", "children": "Parts kept inside a resource",
     "metric_split": "Usage split by one dimension", "commitments": "How the cost was paid for", "cost_history": "Cost day by day", "cost_meters": "Charges meter by meter",
     "price_alternatives": "List prices of the alternatives", "neighbors": "What a resource refers to and what refers to it", "profile": "The whole picture of a few resources",
-    "changes": "Age and last change", "recall_knowledge": "What the documentation was read to say"}
+    "changes": "Age and last change", "surroundings": "What is around a resource", "recall_knowledge": "What the documentation was read to say"}
 RESEARCH_WHY = {"malformed": "The idea was not well formed.", "unknown-handle": "It named a resource that no tool had shown.", "no-citations": "It cited no measurement.",
                 "citation-mismatch": "The numbers it cited did not match what the tools returned.",
                 "no-usage-unconfirmed": "It claimed that nothing uses the resource, but no measurement that code could confirm backs that claim."}

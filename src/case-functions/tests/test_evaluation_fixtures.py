@@ -575,6 +575,14 @@ class TheDepth(Base):
         self.assertEqual(self.fixture(DISK_ROW, "changes", handles=["r99"]), {"error": "unknown-handle"})
         self.assertEqual({cell for line in fake["rows"] for cell in line[1:]}, {"not-recorded"}, "an invented resource has no source that says how old it is")
 
+    def test_what_is_around_a_resource_is_answered_in_the_shape_of_the_real_tool(self):
+        box = self.box()
+        real, fake = ask(box, "surroundings", handles=["r1", "r2"]), self.fixture(DISK_ROW, "surroundings", handles=["r1", "r2"])
+        self.same_shape(real, fake, optional=("unread",))  # the fake estate answers none of the queries that the tool asks: the real answer lists its handles as unread
+        self.assertEqual([(table["cols"], table["rows"]) for table in fake["tables"]], [(["handle", "state"], [["r1", "unknown"], ["r2", "unknown"]])])
+        self.assertEqual(ask(box, "surroundings", handles=["r99"]), {"error": "unknown-handle"})
+        self.assertEqual(self.fixture(DISK_ROW, "surroundings", handles=["r1", "r99"]), {"error": "unknown-handle"})
+
 
 class TheEvidence(Base):
     """What a tool keeps for the investigation to check a claim against (`Toolbox.evidence`) is what the grader of the evaluations accepts for a claim."""

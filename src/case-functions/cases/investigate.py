@@ -381,6 +381,14 @@ def _properties(evidence: Mapping[str, dict], handle: str) -> dict[str, bool | i
     return dict(list(shown.items())[:SKEPTIC_PROPERTIES])
 
 
+def _around_facts(evidence: Mapping[str, dict], handle: str) -> dict[str, bool | int | str]:
+    """The facts that the tool for what is around a resource showed for one handle, or that code read for its finding (cases/surroundings.py): a flag, a number or a word under the name of a fact. A fact that
+    was not read is not here, and is not none."""
+    facts = _block(evidence, handle).get("facts")
+    return {name: value for name, value in sorted(facts.items()) if isinstance(name, str) and playbook.FACT_NAME.fullmatch(name) and (isinstance(value, bool) or _count(value) is not None or _word_of(value))} \
+        if isinstance(facts, dict) else {}
+
+
 def _advisor(evidence: Mapping[str, dict], handle: str) -> float | None:
     """Advisor's own figure for a resource: the highest saving of the Advisor items that a tool showed for it."""
     items = _block(evidence, handle).get("advisor")
@@ -555,11 +563,14 @@ REPLAY_SECONDS = 60.0  # a replay does not start with less time than this left i
 
 
 def _stated(evidence: Mapping[str, dict], handle: str, condition: Mapping) -> object:
-    """What the tools showed for one condition of a rule on one resource: a typed property under its key path, or one number of a measurement (its total, highest value, average or days with data) over exactly
-    the window that the condition names. None when no tool showed it, which is not a value that fails the condition."""
+    """What the tools showed for one condition of a rule on one resource: a typed property under its key path, a fact under its name (the tool that shows what is around a resource), or one number of a
+    measurement (its total, highest value, average or days with data) over exactly the window that the condition names. None when no tool showed it, which is not a value that fails the condition."""
     if condition["on"] == "property":
         properties = _block(evidence, handle).get("properties")
         return properties.get(condition["name"]) if isinstance(properties, dict) else None
+    if condition["on"] == "fact":
+        facts = _block(evidence, handle).get("facts")
+        return facts.get(condition["name"]) if isinstance(facts, dict) else None
     found = _aggregates(evidence, handle).get(condition["name"])
     return None if found is None or found["days"] != condition["days"] else found[condition["stat"]]
 
@@ -657,7 +668,8 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
         return 0
     now = stamp(s.clock())
     settings = ex.approvals.settings
-    changed = replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS) if patterns and left >= REPLAY_SECONDS else []
+    changed = (replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS, getattr(toolbox, "hold_facts", None))
+               if patterns and left >= REPLAY_SECONDS else [])
     written = {pattern.pattern_id: pattern for pattern in changed}
     for ident in pushed:
         if ident in patterns:
@@ -671,11 +683,11 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
     return sum(1 for pattern in changed if pattern.replays > patterns[pattern.pattern_id].replays)
 
 
-def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], taken: set[str], holders: dict[str, Finding], note: Callable[[str], None]) -> int:
+def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], taken: set[str], holders: dict[str, Finding], note: Callable[[str], None], deadline: float | None = None) -> int:
     """Applies the patterns that are in use over what the beats measured (cases/patternrun.py): one finding for each that found something, made as the Investigator's are (`parse_finding`, `_verify`,
     `_hold_delete`) and marked `settled`: no AI judges it, and a person is asked about it as about any finding that no second review agreed with. The patterns are read from the store now and not at the start of the
     run, so that a pattern that the owner stopped while the beats ran is not applied. A resource that a finding of an AI has already is left to that finding. A store that cannot be read applies none, and says so.
-    Returns how many findings it made."""
+    A pattern that compares a fact is given the facts of its kind, read by code (`Toolbox.hold_facts`) while at least REPLAY_SECONDS of the run are left. Returns how many findings it made."""
     ex = s.extras
     if ex is None:
         return 0
@@ -685,7 +697,9 @@ def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], ta
         note(f"the patterns that are in use could not be read, so none was applied ({clean_text(error, 80)})")
         return 0
     now, made = stamp(s.clock()), 0
-    for applied in patternrun.run(toolbox, stored):
+    reader = getattr(toolbox, "hold_facts", None)
+    facts = (lambda kind: reader(kind) if deadline is None or deadline - s.monotonic() >= REPLAY_SECONDS else 0) if reader is not None else None
+    for applied in patternrun.run(toolbox, stored, facts):
         finding, handles, entries = parse_finding(len(findings) + 1, applied.raw)
         finding.beat, finding.settled, finding.pattern = 0, True, applied.pattern.pattern_id
         if finding.reason is None:
@@ -949,6 +963,9 @@ def _row(item: Item, toolbox: Toolbox, count: int, fields: tuple[str, ...], sku:
     typed = _properties(toolbox.evidence, item.handle) if properties else {}
     if typed:
         row["properties"] = typed
+    facts = _around_facts(toolbox.evidence, item.handle)
+    if facts:
+        row["facts"] = facts
     if item.lead.advisor_saving_usd is not None:
         row["advisorSavingUsdMonth"] = item.lead.advisor_saving_usd
     return row
@@ -1150,6 +1167,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     built_here = toolbox is None
     if toolbox is None:
         toolbox = Toolbox(s.arm, st.subscriptions, s.clock(), [])
+        toolbox.own = frozenset(_own_ids(s))  # the identities of Meternaut itself, which the tool that shows what is around a resource does not count as an automation of somebody else
         toolbox.memory = s.extras.store if s.extras is not None else None  # what the tool that recalls reads: the claims of the store of the loop
         if getattr(s, "docs", None) is not None:
             s.docs.deadline = deadline
@@ -1470,7 +1488,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     out.examined = out.examined[:EXAMINED_KEPT]
 
     # 1b. The patterns that are in use run as code over what the beats measured (cases/patternrun.py): a finding for each, made as the Investigator's are and judged by no AI.
-    raw_total += _safely(note, "applying the patterns that are in use", _apply_patterns, s, toolbox, findings, taken, holders, note)
+    raw_total += _safely(note, "applying the patterns that are in use", _apply_patterns, s, toolbox, findings, taken, holders, note, deadline)
     # 2. Then the recheck and the guards hold every resource of the findings of all the beats.
     locks: dict[str, list[str] | None] = {}
     room = MAX_CASES
@@ -1773,6 +1791,11 @@ def _surroundings(s: "Services", out: Investigation, findings: list[Finding], no
         if result is None:
             continue
         finding.surroundings[kind] = result
+        toolbox = getattr(out, "toolbox", None)
+        for item in finding.items if toolbox is not None else []:  # the Skeptic sees the facts of each resource that code read, as it sees those that the tool showed the Investigator
+            facts = result.facts_for(item.lead.resource_id) if (item.lead.resource_type or "").strip().lower() == kind else None
+            if facts:
+                toolbox.evidence.setdefault(item.handle, {})["facts"] = facts
         done += 1
         digest = result.digest(found)
         states = ", ".join(f"{count} {state}" for state, count in digest["states"].items())

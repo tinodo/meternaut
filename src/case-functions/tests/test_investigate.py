@@ -427,6 +427,9 @@ class TheAgentDefinitions(unittest.TestCase):
         self.assertEqual(investigate.parse_finding(1, finding(summary="Saves about 1200 a month."))[0].summary, "Saves about [figure removed] a month.")
 
     def test_the_instructions_stay_short_so_that_the_definition_stays_small(self):
+        # 13,900 since the tool for what is around a resource (docs/proposals/35-research-per-finding.md, part 4): 527 characters that say that a tool shows facts that code counted about up to 24 resources, to read it for
+        # the resources of a finding before the finding is reported, that a fact it leaves out was not read and is never none, and that a condition of a rule may compare such a fact (13,362 to 13,889); nothing names a
+        # kind of resource, a property, a limit or an option. Before that:
         # 13,400 since the playbook (docs/proposals/34-playbook.md): 1,026 characters that say what the patterns and followUps in the input of a beat are (a rule that an earlier run stated for a kind of the beat and
         # that code checked; a resource that the second review of an earlier run could not settle, with the words of what it missed), that the one tool that recalls what was learned is the one for the documentation
         # (the sentence about three tools is shorter), and how to state a pattern as a rule that code can check, with the limits of a rule (12,232 to 13,258); nothing names a kind of resource, a property, a limit or an option.
@@ -440,7 +443,7 @@ class TheAgentDefinitions(unittest.TestCase):
         # names a kind of resource or a price. Before that: 10,500 since the principle of the beats was added to the 10,000 of the rate and the quantity of a meter: about 400 characters that say what to do with a part of the estate that code chose, and with the
         # lines of the bill that no resource owns, and about 550 that say how code works a saving out as a monthly rate and when a ratio on a property is right; every step of an investigation reads them
         # again (it was 9,500 since the change that a finding states, 7,000 since the whole that a resource belongs to, 6,500 since the meters, 5,600 since the data that is stored, 5,000 before).
-        self.assertLess(len(agents.INVESTIGATOR_INSTRUCTIONS), 13400)
+        self.assertLess(len(agents.INVESTIGATOR_INSTRUCTIONS), 13900)
 
     def test_the_investigator_is_told_in_general_words_what_to_do_with_a_beat_and_that_no_beat_means_the_whole_estate(self):
         text = agents.INVESTIGATOR_INSTRUCTIONS
