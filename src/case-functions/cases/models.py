@@ -133,6 +133,14 @@ ADVICE_OPEN_MAX = 30
 # The most requests for findings that the AIs did not settle that are open at once, whatever a finding is worth. Nothing that is open is ever displaced, closed or hidden: what is beyond waits, shown
 # as held back (`waiting`), and the dearest of it takes a place when an answer frees one. Without a ceiling a stream of dearer findings would grow the set without end.
 ADVICE_OPEN_HARD = 45
+# A flag is a finding that asks for a look, that no saving was priced for and that code read the surroundings of (cases/brief.py is_flag): it is asked about in places of its own, so that it never takes the
+# place of a priced finding and no person gets a burst of them. This many are open at once; from this many on, only a flag that costs more than the least of them is asked about, up to FLAG_OPEN_HARD
+# (cases/approvals.py places_full), and the rest wait as held requests, as the findings beyond ADVICE_OPEN_MAX do.
+FLAG_OPEN_MAX = 5
+FLAG_OPEN_HARD = 8
+# The key, in the preconditions of an advice request that is a flag, of what its finding cost in 30 days when the request was made, in US dollars to a cent. It orders the flags and nothing else: it is no
+# saving (saving_usd_month stays empty, so nothing says that it saves) and no baseline of the bill (COST_AT_ASK, which cases/verify.py holds the bill against).
+STAKE = "stake"
 # What may start a drift check, and how far apart two checks are when a person starts one: a person's check is refused when any check, the timer's too, began less than this many minutes ago.
 CHECK_TRIGGERS = ("timer", "console")
 CHECK_GAP_MINUTES = 15
@@ -571,6 +579,7 @@ class PatternRecord(Record):
     confirmed_at: str = ""
     requests: int = 0  # the requests that the pattern led to (code made, or the AI stated it again), and what became of them
     approved: int = 0
+    changed: int = 0  # of the approved, the requests of a change (not advice that a person called worth acting on): the changes that Cost Management can show a saving of
     declined: dict = field(default_factory=dict)  # by one of DECLINE_REASONS, "none" for a decline with no reason
     undone: int = 0
     measured: int = 0  # the changes of which Cost Management showed the saving, and the sums of what was predicted for them and what was measured, in US dollars a month

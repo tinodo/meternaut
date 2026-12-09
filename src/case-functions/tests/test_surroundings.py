@@ -17,8 +17,9 @@ from test_web_support import Console
 from cases import brief, impact, run, surroundings
 from cases.approvals import build_advice
 from cases.arm import MetricPoint
+from cases.decide import NO_MEASUREMENT
 from cases.http import HttpError
-from cases.models import GROUP_FACT
+from cases.models import GROUP_FACT, STAKE
 from cases.redact import Redactor
 
 KIND = surroundings.ZONES
@@ -270,12 +271,14 @@ class TheDigest(unittest.TestCase):
             self.assertRegex(query, r"\n(?:resources|dnsresources|policyresources)\n", "and reads one table of Resource Graph")
 
 
-def investigate_zones(count: int = 7, *, azure=None, kind: str = KIND, clock=None):
-    """One investigation of a finding that asks for a look at `count` zones and has no saving priced (the case of 7 December), with the fake of Azure for the reads of the run."""
+def investigate_zones(count: int = 7, *, azure=None, kind: str = KIND, clock=None, measured: bool = True):
+    """One investigation of a finding that asks for a look at `count` zones and has no saving priced (the case of 7 December), with the fake of Azure for the reads of the run. `measured` False is the case
+    of that day: the finding cites no measurement of the use of the zones."""
     zones = (ALL * 20)[:count] if count <= len(ALL) else [zone(f"z{n:03d}") for n in range(count)]
     resources = [resource(n + 1, resource_type=kind, resource_id=zone_id, name=zone_id.rsplit("/", 1)[-1], resource_group="rg-dns", cost_usd_30d=3.0) for n, zone_id in enumerate(zones)]
     handles = [r.handle for r in resources]
-    raw = finding(handles=handles, basis="other", proposal="investigate", confidence=0.4, summary="These are used a little.", evidence=[entry(handle, "Traffic", 40) for handle in handles], change=None)
+    raw = finding(handles=handles, basis="other", proposal="investigate", confidence=0.4, summary="These are used a little.", evidence=[entry(handle, "Traffic", 40) for handle in handles] if measured else [],
+                  change=None)
     clock = clock or Moving()
     h = Harness(FakeFoundry(answer(raw)), FakeToolbox(resources, {r.handle: metrics(Traffic=40) for r in resources}), clock=clock, extras=loop_for(clock))
     azure = azure or Azure()
@@ -285,17 +288,32 @@ def investigate_zones(count: int = 7, *, azure=None, kind: str = KIND, clock=Non
 
 
 class TheCaseKeepsTheDigest(unittest.TestCase):
-    def test_a_finding_about_zones_keeps_what_was_read_in_the_facts_of_its_case_and_asks_nobody_for_it(self):
+    def test_a_finding_about_zones_keeps_what_was_read_in_the_facts_of_its_case_and_drops_nothing(self):
         h, azure = investigate_zones()
         (case,) = h.store.cases_recent()
         found = case.facts["surroundings"]
         self.assertEqual((found["count"], found["states"]), (7, {"live": 2, "empty": 1, "unmatched": 2, "unlinked": 1, "unknown": 1}))
         self.assertIn(GROUP_FACT, case.facts, "seven zones are one case")
-        self.assertEqual((case.status, case.plan_id, h.store.plans_open()), ("needs_human", None, []), "the digest asks for nothing and drops nothing")
+        self.assertEqual((case.status, h.result.cases, h.result.dropped), ("needs_human", 1, 0), "the digest drops nothing")
         self.assertLess(len(case.to_json()), 30000, "a case must fit the property of the store")
         notes = [note for note in h.notes if note.startswith("finding 1: what is around its 7 resources of one kind was read")]
         self.assertEqual(len(notes), 1)
         self.assertIn("2 live, 1 empty, 2 unmatched, 1 unlinked, 1 unknown", notes[0])
+
+    def test_the_finding_of_7_december_with_no_saving_and_no_measurement_is_asked_about_as_a_flag_with_what_it_costs(self):
+        h, _ = investigate_zones(measured=False)
+        (case,) = h.store.cases_recent()
+        self.assertEqual((case.status, case.saving_usd_month, case.objections[:1]), ("needs_human", None, (NO_MEASUREMENT,)), "no saving, and nothing measured")
+        self.assertTrue(brief.is_flag(case))
+        (plan,) = h.store.plans_open()
+        self.assertEqual((case.plan_id, plan.family, plan.saving_usd_month, plan.waiting_costs_usd_day, plan.preconditions[STAKE]), (plan.plan_id, "advise", None, None, 21.0),
+                         "what it costs in 30 days orders the flags, and nothing says that it saves")
+        self.assertNotIn("costAtAsk", plan.preconditions, "the cost is not the baseline that the bill is held against")
+        self.assertEqual(h.result.not_asked, {})
+        text = Console(store=h.store).get(f"/ok/{plan.plan_id}").main.text()
+        self.assertIn("together cost $21.00 a month, about $252 a year. No saving has been worked out.", text)
+        self.assertIn("Surroundings Read 4 November. Of the 7: 2 are in use by a record or by queries", text)
+        self.assertNotRegex(text, r"Could save|Saves ")
 
     def test_a_kind_without_a_module_is_read_for_nothing_and_a_fault_of_the_reads_costs_the_run_nothing(self):
         h, azure = investigate_zones(kind="microsoft.example/things")

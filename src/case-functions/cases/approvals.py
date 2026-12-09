@@ -24,8 +24,8 @@ from .families.real_delete import DeleteUnusedResource
 from .families.setting import Cannot, ChangeSetting
 from .follow import FOLLOW_DAYS, answered_at
 from .memory_store import parse, stamp, utc_now
-from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, FOLLOWED, GROUP_FACT, HELD,
-                     INVESTIGATION, REOFFERED,
+from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, FLAG_OPEN_HARD, FLAG_OPEN_MAX, FOLLOWED,
+                     GROUP_FACT, HELD, INVESTIGATION, REOFFERED, STAKE,
                      ActionRecord, CaseRecord, DecideResult, DecisionRecord, EscalationRecord, PlanRecord, Principal, Store, StoreError, TwoPeopleRule, escalated_to, may_answer, started)
 from .roles import clean_text
 
@@ -68,6 +68,7 @@ HELD_CASES = 300  # the latest cases of each of those statuses that settle reads
 HELD_ANSWERS = 200  # the latest plans that settle looks at for the answers that people gave lately (the number that advise reads)
 HELD_NEW = 50  # the most held requests that one Watch makes: a Watch that finds more makes the rest at the next one
 PROMOTE_NEW = 5  # the most held requests of findings that an automation manages that one Watch turns into ordinary requests (Approvals.settle): the rest wait, and no person gets a burst of them
+FLAG_PROMOTE_NEW = 1  # and of flags (brief.is_flag) that wait for a place: counted apart, so that neither kind of request keeps the other from a Watch's allowance
 HELD_NO_APPROVAL = "This finding is held back, so there is no request to approve."
 # And no more than ADVICE_OPEN_MAX (cases/models.py) requests wait at the same time for a finding that the AIs did not settle, unless a finding is worth more than the smallest of them, which is then asked
 # about all the same, up to ADVICE_OPEN_HARD: nothing is asked about beyond that, whatever it is worth (a finding that both AIs agree on and that code re-checked is not held by either: places_full). What
@@ -188,6 +189,7 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
     (`automated`), so that every page, card and letter says the same warning (brief.automation_note); what Meternaut planted is exempt. `cannot` (a key of proposals.CANNOT) is why Meternaut cannot make
     the change that the finding proposes: the request keeps it, and the pages say it in words (proposals.cannot)."""
     saving = _saving(case)
+    flag = brief.is_flag(case)  # asked about although no saving was priced (cases/brief.py): its stake is what it costs, and the request says that no saving was priced
     by_advisor = case.detector == ADVISOR  # Azure Advisor's own recommendation, made by code: no AI looked at it
     automated = "" if held or own_group(case, settings) else brief.automation_since(case, now)
     every = brief.automation_every(case) if automated else 0
@@ -201,11 +203,12 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
         title=brief.headline_of(ADVISE, case.resource_name, case.resource_group, case.resource_type, case.recommendation, together=brief.group_of(case), case=case),
         what_changes=brief.ADVICE_CHANGE,
         saving_usd_month=saving, waiting_costs_usd_day=round(saving / 30, 2) if saving else None, could_go_wrong=brief.acting_risk(case).text, undo=brief.ADVICE_UNDO,
-        evidence_level=judged + " Not measured yet: the saving, which cost lines confirm after a change.", approvers=approvers, created_at=stamp(now), expires_at="",
+        evidence_level=judged + (" No saving was priced." if flag else " Not measured yet: the saving, which cost lines confirm after a change."), approvers=approvers, created_at=stamp(now), expires_at="",
         state=HELD if held else "open", approval_class="R1", preconditions={"family": ADVISE, "caseStatus": case.status, **({"source": ADVISOR} if by_advisor else {}), **({HELD: held} if held else {}),
                                                                            **({AUTOMATED: automated} if automated else {}), **({AUTOMATED_EVERY: every} if every else {}),
                                                                            **({proposals.CANNOT_KEY: cannot} if cannot in proposals.CANNOT else {}),
-                                                                           **({ASKED_UNDER: ASKING_RULES} if case.detector == INVESTIGATION and not held else {})}))
+                                                                           **({ASKED_UNDER: ASKING_RULES} if case.detector == INVESTIGATION and not held else {}),
+                                                                           **({STAKE: round(_figure(case), 2)} if flag else {})}))
 
 
 def about_the_same(plan: PlanRecord, case: CaseRecord) -> bool:
@@ -760,9 +763,10 @@ class Approvals:
                     if fresh is not None:
                         released.append((fresh, case))
             for plan, case in sorted(managed, key=lambda item: (-_figure(item[1]), item[1].first_seen_at or item[0].created_at, item[0].plan_id)) if approvers else ():  # the order of the pages: the largest figure first, then the finding that has waited longest
+                flag = brief.is_flag(case)  # a flag has an allowance of its own: a Watch that promotes five of the others promotes one flag too
                 if places_full(case, open_plans):
                     self._refresh(plan.plan_id, case, "waiting")  # it waits for a place, and says so
-                elif len(self.promoted) >= PROMOTE_NEW:
+                elif sum(1 for _, other in self.promoted if brief.is_flag(other) == flag) >= (FLAG_PROMOTE_NEW if flag else PROMOTE_NEW):
                     self._refresh(plan.plan_id, case, "")  # it waits for the next Watch and nothing else: its reason and its words stay as they were
                 else:
                     opened = self._promote(plan, case, approvers, now)
@@ -1096,12 +1100,23 @@ def places_full(case: CaseRecord, open_plans: Sequence[PlanRecord]) -> bool:
     """Whether no place is free for a request about this finding. ADVICE_OPEN_HARD requests wait already for findings that the AIs did not settle: no finding is asked about then, whatever it is worth.
     Or ADVICE_OPEN_MAX wait already, and this finding is worth no more than the least of them (its stated saving; a finding with none is worth nothing, so a finding that nobody priced never takes the place
     of one that somebody did). Nothing that is open is displaced or closed by it. Azure Advisor's own recommendations are neither held by the cap nor counted by it: they are claims with a figure, and the
-    cap is for the findings that the AIs did not settle."""
+    cap is for the findings that the AIs did not settle. A flag (brief.is_flag) has places of its own, counted apart from those: FLAG_OPEN_HARD flags wait already, or FLAG_OPEN_MAX wait and the flag costs
+    no more than the least of them (its stake, what it cost in 30 days when its request was made)."""
     if case.status != "needs_human" or case.detector == ADVISOR:
         return False
-    worth = [plan.saving_usd_month or 0.0 for plan in open_plans if plan.family == ADVISE and plan.state == "open" and (plan.preconditions or {}).get("caseStatus") == "needs_human"
-             and (plan.preconditions or {}).get("source") != ADVISOR]
+    waiting = [plan for plan in open_plans if plan.family == ADVISE and plan.state == "open" and (plan.preconditions or {}).get("caseStatus") == "needs_human"
+               and (plan.preconditions or {}).get("source") != ADVISOR]
+    stakes = [stake for plan in waiting if (stake := _stake_of(plan)) is not None]
+    if brief.is_flag(case):
+        return len(stakes) >= FLAG_OPEN_HARD or (len(stakes) >= FLAG_OPEN_MAX and _figure(case) <= min(stakes))
+    worth = [plan.saving_usd_month or 0.0 for plan in waiting if _stake_of(plan) is None]
     return len(worth) >= ADVICE_OPEN_HARD or (len(worth) >= ADVICE_OPEN_MAX and (_saving(case) or 0.0) <= min(worth))
+
+
+def _stake_of(plan: PlanRecord) -> float | None:
+    """What the finding of a flag cost in 30 days when its request was made (STAKE), or None for a request that is no flag."""
+    found = (plan.preconditions or {}).get(STAKE) if isinstance(plan.preconditions, dict) else None
+    return float(found) if isinstance(found, (int, float)) and not isinstance(found, bool) else None
 
 
 _saving = stated_saving  # the saving of a finding as its request states it: the case's own figure, else Azure Advisor's (cases/brief.py)

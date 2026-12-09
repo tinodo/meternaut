@@ -704,6 +704,8 @@ IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete
 IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
 SURROUNDINGS_CHECKS = 1  # the cases whose surroundings one Watch reads: a group of resources of one kind takes about ten queries and a read of a metric for each of them, about a minute (cases/surroundings.py)
 SURROUNDINGS_AGE_DAYS = 7  # a digest of what is around the resources of a case that is older is read again
+FLAG_ASKS = 2  # the requests for flags (brief.is_flag) that one Watch makes: the places of the flags (models.FLAG_OPEN_MAX) bound how many are open, and a Watch that finds more asks the rest at the next one
+FLAG_TRIES = 20  # the flags that one Watch tries to ask about, the dearest first: a flag that the rules of asking do not let through (a place is not free, a person answered lately) is no request, and costs a read of the store
 RESTORE_READS = 40  # the resources whose file that makes them again one Watch reads
 RESTORE_CHUNK = 25  # the ids in one query of Resource Graph
 
@@ -787,6 +789,28 @@ def _check_surroundings(s: Services, say: Callable[[str], None]) -> None:
             say(clean_text(s.redact(text), 300))
     except Exception as error:  # noqa: BLE001 (this step never stops the run)
         say(f"what is around the resources of the open cases could not be read ({clean_text(s.redact(f'{type(error).__name__}: {error}'), 200)})")
+
+
+def _ask_flags(s: Services, say: Callable[[str], None]) -> None:
+    """Asks about each flag (brief.is_flag: no saving was priced, nothing was measured of the use of its resources, and code read what is around them) that nobody is asked about yet, as a judgment does
+    (upkeep.ask): the digest that `_check_surroundings` just kept is what makes a finding a flag, and the investigation that judged it may be days old. No model is called and nothing is judged again; the rules
+    of asking decide each one (the places of the flags, the quiet days after an answer, a guard). The dearest go first, at most FLAG_ASKS requests in a Watch. It never fails the run."""
+    ex = s.extras
+    if ex is None:
+        return
+    try:
+        flags = sorted((case for status in HELD_STATUSES for case in ex.store.cases_recent(HELD_CASES, status) if brief_mod.is_flag(case) and not ex.approvals.has_request(case)),
+                       key=lambda case: (-(case.cost_usd_30d or 0.0), case.case_id))
+        made = 0
+        for case in flags[:FLAG_TRIES]:
+            if made >= FLAG_ASKS:
+                break
+            if upkeep.ask(ex, s.history, case, lead_of(case), None) is not None:
+                made += 1
+        if flags:
+            say(f"{len(flags)} finding{'s' if len(flags) != 1 else ''} that ask{'s' if len(flags) == 1 else ''} for a look at a cost, with no request open: {made} request{'s' if made != 1 else ''} made")
+    except StoreError as error:
+        say(f"the findings that ask for a look at a cost could not be asked about ({clean_text(s.redact(str(error)), 200)})")
 
 
 def _keep_restores(s: Services, say: Callable[[str], None]) -> None:
@@ -1093,6 +1117,7 @@ def execute(s: Services, trigger: str) -> Summary:
         held.update(_take_back_empty(s, say))  # the requests that cannot say what to look at, that a rule holds back or that were made under rules that have changed, are taken back before the cost of the others is read
         _check_impacts(s, estate, say)  # what depends on a resource that has such a check (the private endpoint), before the upgrade: a request to delete it is made only on that digest
         _check_surroundings(s, say)  # what is around the resources of an open case whose kind cases/surroundings.py reads (the private DNS zone): a digest that asks for nothing
+        _ask_flags(s, say)  # the findings that ask for a look at a cost and that code read the surroundings of: a request is made for each, in the places of the flags, with no new judgment
         _keep_restores(s, say)  # the file that makes a resource again, for each request to delete one: the person reads it before they answer
         _upgrade(s, say)  # a request that only asks whether a change is worth it becomes the request of the change when Meternaut can make it, and a request of a change that does not hold any more is made again
         there = _take_back_gone(s, estate, say)  # after the revival: a request that comes back for a resource that is gone is taken back at once
