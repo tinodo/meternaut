@@ -4,14 +4,15 @@ A pattern that is in use is one that an AI stated, code checked on the estate an
 runs. The resources of its kind that the run holds and that a tool showed
 (they have a handle) are checked against its conditions with the values that the tools recorded in the run, the values that the replay counts (cases/replay.py). A resource that meets every condition is a hit. One
 whose value for a condition is not known is no hit and is not counted as a miss. The hits of one pattern are one finding, written in the form in which the Investigator writes its findings, so that the checks of
-code, the guards, the pricing and the places of the cap of cases are the ones that every finding gets (cases/investigate.py). No AI is asked and nothing is read: the pattern runs on what the beats measured.
+code, the guards, the pricing and the places of the cap of cases are the ones that every finding gets (cases/investigate.py). No AI is asked and nothing is read: the pattern runs on what the beats measured, and
+on the facts that code read for it (cases/surroundings.py) when it compares one: those are the only reads, with reads only, and a resource that has none is left out of both counts.
 Nothing here writes: it returns the findings and their counts. (The module that makes the changes that people approved is cases/runner.py; this is not it.)
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable
 
 from . import playbook
 from .agents import MAX_HANDLES
@@ -19,6 +20,7 @@ from .models import PatternRecord
 from .replay import value_of
 
 MAX_PATTERNS = 30  # the patterns that one run applies: the ones that more independent checks confirmed first, then the ones that more resources fitted. They go in use by themselves, so they add up (3 a run, 6 a kind at most)
+FACT_KINDS = 2  # the kinds of resources that a run reads the facts of for the patterns in use that compare one: a read is a few dozen queries of Resource Graph and the Activity Log
 SUMMARY_CHARS = 600  # the sentence of a finding that code wrote (a case keeps this many)
 
 
@@ -82,7 +84,15 @@ def apply(toolbox: object, pattern: PatternRecord) -> Applied | None:
     return Applied(pattern, len(rows), seen, len(hits), tuple(handle for _, handle, _ in kept), raw)
 
 
-def run(toolbox: object, patterns: Iterable[PatternRecord]) -> list[Applied]:
-    """What the patterns that are in use found over what the run holds, one entry for each pattern that found something, in the order of `chosen`."""
-    found = (apply(toolbox, pattern) for pattern in chosen(patterns))
+def run(toolbox: object, patterns: Iterable[PatternRecord], facts: Callable[[str], object] | None = None) -> list[Applied]:
+    """What the patterns that are in use found over what the run holds, one entry for each pattern that found something, in the order of `chosen`. `facts` reads the facts (cases/surroundings.py) of the
+    resources of a kind that a pattern compares one of, once for each kind and for at most FACT_KINDS kinds: a read that fails leaves those resources without a fact, and they are not counted."""
+    ready = chosen(patterns)
+    if facts is not None:
+        for kind in list(dict.fromkeys(pattern.kind for pattern in ready if any(condition["on"] == "fact" for condition in playbook.valid(pattern) or ())))[:FACT_KINDS]:
+            try:
+                facts(kind)
+            except Exception:  # noqa: BLE001 (a read for the patterns never stops the run)
+                pass
+    found = (apply(toolbox, pattern) for pattern in ready)
     return [applied for applied in found if applied is not None]

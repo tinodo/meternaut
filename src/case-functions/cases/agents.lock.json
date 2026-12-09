@@ -2,7 +2,7 @@
   "agents": {
     "meternaut-investigator": {
       "connection": "aigateway",
-      "instructionsSha256": "cddc53828ff4acb389beb35119338f52fdeed63eb80860442dc9c91f6e2da3c1",
+      "instructionsSha256": "98bfe72f1fa83cb053e1bfac44abd27624c99486d2f72fbc24da1e450b68d92b",
       "kind": "prompt",
       "model": "gpt-5.5",
       "options": {
@@ -31,9 +31,10 @@
         "paid_features",
         "price_alternatives",
         "profile",
-        "recall_knowledge"
+        "recall_knowledge",
+        "surroundings"
       ],
-      "toolsSha256": "5c0cdece6fd18caca9c14c9e53e054c876a02f665967f1ebe4a7c7c406d20ec0"
+      "toolsSha256": "cff813cfdd4d67690b3ff86adf1c515526b17ed55161461e558b5093c76bad00"
     },
     "meternaut-scholar": {
       "connection": "aigateway",
@@ -51,7 +52,7 @@
     },
     "meternaut-skeptic": {
       "connection": "aigateway",
-      "instructionsSha256": "3941829144103a21dd57afcbfc4435339e2d6429ba9d05ac8b4cf0fb092add31",
+      "instructionsSha256": "d7dbf7ce150f0d0c444b2526b7a6bb9413175d65c25fa44b3001544d76e23280",
       "kind": "prompt",
       "model": "gpt-6.1-sol",
       "options": {
@@ -69,7 +70,7 @@
   ],
   "schema": 1,
   "toolbox": {
-    "moduleSha256": "793c39f47f34c0c14c19f88f2928ed6917670bc2c9db497b6406f6c961d1bb63"
+    "moduleSha256": "d5b94d2cc952b3dcae1e7e18862b33d3b208a1e715ac5c2af6e048174f8c6969"
   },
   "tools": {
     "advisor_items": {
@@ -163,6 +164,10 @@
     "recall_knowledge": {
       "implementationSha256": "6230a3ea466a3c69e7da014d0429b36bc62144d0e47eaabb0e70531323ac0661",
       "schemaSha256": "19fd2cc238fd75f75643f6d10cf57c034368744bfe5cf085464d80b1c9c94ad9"
+    },
+    "surroundings": {
+      "implementationSha256": "9c4e20a5454c8ddfd7e6b3cb703b55bb139bf45848cfc9d3aaa9249b172476f1",
+      "schemaSha256": "0c2b9f98ba4fbfc839bfa325fcfa7ef8f379823e196a330d07e689a4717573f4"
     }
   }
 }

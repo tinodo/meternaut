@@ -295,15 +295,15 @@ class Clock:
 
 
 class TheSpecs(unittest.TestCase):
-    def test_there_are_twenty_two_tools_and_each_schema_lists_every_parameter_as_required_and_allows_no_other(self):
+    def test_there_are_twenty_three_tools_and_each_schema_lists_every_parameter_as_required_and_allows_no_other(self):
         specs = Toolbox(None, (), NOW, []).specs
         # Twenty since cost_meters, which reads what a resource or a type is billed for, meter by meter, twenty-three since neighbors (what a resource refers to and what refers to it), profile (the
         # whole picture of up to five resources in one call) and changes (how old a resource is and what was last written to it), twenty-four since price_alternatives (the prices that Azure's public
         # price list gives for the service of a meter), and twenty-two since recall_lessons and recall_open_questions were removed on 2026-12-07 (0 calls in 422). The one recall tool that is left,
-        # recall_knowledge, reads what Meternaut kept and makes no call to Azure.
+        # recall_knowledge, reads what Meternaut kept and makes no call to Azure. Twenty-three since surroundings (what is around up to 24 resources: facts that code counted).
         self.assertEqual([s.name for s in specs], ["estate_overview", "list_resources", "metric_names", "metric_summary", "measure", "cost_lines", "advisor_items", "paid_features",
                                                    "describe", "data_volume", "data_readers", "data_writers", "children", "metric_split", "commitments", "cost_history",
-                                                   "cost_meters", "price_alternatives", "neighbors", "profile", "changes", "recall_knowledge"])
+                                                   "cost_meters", "price_alternatives", "neighbors", "profile", "changes", "surroundings", "recall_knowledge"])
         for spec in specs:
             schema = spec.parameters
             self.assertEqual((schema["type"], schema["additionalProperties"]), ("object", False), spec.name)

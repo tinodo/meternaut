@@ -15,10 +15,13 @@ _KEYS = {"total": "total", "max": "max", "average": "average", "daysWithData": "
 
 
 def value_of(condition: Mapping, properties: Mapping, metrics: Mapping) -> object:
-    """The value that a condition compares for one resource, as the toolbox holds it: a typed property under its key path, or one number of a measurement that the tools recorded over exactly the window of the
-    condition. None when it is not known."""
+    """The value that a condition compares for one resource, as the toolbox holds it: a typed property under its key path, a fact that was read for it under its name (with the prefix
+    playbook.FACT_PREFIX, which the toolbox puts on the facts that it keeps among the properties), or one number of a measurement that the tools recorded over exactly the window of the condition. None
+    when it is not known."""
     if condition["on"] == "property":
         return properties.get(condition["name"])
+    if condition["on"] == "fact":
+        return properties.get(playbook.FACT_PREFIX + condition["name"])
     found = metrics.get(condition["name"])
     return found.get(_KEYS[condition["stat"]]) if isinstance(found, dict) and found.get("days") == condition["days"] else None
 
@@ -36,21 +39,31 @@ def advised(evidence: object) -> bool:
     return isinstance(items, list) and any(isinstance(item, Mapping) and not item.get("term") and not item.get("reservedType") for item in items)
 
 
-def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Callable[[object], bool] | None, load: Callable[[str], None] | None, limit: int, loads: int) -> list[PatternRecord]:
+def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Callable[[object], bool] | None, load: Callable[[str], None] | None, limit: int, loads: int,
+        facts: Callable[[str], object] | None = None) -> list[PatternRecord]:
     """The patterns of `patterns` (at most `limit`) that were tried, as they are after a replay over the resources that the toolbox holds of their kinds. One that some resource could be counted for has the counts of
     this replay (`playbook.replayed`); one that none could be counted for keeps its counts and has the day of the attempt (`playbook.attempted`), so that it does not go first in every run and keep the others out.
-    `planted` says of a resource whether it is planted waste. `load` reads a kind that is not held, once for each kind and for at most `loads` kinds, and only for a pattern that compares a property: a measurement is
-    known only for a resource that a tool showed, and what a read for the replay shows has no handle. A pattern whose stored conditions are not valid is left out."""
+    `planted` says of a resource whether it is planted waste. `load` reads a kind that is not held, once for each kind and for at most `loads` kinds, and only for a pattern that compares a property or a fact: a
+    measurement is known only for a resource that a tool showed, and what a read for the replay shows has no handle. `facts` reads the facts of the resources of a kind (cases/surroundings.py) for a pattern that
+    compares one, once for each kind and for at most `loads` kinds: a resource that has none is left out of both counts. A pattern whose stored conditions are not valid is left out."""
     changed: list[PatternRecord] = []
     tried: set[str] = set()
+    known: set[str] = set()
     for pattern in _order(toolbox, [p for p in patterns if playbook.valid(p) is not None])[:limit]:
         conditions = playbook.valid(pattern) or ()
         rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
-        if not rows and load is not None and pattern.kind not in tried and len(tried) < loads and any(condition["on"] == "property" for condition in conditions):
+        if not rows and load is not None and pattern.kind not in tried and len(tried) < loads and any(condition["on"] in ("property", "fact") for condition in conditions):
             tried.add(pattern.kind)
             try:
                 load(pattern.kind)
             except Exception:  # noqa: BLE001 (a read that fails leaves the pattern with the attempt only: a replay never fails a run)
+                pass
+            rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
+        if rows and facts is not None and pattern.kind not in known and len(known) < loads and any(condition["on"] == "fact" for condition in conditions):
+            known.add(pattern.kind)
+            try:
+                facts(pattern.kind)
+            except Exception:  # noqa: BLE001 (the same: no fact leaves the pattern with the attempt only)
                 pass
             rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
         seen = fits = planted_seen = planted_fits = advised_fits = 0

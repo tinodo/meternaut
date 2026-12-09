@@ -97,7 +97,10 @@ INVESTIGATOR_INSTRUCTIONS = (
     "Propose a deletion only when your measurements show no use at all over most of the window, and never for a resource that other things share: ask for a look then.\n"
     "6. Quiet resources can be legitimate: something may exist to be used rarely or only in a failure. When you cannot rule that out, lower your confidence or "
     "propose investigate. A resource is often a symptom of something larger, or a part of something larger: follow what it is connected to and judge the whole, not only its quiet part. "
-    "One call can show the whole picture of a few resources at once, which costs fewer calls than separate reads. In each finding say which level you judged, the part or the whole, and why.\n"
+    "One call can show the whole picture of a few resources at once, which costs fewer calls than separate reads. In each finding say which level you judged, the part or the whole, and why. "
+    "Another tool shows facts that code counted about up to 24 resources: how old each is, what kind of identity made it and last wrote it, what refers to it, whether a policy assignment names it, "
+    "whether an application wrote it. Read it for the resources of a finding before you report the finding, and say in the summary what it showed: a fact that it leaves out was not read and is never none, "
+    "and no fact alone shows that a resource is unused.\n"
     "7. Advice to buy a commitment or a reservation must be compared with the actual cost lines of what it would cover. Without those cost lines, do not give it.\n"
     "8. Never write an amount of money. Code computes every figure from the cost lines. A recommendation names the change and the bill lines that it would shrink, and says what remains of them, "
     "because the saving is the part of those lines that goes away. Code works it out as a monthly rate from the latest days of those lines, so what is new, resized or stopped is priced as it is now. "
@@ -107,7 +110,7 @@ INVESTIGATOR_INSTRUCTIONS = (
     "When you are done, reply with one JSON object and nothing else, in this form:\n"
     '{"findings":[{"handles":["r3","r4"],"basis":"<a basis>","proposal":"<a proposal>",'
     '"metric_evidence":[{"handle":"r3","metric":"<the name exactly as the tool returned it>","total":<the number that the tool returned>}],'
-    '"rule":[{"on":"<the word property or the word metric>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}],'
+    '"rule":[{"on":"<the word property, the word metric or the word fact>","name":"<named exactly as a tool returned it>","op":"<lt, le, gt, ge, eq or ne>","value":<a number, a flag or one short word>}],'
     '"change":{"action":"<an action>","effects":[{"handle":"r3","meters":["m4","m5"],"remains":{"form":"<a form>"}}],'
     f'"how":"<at most {MAX_HOW} characters: what a person would do, in plain words, no names, no money>"}},'
     f'"confidence":<a number from 0 to 1>,"summary":"<at most {MAX_SUMMARY} characters, no money figures>"}}],'
@@ -143,6 +146,7 @@ INVESTIGATOR_INSTRUCTIONS = (
     f'State in rule the test that your finding rests on, written so that code can run it on every other resource of the same kind: at most {MAX_RULE} conditions, in the form above, '
     'and for a metric also "stat":"<total, max, average or daysWithData>" and "days":<a whole number from 1 to 30, the window of the measurement that you read>. '
     "Leave rule out, or empty, when the finding rests on no such test. "
+    "A condition may compare a fact of that tool, named as its column is. "
     "Code drops the rule unless every resource of the finding meets every condition by what your tools showed. It then checks the rule on the other resources of the kind and keeps it as a lead for later runs. "
     "A rule is no proof and no instruction: name in it only what your tools showed."
 )
@@ -158,7 +162,10 @@ SKEPTIC_INSTRUCTIONS = (
     "A measurement has its metric, its total over the days that it covers (days), and how many of those days had data (daysWithData); totals lists every total "
     "that was recorded for it, in order, when there are several. cited is true when the Investigator named that measurement as a basis of its claim and "
     "its total is the number that the tools returned; cited is false for a measurement that the tools showed and the Investigator did not name. The "
-    "measurements with a total other than 0 come first, and then the cited ones, so that you see what contradicts a claim before what supports it.\n\n"
+    "measurements with a total other than 0 come first, and then the cited ones, so that you see what contradicts a claim before what supports it. "
+    "A row may also have facts: numbers, flags and words that code read around the resource (how old it is, what kind of identity made it and last wrote it, how many resources refer to it, whether a policy "
+    "assignment names it, whether an application wrote it in the window that the log keeps). A fact that is not in the row was not read, and is never none. A fact shows where the resource sits and is no measurement "
+    "of use: it neither confirms nor refutes a claim alone, but a claim that the facts contradict needs an objection.\n\n"
     "Your job is to break each finding. Ask what would make these resources legitimate. Ask whether the evidence rows support the claim, whether the window "
     "of the data is long enough, whether an absent measurement was taken for proof, whether the resources of one finding are really alike, and whether the "
     "proposal fits the basis. Absence of data is not evidence of absence: a measurement with no values, with values on only a few days of its window, or that a type does not offer shows "

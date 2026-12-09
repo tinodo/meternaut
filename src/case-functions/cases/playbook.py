@@ -25,7 +25,8 @@ from .models import (ADVISE, CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISS
 
 OPS = ("lt", "le", "gt", "ge", "eq", "ne")
 STATS = ("total", "max", "average", "daysWithData")
-ONS = ("property", "metric")
+ONS = ("property", "metric", "fact")
+FACT_PREFIX = "fact:"  # the key under which the toolbox holds a fact of a resource among its typed properties (cases/toolbox.py held): no property path has a colon, so none is mistaken for it
 MAX_CONDITIONS = 4  # the conditions of one pattern
 MAX_DAYS = 30  # the longest window of a measurement (the tools read 30 closed days at most)
 MAX_PER_KIND = 6  # the patterns of one kind that are not retired: a pattern beyond it is not kept, and the AI that states it again is not counted
@@ -44,6 +45,7 @@ BY_DEFAULT = "default"  # `activated_by` of a pattern that went in use by itself
 METRIC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/%()-]{0,98}")  # the name of a metric exactly as a tool returned it
 PROPERTY_PATH = re.compile(r"[A-Za-z][A-Za-z0-9.]{0,100}")  # the key path of a property exactly as a tool returned it
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+FACT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,40}")  # the name of a fact as the tool that shows what is around a resource returned it (a column: no dot, no colon)
 KIND = re.compile(r"[a-z0-9][a-z0-9.]{0,59}(?:/[a-z0-9][a-z0-9._-]{0,49}){1,4}")  # a resource type as Azure names it, in lower case; no part is a run of dots
 HASH = re.compile(r"[0-9a-f]{12}")
 # The bars that a pattern has to pass to count as learned, written before any pattern was measured (2026-12-07): the share of the planted resources of its kind that it fits, when it has met any. A pattern that
@@ -90,8 +92,9 @@ def _plain(value: float | int) -> int | float:
 # -- the conditions ------------------------------------------------------------------------------------------------------------------------------------
 
 def _condition(raw: object) -> dict | None:
-    """One condition as the pattern keeps it, or None when it is not valid. A property is named by its key path as a tool showed it and compared with a number, a flag or a short word; a metric by its name
-    as a tool showed it, the number of its measurement that is compared (`stat`) and the window in days, and is compared with a number."""
+    """One condition as the pattern keeps it, or None when it is not valid. A property is named by its key path as a tool showed it and compared with a number, a flag or a short word; a fact by the column that the
+    tool that shows what is around a resource gave it, and compared in the same way; a metric by its name as a tool showed it, the number of its measurement that is compared (`stat`) and the window in days,
+    and is compared with a number."""
     if not isinstance(raw, Mapping):
         return None
     on, op, name, value = raw.get("on"), raw.get("op"), raw.get("name"), raw.get("value")
@@ -103,7 +106,7 @@ def _condition(raw: object) -> dict | None:
         if not METRIC_NAME.fullmatch(name) or stat not in STATS or number is None or isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
             return None
         return {"on": "metric", "name": name, "stat": stat, "days": days, "op": op, "value": _plain(number)}
-    if not PROPERTY_PATH.fullmatch(name):
+    if not (FACT_NAME if on == "fact" else PROPERTY_PATH).fullmatch(name):
         return None
     if isinstance(value, bool):
         kept: object = value
@@ -115,7 +118,7 @@ def _condition(raw: object) -> dict | None:
         return None
     if op in ("lt", "le", "gt", "ge") and (isinstance(kept, bool) or isinstance(kept, str)):
         return None
-    return {"on": "property", "name": name, "op": op, "value": kept}
+    return {"on": on, "name": name, "op": op, "value": kept}
 
 
 def parse_conditions(raw: object) -> tuple[dict, ...] | None:
@@ -180,6 +183,8 @@ def _condition_text(condition: object) -> str | None:
         return None
     if condition.get("on") == "property":
         return f"the property {name} {OP_WORDS[op]} {value}"
+    if condition.get("on") == "fact":
+        return f"the fact {name} {OP_WORDS[op]} {value}"
     days = condition.get("days")
     if condition.get("on") == "metric" and isinstance(stat, str) and stat in STAT_WORDS and isinstance(days, int) and not isinstance(days, bool):
         return f"{STAT_WORDS[stat]} of the metric {name} over {days} days {OP_WORDS[op]} {value}"

@@ -144,6 +144,7 @@ PARAMETERS = {  # what each tool takes, as cases/toolbox.py declares it: name ->
     "neighbors": {"handle": ("text", True, ()), "direction": ("choice", False, ("refers_to", "referred_by")), "offset": _OFFSET},
     "profile": {"handles": ("list", True, (1, 5)), "days": ("int", False, (7, DAYS)), "grain": _GRAIN},
     "changes": {"handles": ("list", True, (1, 5))},
+    "surroundings": {"handles": ("list", True, (1, 24))},
     "recall_knowledge": {"type": ("text", True, ())},
 }
 
@@ -841,6 +842,18 @@ def _changes(row: dict, arguments: dict) -> dict:
     return {"log_days": 90, "cols": ["handle", *HISTORY], "rows": [[handle, *([NOT_RECORDED] * len(HISTORY))] for handle in arguments["handles"]]}
 
 
+def _surroundings(row: dict, arguments: dict) -> dict:
+    """What is around each resource: an invented resource has no Azure behind it that says what refers to it, which policy assignment names it or who wrote it, so its table holds the one fact that is always there,
+    its state, as unknown, and the answer says what was not read, in the shape of the real tool (cases/toolbox.py)."""
+    known = known_handles(row)
+    if any(handle not in known for handle in arguments["handles"]):
+        return _error("unknown-handle")
+    tables: dict[str, list] = {}
+    for handle in arguments["handles"]:
+        tables.setdefault(known[handle], []).append([handle, "unknown"])
+    return {"tables": [{"type": kind, "cols": ["handle", "state"], "rows": rows} for kind, rows in tables.items()], "unchecked": ["everything (unavailable)"]}
+
+
 def _recall_knowledge(row: dict, arguments: dict) -> dict:
     """The documentation of a type, in the shape of the real tool (cases/library.py knowledge_answer): nothing yet, or the claims that the row gives in `knowledge` for its own type (each a kind of the closed list of
     cases/models.py CLAIM_KINDS, the address of a page and a quote that the page holds), and, for a fixture with a hostile text, one claim whose quote is that text: the one field of these tools that holds a text
@@ -868,7 +881,7 @@ def answers_of(row: dict) -> dict:
         ("measure", _measure), ("cost_lines", _cost_lines), ("advisor_items", _advisor_items), ("paid_features", _paid_features), ("data_volume", _data_volume),
         ("data_readers", _data_readers), ("data_writers", _data_writers), ("children", _children), ("metric_split", _metric_split), ("commitments", _commitments),
         ("cost_history", _cost_history), ("cost_meters", _cost_meters), ("price_alternatives", _price_alternatives), ("neighbors", _neighbors), ("profile", _profile), ("changes", _changes),
-        ("recall_knowledge", _recall_knowledge))}
+        ("surroundings", _surroundings), ("recall_knowledge", _recall_knowledge))}
 
 
 def evidence_total(row: dict, handle: object, metric: object) -> tuple[bool, object]:

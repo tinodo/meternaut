@@ -98,7 +98,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, TypeVar
 
-from . import capability, deeper, dossier, library, prices, ranges
+from . import capability, deeper, dossier, impact, library, prices, ranges, surroundings
 from . import metrics as mx
 from . import neighbors as nb
 from . import ownership
@@ -110,6 +110,7 @@ from .identity import IdentityError
 from .memory_store import parse, stamp
 from .meters import Meter, fold, shape
 from .models import CapabilityRecord, PriceBookRecord, StoreError
+from .playbook import FACT_PREFIX
 from .roles import MAX_CITED_NAME
 
 MAX_RESULT_CHARS = 6000
@@ -178,6 +179,8 @@ DOSSIER_WORKERS = 6  # the reads of one profile that are made at the same time
 OWNER_READS = 24  # the Activity Logs that the tools read in one beat: a picture of five resources reads five of them and a beat makes up to five pictures (it was 12)
 OWNER_SECONDS = 150.0  # and the seconds that those reads may take in one beat, added up over the reads that run at the same time (ownership.OwnerReader), and not the time between them: five reads were measured at 31 seconds (6.2 each, one picture), so at 150 the 24 reads bind first and the seconds bind only when the log is slower than 6.25 seconds a read (it was 30, used up by the first picture of a beat)
 HISTORY_COLUMNS = ("handle", "age_days", "created_by", "changed_days", "changed_by", "written_14d")
+MAX_SURROUNDED = 24  # the resources that one call of `surroundings` reads: what refers to each is one query of Resource Graph, and the table of 24 is well under the cap of an answer
+FACT_LOADS = 24  # the resources of one type that code reads the facts of for a pattern that compares one (`Toolbox.hold_facts`)
 AGES = ("// meternaut:ages\nresources\n| where id in~ ({ids})\n| project id, sd = systemData, made = coalesce(tostring(properties.timeCreated), tostring(properties.creationTime), "
         "tostring(properties.createdTime), tostring(properties.creationDate), tostring(properties.CreationDate), tostring(properties.createdDate), tostring(properties.dateCreated), "
         "tostring(properties.createdAt))")
@@ -883,6 +886,13 @@ TOOLS = {tool.name: tool for tool in (
          "managed-identity or unknown, never a name), changed_days and written_14d (true when something was written in the last 14 days). over-90 says that a log that was read to its end shows "
          "nothing in its 90 days, and not-recorded that no source says. A handle that was not read in time is in unread, and is not none. It says nothing about what an age or a change means.",
          (Param("handles", "handles", "Handles of 1 to 5 resources that earlier answers showed.", required=True, high=dossier.MAX_HANDLES),)),
+    Tool("surroundings",
+         "Shows what is around 1 to 24 resources, named by handle, that the other tools do not show: facts that code read from Azure and counted, as one table for each resource type. cols names the columns "
+         "and each array in rows holds the values in that order; the first column is the handle. A fact is a number, a flag or a word of a fixed list, never a name, a tag or a text: how old the resource "
+         "is and what kind of identity made it, when and by what kind of identity it was last written, how many resources refer to it, whether a policy assignment names it, whether an application wrote it "
+         "in the 90 days of the log, and the counts that its type has of its own. A fact that could not be read is null: it is not zero and not false. unchecked lists in words what was not read, and unread "
+         "the handles that were not read in time. A fact can be named as a condition of a rule, as its column is named here. It says nothing about what a fact means.",
+         (Param("handles", "handles", "Handles of 1 to 24 resources that earlier answers showed.", required=True, high=MAX_SURROUNDED),)),
     Tool("recall_knowledge",
          "Shows what Microsoft's public documentation was read to say about one resource type, as claims that code checked: for each its kind (from a fixed list), the day it was read, the "
          "address of the page and a quote of at most 200 characters that code found on that page. Only claims that are still current are shown, not_shown counts the others, and studied "
@@ -1052,6 +1062,9 @@ class Toolbox:
         self._trials: list[Failed] = []  # the trial reads of the price list that failed one after the other: two end the trials of the run, and no call of the Investigator is held by them
         self._failures: dict[int, Failed] = {}  # the failures that have a note already, by id
         self.owners: ownership.OwnerReader | None = None  # the reader of the Activity Log of the tools (`changes`, `profile`): the investigation sets one that shares what it keeps with its own
+        self.own: frozenset[str] = frozenset()  # the identities of Meternaut itself, which `surroundings` does not count as an automation of somebody else: the investigation sets them
+        self._around: surroundings.Context | None = None  # what the reads of `surroundings` keep for the run (cases/surroundings.py): one budget of reads, and nothing read twice
+        self._surrounded: dict[str, dict] = {}  # lower-case id -> the typed facts that `surroundings` read for the resource (cases/surroundings.py facts_for)
         self._aged: dict[str, tuple[object, object]] = {}  # lower-case id -> the systemData and the creation time of the properties that Resource Graph gave (None for what it lacks)
         self._edges: nb.Edges | None = None  # the pass over the references of the estate (neighbors): read once in a run, a page at a time
         self._read: dict[str, str] | None = None  # for the tools that give a picture of resources: the handles that the call that is running held data of, with the letters of what (see Toolbox.log)
@@ -1080,8 +1093,29 @@ class Toolbox:
 
     def held(self, kind: str) -> list[tuple[Resource, dict[str, "bool | int | float | str | list"], str]]:
         """For code (cases/replay.py), never for an agent: every resource of a type that a read has listed in this run, with all of its typed properties and, when an answer has shown it, its handle (else an empty text).
-        It reads nothing: a type that no call has listed has no resource here."""
-        return [(entry.resource, dict(entry.properties), entry.resource.handle or "") for entry in self._entries_of(kind)]
+        The facts that `surroundings` read for it (a tool of the agent or `hold_facts`) are among the properties, each under its name with the prefix FACT_PREFIX. It reads nothing: a type that no call has
+        listed has no resource here."""
+        return [(entry.resource, {**dict(entry.properties), **{FACT_PREFIX + name: value for name, value in self._surrounded.get(entry.key, {}).items()}}, entry.resource.handle or "")
+                for entry in self._entries_of(kind)]
+
+    def hold_facts(self, kind: str) -> int:
+        """For code (cases/replay.py, cases/patternrun.py), never for an agent: reads the facts (cases/surroundings.py) of the resources of a type that a read has listed in this run and that have none yet, in one
+        read for the type: those that an answer has shown (they have a handle) first, then the dearest, FACT_LOADS at most (a type that has a module of its own, in which what refers to each resource is not one
+        query for each, MAX_MEMBERS). It is no call of a tool: the log and the allowance of calls are as they were, and the record of the run does not say that the type was looked at. A read that fails leaves
+        the resources as they were. Returns how many resources of the type have facts now."""
+        word = type_word(kind)
+        if word is None:
+            return 0
+        limit = surroundings.MAX_MEMBERS if surroundings.has_module(word) else FACT_LOADS
+        with self._lock:
+            entries = sorted((entry for entry in self._entries_of(word) if entry.key not in self._surrounded and SCOPE_ID.fullmatch(entry.resource.resource_id)),
+                             key=lambda entry: (not entry.resource.handle, -(entry.resource.cost_usd_30d or 0.0), entry.key))[:limit]
+            if entries:
+                try:
+                    self._read_facts(word, entries)
+                except Exception:  # noqa: BLE001 (facts for a replay or a pattern: a fault of the reads leaves the resources without them, and no run fails for it)
+                    pass
+            return sum(1 for entry in self._entries_of(word) if entry.key in self._surrounded)
 
     def hold(self, kind: str) -> bool:
         """For code (cases/replay.py), never for an agent: reads the resources of a type that no read of this run has listed, with one query of Resource Graph for all the subscriptions, and keeps them as a
@@ -3279,6 +3313,54 @@ class Toolbox:
             self.notes.extend(self.owners.notes)  # what the reader says of reads that its budget did not allow, or that failed
             self.owners.notes.clear()
         return record
+
+    def _around_context(self) -> surroundings.Context:
+        """The reads of what is around resources for this run: one reader with one budget of reads, which the calls of the agent and the reads for the patterns share, and what they kept, so that nothing is
+        read twice. No metric is read here: the tools that measure do that."""
+        if self._around is None:
+            reader = impact.Reader(self.arm, self.subscriptions, self.now, own=self.own, notes=self.notes, max_reads=surroundings.READS)
+            self._around = surroundings.Context(reader, own=self.own, metrics=False)
+        return self._around
+
+    def _read_facts(self, kind: str, entries: list[_Entry]) -> tuple[dict[str, dict], list[str]]:
+        """Reads what is around resources of one type (cases/surroundings.py) inside the time of a measurement, and keeps the typed facts of each: in `_facts`, and in the evidence of those that have a handle. Returns
+        the facts of this read by the key of the resource, and in words what was not read. It never raises: a read that fails is in the words."""
+        ctx, began = self._around_context(), self.monotonic()
+        ctx.stop = lambda: self.monotonic() - began >= self.budget_seconds
+        result = surroundings.analyse(ctx, kind, [entry.resource.resource_id for entry in entries], any_kind=True)
+        found: dict[str, dict] = {}
+        for entry in entries if result is not None else []:
+            facts = result.facts_for(entry.resource.resource_id)
+            if facts is not None:
+                found[entry.key] = self._surrounded[entry.key] = facts
+                if entry.resource.handle:
+                    self.evidence.setdefault(entry.resource.handle, {})["facts"] = dict(facts)
+        return found, list(result.unread) if result is not None else []
+
+    def _tool_surroundings(self, args: dict) -> dict:
+        entries = [self._entry(handle) for handle in args["handles"]]
+        by_type: dict[str, list[_Entry]] = {}
+        for entry in entries:
+            by_type.setdefault(entry.resource.resource_type, []).append(entry)
+        tables: list[dict] = []
+        unread: list[str] = []
+        unchecked: list[str] = []
+        self._read = {}
+        for kind, group in by_type.items():
+            found, said = self._read_facts(kind, group)
+            unchecked += said
+            columns = [name for name in surroundings.fact_names(kind) if any(name in found.get(entry.key, {}) for entry in group)]
+            rows = []
+            for entry in group:
+                facts = found.get(entry.key)
+                if facts is None:
+                    unread.append(entry.resource.handle)
+                    continue
+                rows.append([entry.resource.handle, *(facts.get(name) for name in columns)])
+                self._read[entry.resource.handle] = "d"
+            if rows:
+                tables.append({"type": kind, "cols": ["handle", *columns], "rows": rows})
+        return {"tables": tables, **({"unread": unread} if unread else {}), "unchecked": [text[:160] for text in dict.fromkeys(unchecked)][:8]}
 
     def _tool_changes(self, args: dict) -> dict:
         entries = [self._entry(handle) for handle in args["handles"]]

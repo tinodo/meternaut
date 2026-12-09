@@ -55,18 +55,18 @@ description: The path of one finding, from a read of the estate to a saving that
 <thead><tr><th scope="col">Agent</th><th scope="col">What it does</th></tr></thead>
 <tbody>
 <tr><th scope="row"><code class="agent">meternaut-investigator</code></th><td>Looks for places where the estate pays for something that it does not use or need. It calls read-only tools that the app runs and ends with a list of findings.</td></tr>
-<tr><th scope="row"><code class="agent">meternaut-skeptic</code></th><td>Has no tools and runs on another model. It tries to break each finding: what would make the resource legitimate, and is the evidence enough?</td></tr>
+<tr><th scope="row"><code class="agent">meternaut-skeptic</code></th><td>Has no tools and runs on another model. It tries to break each finding: what would make the resource legitimate, and is the evidence enough? Its input holds, for each resource, the measurements that the tools showed and the facts that code read around it.</td></tr>
 <tr><th scope="row"><code class="agent">meternaut-scholar</code></th><td>Reads Microsoft's public documentation about how a kind of resource is billed. Its one tool, <code class="tool">fetch_doc</code>, reads one public page. Code keeps a claim only when the quote that comes with it is on the page.</td></tr>
 </tbody></table></div>
 <p>The Investigator works in beats. Code cuts the estate into parts by what each kind of resource cost in the last 30 days, the dearest first. The first two parts are for the kinds of the resources that stand in the groups where the owner allows a change and that no run of the last 21 days looked at. Up to two more are for the kinds of the resources that the second AI was not sure of and said what it was missing, which are read first in them. The others follow by what a read is expected to find: the cost of the kind, times how often earlier investigations found something in its resources. The Investigator runs once for each part, with its own budget of tool calls, seconds and tokens. It forms a hypothesis, measures, and ends with findings. Each finding has resource handles, a basis (no usage, low usage, oversized, duplicated, unused feature, a commitment that does not fit, or other), a proposal (delete, change or investigate), the measurements that it rests on and a confidence.</p>
 
 <h3>The tools of the Investigator</h3>
-<p>The toolbox has 22 read-only tools.</p>
+<p>The toolbox has 23 read-only tools.</p>
 <div class="table-wrap"><table>
 <caption>The tools, by what they do</caption>
 <thead><tr><th scope="col">Group</th><th scope="col">Tools</th></tr></thead>
 <tbody>
-<tr><th scope="row">Look at the estate</th><td><code class="tool">estate_overview</code>, <code class="tool">list_resources</code>, <code class="tool">describe</code>, <code class="tool">profile</code>, <code class="tool">children</code>, <code class="tool">neighbors</code>, <code class="tool">changes</code></td></tr>
+<tr><th scope="row">Look at the estate</th><td><code class="tool">estate_overview</code>, <code class="tool">list_resources</code>, <code class="tool">describe</code>, <code class="tool">profile</code>, <code class="tool">children</code>, <code class="tool">neighbors</code>, <code class="tool">changes</code>, <code class="tool">surroundings</code></td></tr>
 <tr><th scope="row">Measure</th><td><code class="tool">metric_names</code>, <code class="tool">metric_summary</code>, <code class="tool">metric_split</code>, <code class="tool">measure</code>, <code class="tool">data_volume</code>, <code class="tool">data_readers</code>, <code class="tool">data_writers</code></td></tr>
 <tr><th scope="row">Read the bill</th><td><code class="tool">cost_lines</code>, <code class="tool">cost_history</code>, <code class="tool">cost_meters</code>, <code class="tool">price_alternatives</code>, <code class="tool">commitments</code>, <code class="tool">advisor_items</code>, <code class="tool">paid_features</code></td></tr>
 <tr><th scope="row">Recall</th><td><code class="tool">recall_knowledge</code></td></tr>

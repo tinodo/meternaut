@@ -547,7 +547,8 @@ class ClaimRecord(Record):
 @dataclass(frozen=True)
 class PatternRecord(Record):
     """One pattern of the Playbook (docs/proposals/34-playbook.md): what an AI found, stated as conditions that code can check on every other resource of the kind. Typed values only, never a name and never
-    a text of a person or of an estate. `when` holds one dict for each condition: {"on": "property" or "metric", "name": as a tool showed it, "stat": for a metric the number of the measurement that is
+    a text of a person or of an estate. `when` holds one dict for each condition: {"on": "property", "metric" or "fact", "name": as a tool showed it (a fact: the column of the tool that shows what is around
+    a resource), "stat": for a metric the number of the measurement that is
     compared (total, max, average or daysWithData), "days": for a metric the window, "op": lt, le, gt, ge, eq or ne, "value": a number, a flag or a short word} (cases/playbook.py parses and checks them). The counts
     say what code made of it: how many resources the latest replay of the pattern read and how many fitted it (`replayed`, `hits`: a replay replaces the earlier counts), how many planted resources of the
     kind it met and fitted (`fixture_seen`, `fixture_hits`, from the replay that met the most of them), and what became of the requests that it led to."""
