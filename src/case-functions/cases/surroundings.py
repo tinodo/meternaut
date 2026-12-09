@@ -5,12 +5,15 @@ module reads what Azure states about that, for a whole group at once, and `Resul
 rows of what was read with where it was read, and what could not be read. No model makes it, explains it or sees it. It judges nothing: it never says that a resource is waste, and nothing here drops or
 closes a finding. A read that fails is never "none": the fact is unknown, the digest says so, and the state of the resource is unknown.
 
-The kinds that have a module are in MODULES (today the private DNS zone). A module takes the ids of a group and reads in bulk: a few queries of Azure Resource Graph for all of them, one read of the
+The kinds that have a module of their own are in MODULES (today the private DNS zone). Every other kind gets the generic read (`_any`, used by the Watch for the open cases of any kind): how old each resource is
+and what kind of identity made it and last wrote it, what other resources refer to it, which policy assignments name it, who wrote it in the Activity Log, whether a tag names an owner, and whether another
+resource manages it. A module takes the ids of a group and reads in bulk: a few queries of Azure Resource Graph for all of them, one read of the
 Activity Log for each resource group, one read of a metric for each resource, inside the budget of reads that the reader holds. Every read is made with the reader identity of the cases app and goes
 through the calls that cases/http.py allows (reads and queries only): no role, no host and no write is added (AGENTS.md rules 24 and 29).
 
 Whose words: the rows are in the words of code, and Azure's own text (a name, a tag, a record) is never in them. The tag that a private endpoint writes on the records that it registers is read here for
-the guid in it and for nothing else.
+the guid in it and for nothing else. A tag of a resource is read only to say whether one of the tags that conventionally name an owner is there, and the identity that made a resource is a kind
+(person, application, managed identity) and never the identity.
 """
 from __future__ import annotations
 
@@ -19,12 +22,12 @@ import hashlib
 import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable, Collection, Sequence
+from typing import Callable, Collection, NamedTuple, Sequence
 
-from .arm import DNS_ZONE_ID
+from .arm import DNS_ZONE_ID, SCOPE_ID
 from .brief import MEASURED_DAYS, SURROUNDINGS as KEY, SURROUNDINGS_VERSION as VERSION, plain
-from .impact import READ_ERRORS, WORDS, Reader
-from .ownership import NOT_VISIBLE, UNAVAILABLE, WINDOW_DAYS, changes
+from .impact import READ_ERRORS, WORDS, Reader, has_check
+from .ownership import NOT_RECORDED, NOT_VISIBLE, OLDER, RECENT_DAYS, UNAVAILABLE, WINDOW_DAYS, changes, history, tag_hints
 
 STAMP = "%Y-%m-%dT%H:%M:%SZ"  # the time of the read, in UTC
 ZONES = "microsoft.network/privatednszones"
@@ -43,13 +46,21 @@ STATE_WORDS = {"live": ("is in use by a record or by queries", "are in use by a 
                "unmatched": ("holds records that match nothing that was read", "hold records that match nothing that was read"), "unlinked": ("is linked to no network", "are linked to no network"),
                "unknown": ("could not be read", "could not be read")}
 ROUTES = ("where-defined", "look")
+ANY_STATES = ("referenced", "unreferenced", "unknown")
+ANY_WORDS = {"referenced": ("is referred to by another resource", "are referred to by another resource"),
+             "unreferenced": ("is referred to by no resource that was read", "are referred to by no resource that was read"), "unknown": ("could not be read", "could not be read")}
+MAX_REF_READS = 24  # the resources of one group of which what refers to each is searched: one query for each
+MAX_TYPES = 3  # the types of the resources that refer to one resource that a row says
+OWNER_NAMING = ("owner", "contact", "team", "manager", "createdby")  # the tags (ownership.OWNER_TAGS) that name a person or a team, as against a cost center, a project or an environment
+IDENTITY_WORDS = {"person": "a person", "application": "an application", "managed-identity": "a managed identity", "unknown": "an identity of another kind", NOT_RECORDED: "not recorded"}
 POLICY_SCOPE = "AtScopeAboveAndBelow"  # Learn, QueryRequestOptions.AuthorizationScopeFilter: without it a query over subscriptions returns no assignment of a management group above them
 CREATOR = re.compile(r"private endpoint .{1,200}? with resource guid ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 ADDRESS = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 LEVELS = (("/providers/microsoft.management/managementgroups/", "management group"), ("/resourcegroups/", "resource group"))
 LABELS = {"zones": "the zones themselves", "records": "their records", "endpoints": "the private endpoints", "addresses": "the addresses of their records", "policy": "the policy assignments",
-          "queries": "the queries that were counted", "log": "the Activity Log"}
+          "queries": "the queries that were counted", "log": "the Activity Log", "ages": "the age and the tags of the resources", "refs": "what refers to the resources"}
 ALWAYS_UNREAD = ("policy exemptions", "what each policy does")  # what this version does not read about the policies that it names
+ANY_UNREAD = (*ALWAYS_UNREAD, "references from subscriptions that this access does not read")  # and what the generic read does not read about what refers to a resource
 COMPACT = (("c", "creators"), ("g", "registered"), ("o", "orphaned"), ("a", "others"), ("h", "held"), ("n", "named"), ("m", "above"), ("e", "unenforced"), ("w", "writes"), ("q", "queries"),
            ("u", "unsure"))  # kept in a member when not nil
 
@@ -88,6 +99,20 @@ policyresources
 | where type =~ 'microsoft.authorization/policyassignments'
 | where tostring(properties.parameters) has 'privatednszones'
 | project scope = tostring(properties.scope), enforcement = tostring(properties.enforcementMode), parameters = tostring(properties.parameters)"""
+POLICY_NAMED_Q = """// meternaut:research-policy-named
+policyresources
+| where type =~ 'microsoft.authorization/policyassignments'
+| where tostring(properties.parameters) has_any ({ids})
+| project scope = tostring(properties.scope), enforcement = tostring(properties.enforcementMode), parameters = tostring(properties.parameters)"""
+AGES_Q = """// meternaut:research-ages
+resources
+| where id in~ ({ids})
+| project id, sd = systemData, tags, managed = isnotempty(tostring(managedBy)), made = coalesce(tostring(properties.timeCreated), tostring(properties.creationTime), tostring(properties.createdTime), tostring(properties.creationDate), tostring(properties.CreationDate), tostring(properties.createdDate), tostring(properties.dateCreated), tostring(properties.createdAt))"""
+REFS_Q = """// meternaut:research-refs
+resources
+| where id !~ '{id}'
+| where id startswith '{id}/' or tostring(properties) has '{id}'
+| summarize n = count() by type, part = id startswith '{id}/'"""
 POLICY_SEEN_Q = """// meternaut:research-policy-seen
 policyresources
 | where type =~ 'microsoft.authorization/policyassignments'
@@ -132,15 +157,24 @@ class Context:
         return self.reader.now
 
 
+class Saying(NamedTuple):
+    """How a kind of research says what it found: the states that a resource can be in (the order of its sentences), the sentences of a digest and the rows of what was read."""
+
+    states: tuple[str, ...]
+    lines: Callable[[int, Counter, Counter], list[str]]
+    rows: Callable[[dict[str, dict]], list[list[str]]]
+
+
 class Result:
     """What one research came to for a group of resources of one kind: what each resource has, and what could not be read. `digest` makes the digest of the facts of a case for some of them."""
 
-    def __init__(self, kind: str, members: dict[str, dict], unread: list[str], context: dict, read_at: str, reads: int) -> None:
-        self.kind, self.members, self.unread, self.context, self.read_at, self.reads = kind, members, unread, context, read_at, reads
+    def __init__(self, kind: str, members: dict[str, dict], unread: list[str], context: dict, read_at: str, reads: int, says: Saying | None = None) -> None:
+        self.kind, self.members, self.unread, self.context, self.read_at, self.reads, self.says = kind, members, unread, context, read_at, reads, says
 
     def digest(self, ids: Sequence[str], total: int | None = None) -> dict:
         """The digest for the resources `ids` (those of a case): the facts of each, how many are in each state and on each route, the sentences and rows that a page shows, and what was not read. `total`
-        is how many resources the case stands for, when more than the digest covers."""
+        is how many resources the case stands for, when more than the digest covers. When no resource was read there are no rows: a row of nothing read would say "0 of 0"."""
+        says = self.says or ZONE_SAYS
         keys = {resource_id.strip().lower(): member_key(resource_id) for resource_id in ids}
         found = {key: self.members[key] for key in keys.values() if key in self.members}
         count = max(total or 0, len(keys))
@@ -152,8 +186,8 @@ class Result:
             unread.append(f"{_count(len(keys) - len(found), 'resource', 'resources')} that {'was' if len(keys) - len(found) == 1 else 'were'} not researched")
         if count > len(keys):
             unread.append(f"{_count(count - len(keys), 'resource', 'resources')} beyond the first {len(keys)}")
-        return {"v": VERSION, "readAt": self.read_at, "kind": self.kind, "count": count, "complete": not unread, "states": {state: states[state] for state in STATES if states[state]},
-                "routes": {route: routes[route] for route in ROUTES if routes[route]}, "lines": _lines(count, states, routes), "rows": _rows(found),
+        return {"v": VERSION, "readAt": self.read_at, "kind": self.kind, "count": count, "complete": not unread, "states": {state: states[state] for state in says.states if states[state]},
+                "routes": {route: routes[route] for route in ROUTES if routes[route]}, "lines": says.lines(count, states, routes), "rows": says.rows(found) if found else [],
                 "unchecked": [plain(text, 160) for text in unread][:8], "members": found if len(found) <= MAX_STORED else {}, "reads": self.reads}
 
 
@@ -168,16 +202,18 @@ def _rows_of(ctx: Context, failed: dict[str, str], what: str, query: str, **opti
     return rows, not own
 
 
-def _assignments(ctx: Context, failed: dict[str, str], ids: Sequence[str]) -> dict[str, list[tuple[str, bool]]]:
+def _assignments(ctx: Context, failed: dict[str, str], ids: Sequence[str], queries: Sequence[str] | None = None) -> dict[str, list[tuple[str, bool]]]:
     """For each resource id (lower case) the assignments that name it in their parameters, as (the level that the assignment is at, whether it is enforced). The query asks for the assignments above the
-    subscriptions too (POLICY_SCOPE). An assignment says that a policy names the resource, and nothing more: what the policy does, and its exemptions, are not read."""
+    subscriptions too (POLICY_SCOPE). An assignment says that a policy names the resource, and nothing more: what the policy does, and its exemptions, are not read. `queries` are the queries that find the
+    assignments to look through: the one that finds those about private DNS zones, unless it is given others (the generic read names the ids)."""
     named: dict[str, list[tuple[str, bool]]] = {resource_id.lower(): [] for resource_id in ids}
-    rows, _ = _rows_of(ctx, failed, "policy", POLICY_Q, authorization_scope=POLICY_SCOPE)
-    for row in rows:
-        text, level, enforced = str(row.get("parameters") or "").lower(), _level(str(row.get("scope") or "")), str(row.get("enforcement") or "").lower() != "donotenforce"
-        for resource_id in named:
-            if re.search(re.escape(resource_id) + r"(?![a-z0-9._()~-])", text):  # the whole id: a zone whose name only begins like this one's is not this one
-                named[resource_id].append((level, enforced))
+    for query in (queries if queries is not None else (POLICY_Q,)):
+        rows, _ = _rows_of(ctx, failed, "policy", query, authorization_scope=POLICY_SCOPE)
+        for row in rows:
+            text, level, enforced = str(row.get("parameters") or "").lower(), _level(str(row.get("scope") or "")), str(row.get("enforcement") or "").lower() != "donotenforce"
+            for resource_id in named:
+                if re.search(re.escape(resource_id) + r"(?![a-z0-9._()~-])", text):  # the whole id: a zone whose name only begins like this one's is not this one
+                    named[resource_id].append((level, enforced))
     return named
 
 
@@ -191,16 +227,15 @@ def _policy_seen(ctx: Context, failed: dict[str, str]) -> dict | None:
     return ctx.policy_seen or None
 
 
-def _writes(ctx: Context, failed: dict[str, str], ids: Sequence[str]) -> tuple[dict[str, dict[str, int]], bool]:
-    """What the Activity Log shows of the writes to each resource in the last WINDOW_DAYS, as counts by who made them (an application, a person, Meternaut's own identity), read once for each resource
-    group of the resources, and whether every page of every group was read."""
+def _events_of(ctx: Context, failed: dict[str, str], ids: Sequence[str]) -> dict[str, tuple[list[dict] | None, bool]]:
+    """The events of the Activity Log of each resource (lower case id) in the last WINDOW_DAYS, and whether every page of its resource group was read: the log is read once for each resource group of the
+    resources, kept in the context, and a resource gets the events that name it. None when the log of its group could not be read (and `failed["log"]` says so)."""
     by_group: dict[tuple[str, str], list[str]] = {}
     for resource_id in ids:
         found = re.fullmatch(r"/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([^/]+)/.+", resource_id.strip(), re.I)
         if found is not None:
             by_group.setdefault((found.group(1).lower(), found.group(2).lower()), []).append(resource_id.strip().lower())
-    counts: dict[str, dict[str, int]] = {resource_id.strip().lower(): {"application": 0, "person": 0, "own": 0} for resource_id in ids}
-    whole = True
+    out: dict[str, tuple[list[dict] | None, bool]] = {}
     for (subscription, group), members in by_group.items():
         if (subscription, group) not in ctx.logs:
             now = ctx.now()
@@ -209,13 +244,23 @@ def _writes(ctx: Context, failed: dict[str, str], ids: Sequence[str]) -> tuple[d
         events, complete = ctx.logs[(subscription, group)]
         if events is None:
             failed.setdefault("log", UNAVAILABLE)
+        for member in members:
+            out[member] = (None, False) if events is None else ([event for event in events if isinstance(event, dict) and str(event.get("resourceId") or "").lower() == member], complete)
+    return out
+
+
+def _writes(ctx: Context, failed: dict[str, str], ids: Sequence[str]) -> tuple[dict[str, dict[str, int]], bool]:
+    """What the Activity Log shows of the writes to each resource in the last WINDOW_DAYS, as counts by who made them (an application, a person, Meternaut's own identity), read once for each resource
+    group of the resources, and whether every page of every group was read."""
+    counts: dict[str, dict[str, int]] = {resource_id.strip().lower(): {"application": 0, "person": 0, "own": 0} for resource_id in ids}
+    whole = True
+    for member, (events, complete) in _events_of(ctx, failed, ids).items():
+        if events is None:
             whole = False
             continue
         whole = whole and complete
-        for member in members:
-            mine = [event for event in events if isinstance(event, dict) and str(event.get("resourceId") or "").lower() == member]
-            for _, caller in changes(mine):
-                counts[member]["person" if "@" in caller else "own" if caller.lower() in ctx.own else "application"] += 1
+        for _, caller in changes(events):
+            counts[member]["person" if "@" in caller else "own" if caller.lower() in ctx.own else "application"] += 1
     return counts, whole
 
 
@@ -350,14 +395,68 @@ def _zones(ctx: Context, ids: Sequence[str]) -> Result:
     return Result(ZONES, done, list(dict.fromkeys(unread)), {}, ctx.now().strftime(STAMP), ctx.reader.reads)
 
 
+def _any(ctx: Context, ids: Sequence[str], kind: str = "") -> Result:
+    """The research of resources of any kind: what Resource Graph holds of each (its age, whether another resource manages it, whether a tag names an owner), what refers to each (one query for each, up to
+    MAX_REF_READS: another resource that names its id, or a part of it), the policy assignments that name it, and the Activity Log (who made it, who wrote it last, and whether an application wrote it
+    in the last WINDOW_DAYS). A resource that Resource Graph does not return has nothing read and is unknown, and so is one whose references could not be searched: the state is `unreferenced` only when
+    the search worked and found nothing."""
+    failed: dict[str, str] = {}
+    ids = list(dict.fromkeys(resource_id.strip().lower() for resource_id in ids if isinstance(resource_id, str) and SCOPE_ID.fullmatch(resource_id.strip()) and "'" not in resource_id))[:MAX_MEMBERS]
+    held: dict[str, dict] = {resource_id: {"read": False, "sd": None, "made": None, "tags": None, "managed": False, "refs": None, "parts": None, "types": Counter()} for resource_id in ids}
+    for chunk in _chunks(ids, CHUNK):
+        rows, _ = _rows_of(ctx, failed, "ages", AGES_Q.format(ids=_quoted(chunk)))
+        for row in rows:
+            mine = held.get(str(row.get("id") or "").lower())
+            if mine is not None:
+                mine.update(read=True, sd=row.get("sd"), made=row.get("made"), tags=row.get("tags"), managed=bool(row.get("managed")))
+    read = [resource_id for resource_id, mine in held.items() if mine["read"]]
+    for resource_id in read[:MAX_REF_READS]:
+        rows, ok = _rows_of(ctx, failed, "refs", REFS_Q.format(id=resource_id))
+        if ok:
+            held[resource_id].update(refs=sum(_int(row.get("n")) or 0 for row in rows if not row.get("part")), parts=sum(_int(row.get("n")) or 0 for row in rows if row.get("part")),
+                                     types=Counter({str(row.get("type") or "").lower(): _int(row.get("n")) or 0 for row in rows if not row.get("part") and row.get("type")}))
+    named = _assignments(ctx, failed, ids, [POLICY_NAMED_Q.format(ids=_quoted(chunk)) for chunk in _chunks(ids, CHUNK)])
+    seen = _policy_seen(ctx, failed)
+    logs = _events_of(ctx, failed, ids)
+    done: dict[str, dict] = {}
+    for resource_id, mine in held.items():
+        log, complete = logs.get(resource_id, (None, False))
+        applied = sum(1 for _, caller in changes(log or []) if "@" not in caller and caller.lower() not in ctx.own)
+        assigned = named.get(resource_id, [])
+        member: dict = {"s": "unknown" if not mine["read"] or mine["refs"] is None else "referenced" if mine["refs"] else "unreferenced",
+                        "r": "where-defined" if assigned or applied else "look"}
+        if mine["read"]:
+            past = history(ctx.now(), mine["sd"], mine["made"], log, complete, resource_id)
+            member.update(a=past["age_days"], b=past["created_by"], d=past["changed_days"], y=past["changed_by"],
+                          o=int(any(key in OWNER_NAMING for key in tag_hints(mine["tags"] if isinstance(mine["tags"], dict) else None))), g=int(bool(mine["managed"])))
+            if mine["refs"] is not None:
+                member.update(f=mine["refs"], p=mine["parts"], u=dict(mine["types"].most_common(MAX_TYPES)))
+        for short, value in (("n", len(assigned)), ("m", int(any(level == "management group" for level, _ in assigned))), ("e", sum(1 for _, enforced in assigned if not enforced)), ("w", applied)):
+            if value:
+                member[short] = value
+        done[member_key(resource_id)] = member
+    unread = [f"{LABELS[what]} ({WORDS.get(word, word)})" for what, word in failed.items()]
+    if seen is not None and seen["above"] == 0:
+        unread.append("policy assignments above the subscriptions (none was returned)")
+    unread += list(ANY_UNREAD)
+    if len(read) > MAX_REF_READS and "refs" not in failed:
+        unread.append(f"what refers to {_count(len(read) - MAX_REF_READS, 'resource', 'resources')} (the first {MAX_REF_READS} were searched)")
+    if any(log is not None and not complete for log, complete in logs.values()) and "log" not in failed:
+        unread.append("the Activity Log (read in part)")
+    if len(read) < len(ids):
+        unread.append(f"{_count(len(ids) - len(read), 'resource', 'resources')} that Resource Graph did not return")
+    return Result(kind, done, list(dict.fromkeys(unread)), {}, ctx.now().strftime(STAMP), ctx.reader.reads, ANY_SAYS)
+
+
 # -- saying ----------------------------------------------------------------------------------------------------------------------------------------
 
 def _lines(count: int, states: Counter, routes: Counter) -> list[str]:
     parts = [f"{states[state]} {STATE_WORDS[state][0 if states[state] == 1 else 1]}" for state in STATES if states[state]]
     lines = [f"Of the {count}: {', '.join(parts)}."] if parts else []
     where = routes["where-defined"]
-    lines.append(f"{where} of {count} {'is' if where == 1 else 'are'} named by a policy assignment or written by an application. {count - where} {'is' if count - where == 1 else 'are'} named by none."
-                 if where else f"None of the {count} is named by a policy assignment or written by an application.")
+    if routes:  # nothing is said of what names or writes a resource when no resource was read
+        lines.append(f"{where} of {count} {'is' if where == 1 else 'are'} named by a policy assignment or written by an application. {count - where} {'is' if count - where == 1 else 'are'} named by none."
+                     if where else f"None of the {count} is named by a policy assignment or written by an application.")
     return [plain(line, 240) for line in lines]
 
 
@@ -401,25 +500,140 @@ def _rows(members: dict[str, dict]) -> list[list[str]]:
     return [[plain(cell, 240) for cell in row] for row in rows]
 
 
+def _day_count(n: int) -> str:
+    return f"{n} {'day' if n == 1 else 'days'}"
+
+
+def _age(n: int) -> str:
+    return "less than a day" if n == 0 else _day_count(n)
+
+
+def _when(n: int) -> str:
+    return "Today" if n == 0 else f"{_day_count(n)} ago"
+
+
+def _any_lines(count: int, states: Counter, routes: Counter) -> list[str]:
+    """The sentences of a digest of resources of any kind: what refers to them, and whether a policy assignment names them or an application wrote them."""
+    if count == 1:
+        said = next((state for state in ANY_STATES if states[state]), "unknown")
+        lines = [{"referenced": "Another resource refers to it.", "unreferenced": "No resource that was read refers to it.", "unknown": "What refers to it could not be read."}[said]]
+        if routes:
+            lines.append(f"A policy assignment names it or an application wrote it in the last {WINDOW_DAYS} days." if routes["where-defined"]
+                         else f"No policy assignment names it, and no application wrote it in the last {WINDOW_DAYS} days.")
+        return [plain(line, 240) for line in lines]
+    parts = [f"{states[state]} {ANY_WORDS[state][0 if states[state] == 1 else 1]}" for state in ANY_STATES if states[state]]
+    lines = [f"Of the {count}: {', '.join(parts)}."] if parts else []
+    where, read = routes["where-defined"], sum(routes.values())
+    if read:
+        lines.append(f"{where} of {read} {'is' if where == 1 else 'are'} named by a policy assignment or written by an application. {read - where} {'is' if read - where == 1 else 'are'} named by none."
+                     if where else f"None of the {read} is named by a policy assignment or written by an application.")
+    return [plain(line, 240) for line in lines]
+
+
+def _any_rows(members: dict[str, dict]) -> list[list[str]]:
+    """The rows of what was read of resources of any kind: the fact, its value, and where it was read. A resource that Resource Graph did not return has no fact, and a row counts only those that have one.
+    A digest of one resource says each fact of it, and a digest of more says how many."""
+    shown = len(members)
+    read = [member for member in members.values() if "a" in member]
+    if not read:
+        return []
+    one = len(read) == 1 and shown == 1
+    log = "Azure Resource Graph and the Activity Log"
+    rows: list[list[str]] = []
+    ages = [member["a"] for member in read if isinstance(member["a"], int) and not isinstance(member["a"], bool)]
+    older = sum(1 for member in read if member["a"] == OLDER)
+    if one:
+        age = read[0]["a"]
+        value = (_age(age)[:1].upper() + _age(age)[1:]) if isinstance(age, int) else f"More than {WINDOW_DAYS} days." if age == OLDER else "Not recorded."
+    else:
+        bits = ([f"youngest {_age(min(ages))}, oldest {_age(max(ages))}"] if ages else []) + ([f"{older} more than {WINDOW_DAYS} days"] if older else [])
+        bits += [f"{len(read) - len(ages) - older} not recorded"] if len(read) - len(ages) - older else []
+        value = "; ".join(bits) + "."
+    rows.append(["Age", value, log])
+    tally = Counter(member["b"] if member.get("b") in IDENTITY_WORDS else NOT_RECORDED for member in read)
+    if one:
+        word = IDENTITY_WORDS[next(iter(tally))]
+        value = word[:1].upper() + word[1:] + "."
+    else:
+        value = ", ".join(f"{count} not recorded" if kind == NOT_RECORDED else f"{count} by {IDENTITY_WORDS[kind]}" for kind, count in tally.most_common()) + "."
+    rows.append(["Made by", value, log])
+    changed = [member["d"] for member in read]
+    if one:
+        days, by = changed[0], read[0].get("y")
+        value = (f"{_when(days)}" + (f", by {IDENTITY_WORDS[by]}" if by in IDENTITY_WORDS and by != NOT_RECORDED else "") + "." if isinstance(days, int)
+                 else f"Not in the last {WINDOW_DAYS} days." if days == OLDER else "Not recorded.")
+    else:
+        recent = sum(1 for days in changed if isinstance(days, int) and days <= RECENT_DAYS)
+        quiet = sum(1 for days in changed if days == OLDER)
+        value = f"{recent} of {len(read)} in the last {RECENT_DAYS} days." + (f" {quiet} not in the last {WINDOW_DAYS} days." if quiet else "")
+    rows.append(["Last written", value, log])
+    known = [member for member in read if isinstance(member.get("f"), int)]
+    if one:
+        if known:
+            refs, types = known[0]["f"], known[0].get("u") if isinstance(known[0].get("u"), dict) else {}
+            value = "No resource that was read." if not refs else f"{_count(refs, 'resource', 'resources')}" + (f" ({', '.join(f'{count} {kind}' for kind, count in types.items())})" if types else "") + "."
+        else:
+            value = "Not read."
+    elif known:
+        referred = sum(1 for member in known if member["f"] > 0)
+        value = f"{referred} of {len(known)}. {len(known) - referred} by none that was read." + (f" Not read for {len(read) - len(known)}." if len(read) > len(known) else "")
+    else:
+        value = "Not read."
+    rows.append(["Referred to by", value, "Azure Resource Graph"])
+    parts = sum(member["p"] for member in known if isinstance(member.get("p"), int))
+    if parts:
+        rows.append(["Parts that Resource Graph lists under it" if one else "Parts that Resource Graph lists under them", f"{parts}." if one else f"{parts} in all.", "Azure Resource Graph"])
+    assigned = [member for member in members.values() if (member.get("n") or 0) > 0]
+    above = sum(1 for member in assigned if member.get("m"))
+    if one:
+        value = "No." if not assigned else "Yes" + (", by an assignment above the subscription" if above else "") + (", which is not enforced" if _total(members, "e") else "") + "."
+    elif assigned:
+        value = f"{len(assigned)} of {shown}" + (", by an assignment above the subscription" if above == len(assigned) else f", {above} of them by an assignment above the subscription" if above else "") + "."
+        value += f" {_total(members, 'e')} of the assignments {'is' if _total(members, 'e') == 1 else 'are'} not enforced." if _total(members, "e") else ""
+    else:
+        value = f"None of {shown}."
+    rows.append(["Named by a policy assignment", value, "Azure Resource Graph"])
+    written = sum(1 for member in members.values() if (member.get("w") or 0) > 0)
+    rows.append([f"Written by an application, last {WINDOW_DAYS} days", ("Yes." if written else "None found.") if one else f"{written} of {shown}" if written else "None found", "Activity Log"])
+    owned = sum(member.get("o", 0) for member in read)
+    rows.append(["Tags that name an owner", ("Yes." if owned else "No.") if one else f"{owned} of {len(read)}", "Azure Resource Graph"])
+    managed = sum(member.get("g", 0) for member in read)
+    if managed:
+        rows.append(["Managed by another resource", "Yes." if one else f"{managed} of {len(read)}", "Azure Resource Graph"])
+    return [[plain(cell, 240) for cell in row] for row in rows]
+
+
+ZONE_SAYS = Saying(STATES, _lines, _rows)
+ANY_SAYS = Saying(ANY_STATES, _any_lines, _any_rows)
+
+
 # -- the registry ----------------------------------------------------------------------------------------------------------------------------------
 
 MODULES: dict[str, Callable[[Context, Sequence[str]], Result]] = {ZONES: _zones}
 
 
 def has_module(kind: object) -> bool:
-    """Whether a kind of resource has a module here."""
+    """Whether a kind of resource has a module of its own here."""
     return isinstance(kind, str) and kind.strip().lower() in MODULES
 
 
-def analyse(ctx: Context, kind: object, ids: Sequence[str]) -> Result | None:
-    """The research of a group of resources of one kind, or None when the kind has no module. It never raises: a fault of the module is a result that says that nothing was read."""
-    module = MODULES.get(kind.strip().lower()) if isinstance(kind, str) else None
+def reads(kind: object) -> bool:
+    """Whether code reads the surroundings of resources of this kind: a kind with a module of its own, and every other kind with the generic read. The exception is a kind that cases/impact.py checks (the
+    private endpoint): its findings are asked about on the digest of that check and by the older detectors, and they stay so."""
+    return isinstance(kind, str) and bool(kind.strip()) and (has_module(kind) or not has_check(kind))
+
+
+def analyse(ctx: Context, kind: object, ids: Sequence[str], *, any_kind: bool = False) -> Result | None:
+    """The research of a group of resources of one kind, or None when the kind has no module and `any_kind` is not set (the generic read). It never raises: a fault of the module is a result that says that
+    nothing was read."""
+    key = kind.strip().lower() if isinstance(kind, str) else ""
+    module = MODULES.get(key) or ((lambda ctx, ids: _any(ctx, ids, key)) if any_kind and key else None)
     if module is None:
         return None
     try:
         return module(ctx, ids)
     except Exception:  # noqa: BLE001 (this never stops an investigation or a Watch)
-        return Result(kind.strip().lower(), {}, [f"everything ({WORDS[UNAVAILABLE]})"], {}, ctx.now().strftime(STAMP), ctx.reader.reads)
+        return Result(key, {}, [f"everything ({WORDS[UNAVAILABLE]})"], {}, ctx.now().strftime(STAMP), ctx.reader.reads, None if key in MODULES else ANY_SAYS)
 
 
 def digest_of(facts: object) -> dict | None:

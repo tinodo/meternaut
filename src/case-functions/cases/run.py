@@ -702,8 +702,10 @@ def _renewed(owner: object, found: dict) -> dict:
 IMPACT_CHECKS = 8  # the open requests about a resource with a check of what depends on it that one Watch reads: each takes about a dozen reads, and the reader has a budget of its own (impact.MAX_READS)
 IMPACT_AGE_DAYS = 7  # a digest that is older is read again; a request to delete is made only on one that is not older than brief.IMPACT_FRESH_DAYS
 IMPACT_STATUSES = ("proposed", "needs_human", "awaiting_ok", "acknowledged")  # a finding that a person has still to answer, or answered "worth acting on"
-SURROUNDINGS_CHECKS = 1  # the cases whose surroundings one Watch reads: a group of resources of one kind takes about ten queries and a read of a metric for each of them, about a minute (cases/surroundings.py)
+SURROUNDINGS_CHECKS = 8  # the cases whose surroundings one Watch reads: a group of zones takes about ten queries and a read of a metric for each of them, about a minute, and one resource of any other kind a few queries (cases/surroundings.py)
+SURROUNDINGS_SECONDS = 150.0  # the seconds after which a Watch starts no more of them, and no more reads of a metric
 SURROUNDINGS_AGE_DAYS = 7  # a digest of what is around the resources of a case that is older is read again
+SURROUNDINGS_RETRY_DAYS = 1  # and one in which no resource could be read is read again after this many
 FLAG_ASKS = 2  # the requests for flags (brief.is_flag) that one Watch makes: the places of the flags (models.FLAG_OPEN_MAX) bound how many are open, and a Watch that finds more asks the rest at the next one
 FLAG_TRIES = 20  # the flags that one Watch tries to ask about, the dearest first: a flag that the rules of asking do not let through (a place is not free, a person answered lately) is no request, and costs a read of the store
 RESTORE_READS = 40  # the resources whose file that makes them again one Watch reads
@@ -756,34 +758,42 @@ def _kind_of(case: CaseRecord) -> str:
 
 
 def _check_surroundings(s: Services, say: Callable[[str], None]) -> None:
-    """Gives each case that a person has still to answer, or answered "worth acting on", and whose resources are of a kind that cases/surroundings.py reads, the digest of what is around them, kept in the
-    facts of its case where the pages read it: for the resources of a group as well as for one. The cases with no digest go first, then the oldest; a digest younger than SURROUNDINGS_AGE_DAYS is kept; at most
-    SURROUNDINGS_CHECKS cases are read in a Watch. It reads with the reader identity of the app, writes the records of the app only, and never fails the run."""
+    """Gives each case that a person has still to answer, or answered "worth acting on", the digest of what is around its resources (cases/surroundings.py: the private DNS zone has a module of its own and every
+    other kind the generic read), kept in the facts of its case where the pages read it: for the resources of a group as well as for one. The findings that ask for a look and state no saving go first
+    (brief.would_flag: this digest makes them flags), then the cases with no digest, then the oldest, the dearest first; a digest younger than SURROUNDINGS_AGE_DAYS is kept (one in which nothing could be read, only
+    SURROUNDINGS_RETRY_DAYS); at most SURROUNDINGS_CHECKS cases are read in a Watch, and none is started after SURROUNDINGS_SECONDS. A kind that cases/impact.py checks (the private endpoint) is not read here.
+    It reads with the reader identity of the app, writes the records of the app only, and never fails the run."""
     try:
         ex, now = s.extras, s.clock()
-        asking = [case for case in ex.store.cases_recent(advisor.CASES_READ) if case.detector == INVESTIGATION and case.status in IMPACT_STATUSES and surroundings.has_module(_kind_of(case))]
+        asking = [case for case in ex.store.cases_recent(advisor.CASES_READ)
+                  if case.detector == INVESTIGATION and case.status in IMPACT_STATUSES and surroundings.reads(_kind_of(case))]
 
         def due(case: CaseRecord) -> bool:
             read = _when(brief_mod.surroundings_read_at(case.facts))
-            return read is None or now - read >= dt.timedelta(days=SURROUNDINGS_AGE_DAYS)
+            wait = SURROUNDINGS_AGE_DAYS if brief_mod.read_around(case.facts) else SURROUNDINGS_RETRY_DAYS
+            return read is None or now - read >= dt.timedelta(days=wait)
 
-        wanted = sorted((case for case in asking if due(case)), key=lambda case: (brief_mod.surroundings_read_at(case.facts), case.case_id))[:SURROUNDINGS_CHECKS]
+        wanted = sorted((case for case in asking if due(case)),
+                        key=lambda case: (not brief_mod.would_flag(case), brief_mod.surroundings_read_at(case.facts), -(case.cost_usd_30d or 0.0), case.case_id))[:SURROUNDINGS_CHECKS]
         if not wanted:
             return
         own = investigate.own_ids(s)
-        ctx = surroundings.Context(impact.Reader(s.arm, s.settings.subscriptions, now, own=own, max_reads=surroundings.READS), own=own)
+        began = s.monotonic()
+        ctx = surroundings.Context(impact.Reader(s.arm, s.settings.subscriptions, now, own=own, max_reads=surroundings.READS), own=own, stop=lambda: s.monotonic() - began >= SURROUNDINGS_SECONDS)
         done = 0
         for case in wanted:
+            if ctx.stop():
+                break
             group = _group_of_case(case)
             ids = [text for text in (group.get("resourceIds") if group else [case.resource_id]) or [] if isinstance(text, str)]
-            result = surroundings.analyse(ctx, _kind_of(case), ids)
+            result = surroundings.analyse(ctx, _kind_of(case), ids, any_kind=True)
             if result is None:
                 continue
             found = result.digest(ids, total=group.get("count") if group and isinstance(group.get("count"), int) else None)
             if ex.store.case_update(case.case_id, lambda kept, found=found: replace(kept, facts={**kept.facts, surroundings.KEY: found})):
                 done += 1
                 states = ", ".join(f"{count} {state}" for state, count in found["states"].items())
-                say(f"what is around the {len(ids)} resources of an open case was read ({states}; {found['routes'].get('where-defined', 0)} named by a policy or written by an application; "
+                say(f"what is around the {len(ids)} resource{'s' if len(ids) != 1 else ''} of an open case was read ({states}; {found['routes'].get('where-defined', 0)} named by a policy or written by an application; "
                     f"{ctx.reader.reads} reads in all). Not read: {'; '.join(found['unchecked'][:3])}")
         for text in ctx.reader.notes:
             say(clean_text(s.redact(text), 300))

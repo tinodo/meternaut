@@ -937,12 +937,25 @@ def stated_saving(case: CaseRecord) -> float | None:
     return case.saving_usd_month if (case.saving_usd_month or 0) > 0 else advisor_saving(case)
 
 
+def would_flag(case: CaseRecord | None) -> bool:
+    """Whether a finding of the investigation asks for a look (proposal_of: a resource that others share is never asked to be deleted, and nothing that was not measured to zero is either) and no saving
+    was priced for it. It is a flag once code has read what is around its resources (is_flag)."""
+    return case is not None and case.detector == INVESTIGATION and not stated_saving(case) and proposal_of(case) == "investigate"
+
+
+def read_around(facts: object) -> bool:
+    """Whether code read something of what is around the resources of a case: its digest of cases/surroundings.py holds a resource that was read (a digest of resources that are all unknown is no read). The
+    check of cases/impact.py, which a private endpoint has, is no such digest: that kind keeps the way that its findings were asked about."""
+    found = _surroundings_digest(facts)
+    states = found.get("states") if found is not None else None
+    return isinstance(states, dict) and any(isinstance(n, int) and not isinstance(n, bool) and n > 0 for state, n in states.items() if state != "unknown")
+
+
 def is_flag(case: CaseRecord | None) -> bool:
-    """Whether a finding of the investigation is a flag: it asks for a look (proposal_of: a resource that others share is never asked to be deleted, and nothing that was not measured to zero is either),
-    no saving was priced for it, and code read what is around its resources (the digest of cases/surroundings.py). A flag is asked about although no saving is stated and nothing was measured of the use of
-    its resources: what a person is given to look at is what code read, with where it read it, and the page says that nothing was measured and what the finding costs. A finding that asks for a change, or that
-    has a saving, or that has no digest is judged by the rules of asking as it always was (why_not_ask)."""
-    return (case is not None and case.detector == INVESTIGATION and not stated_saving(case) and proposal_of(case) == "investigate" and _surroundings_digest(case.facts) is not None)
+    """Whether a finding of the investigation is a flag: it asks for a look, no saving was priced for it, and code read what is around its resources (the digest of cases/surroundings.py). A flag is asked
+    about although no saving is stated and nothing was measured of the use of its resources: what a person is given to look at is what code read, with where it read it, and the page says that nothing was
+    measured and what the finding costs. A finding that asks for a change, or that has a saving, or that nothing was read around is judged by the rules of asking as it always was (why_not_ask)."""
+    return would_flag(case) and read_around(case.facts)  # type: ignore[union-attr]
 
 
 def why_not_ask(case: CaseRecord) -> str | None:
