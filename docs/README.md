@@ -66,6 +66,7 @@ Each record states one decision, what it changed and what is not proved.
 | [33 Real deletes](proposals/33-real-deletes.md) | A family of change that deletes what nothing uses, behind the owner's second line |
 | [34 The Playbook](proposals/34-playbook.md) | What an AI found, kept as a pattern that code checks and the owner decides, and the page that shows what was learned |
 | [35 Research per finding](proposals/35-research-per-finding.md) | Meternaut reads the surroundings of a resource before it speaks, and a finding that asks for a look reaches a person |
+| [36 Usage evidence](proposals/36-usage-evidence.md) | Meternaut reads what shows that a resource is used (the bill, the resource logs, the alert history and the references by address) and gives both AIs the numbers |
 
 ## Research, reviews and history
 
