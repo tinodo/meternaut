@@ -188,13 +188,17 @@ class Arm:
             raise _bad(service)
         return str(link)
 
-    def graph(self, subscription: "str | Sequence[str]", query: str) -> list[dict]:
-        """The rows of one Resource Graph query in one subscription, or in a list of them (a row names its own subscription in `subscriptionId`), every page of them."""
+    def graph(self, subscription: "str | Sequence[str]", query: str, *, authorization_scope: str | None = None) -> list[dict]:
+        """The rows of one Resource Graph query in one subscription, or in a list of them (a row names its own subscription in `subscriptionId`), every page of them. `authorization_scope` is the option
+        authorizationScopeFilter of the query (Learn, "QueryRequestOptions.AuthorizationScopeFilter"): for the tables of policy and of roles a query over subscriptions returns only what is assigned at them or
+        below, unless it asks for what is assigned above them too (AtScopeAboveAndBelow)."""
         subscriptions = [subscription] if isinstance(subscription, str) else list(subscription)
         rows: list[dict] = []
         skip = None
         for _ in range(MAX_PAGES):
             options: dict[str, object] = {"resultFormat": "objectArray", "$top": 1000}
+            if authorization_scope:
+                options["authorizationScopeFilter"] = authorization_scope
             if skip:
                 options["$skipToken"] = skip
             body = {"subscriptions": subscriptions, "query": query, "options": options}
@@ -208,17 +212,18 @@ class Arm:
                 return rows
         raise TooManyPages(0, f"Resource Graph returned more than {MAX_PAGES} pages")
 
-    def graph_many(self, subscriptions: Sequence[str], query: str) -> list[dict]:
+    def graph_many(self, subscriptions: Sequence[str], query: str, *, authorization_scope: str | None = None) -> list[dict]:
         """The rows of one query across several subscriptions, from one query for all of them: Learn recommends grouping subscriptions (fewer than 300 in a group) over a query for
         each one, because a group costs less of the quota (the quota is 15 queries in 5 seconds, and a page of a result is a query too). A result of more than MAX_PAGES pages
         does not fit: the same query is then made for each half of the list, and so on down to one subscription, whose own result may be as long as it always could be."""
         try:
-            return self.graph(list(subscriptions), query)
+            return self.graph(list(subscriptions), query, authorization_scope=authorization_scope)
         except TooManyPages:
             if len(subscriptions) < 2:
                 raise
             middle = len(subscriptions) // 2
-            return self.graph_many(subscriptions[:middle], query) + self.graph_many(subscriptions[middle:], query)
+            return (self.graph_many(subscriptions[:middle], query, authorization_scope=authorization_scope)
+                    + self.graph_many(subscriptions[middle:], query, authorization_scope=authorization_scope))
 
     def graph_page(self, subscriptions: Sequence[str], query: str, skip: str | None = None, top: int = 1000) -> tuple[list[dict], str | None]:
         """One page of a Resource Graph query over the subscriptions, and the token of the next page (None after the last). The caller keeps the token, so that a pass of many pages can stop and go on. When

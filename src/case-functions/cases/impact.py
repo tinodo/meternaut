@@ -130,8 +130,8 @@ class Reader:
             self.notes.append(f"impact: {LABELS.get(what, what)} could not be read ({str(error)[:160]})")
             return None
 
-    def graph(self, failed: dict[str, str], what: str, query: str) -> list[dict]:
-        return (self.read(failed, what, lambda: self.arm.graph_many(self.subscriptions, query)) if self.subscriptions else None) or []
+    def graph(self, failed: dict[str, str], what: str, query: str, **options: object) -> list[dict]:
+        return (self.read(failed, what, lambda: self.arm.graph_many(self.subscriptions, query, **options)) if self.subscriptions else None) or []
 
 
 # -- the facts of a private endpoint -----------------------------------------------------------------------------------------------------------------

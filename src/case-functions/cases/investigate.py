@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Iterable, Mapping
 
-from . import activity, agents, beats, capability, decide, guards, impact, learning, patternrun, playbook, pricing, proposals, ranges, replay, restore, roles, upkeep, wiring
+from . import activity, agents, beats, capability, decide, guards, impact, learning, patternrun, playbook, pricing, proposals, ranges, replay, restore, roles, surroundings, upkeep, wiring
 from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
@@ -75,6 +75,7 @@ SKEPTIC_CALLS = 4  # the calls of the Skeptic that findings are shared among whe
 RICH_ROWS = 1  # the findings of one call of the Skeptic are the most that all keep the rows of this level of DETAIL, the second richest
 RESERVE_SECONDS = 120.0  # what the Investigator leaves of its time for the checks and the Skeptic, at most
 MAX_IMPACTS = 6  # the resources of one run whose impact is checked: each check takes about a dozen reads. A resource beyond this keeps the digest of its earlier case, and the cases with the oldest digest or none go first
+SURROUNDINGS_MARGIN = 120  # the seconds of the run that the reads of the queries of a group leave for the Skeptic: with fewer left they are not read, and the digest says so
 LOG = logging.getLogger("meternaut.investigate")
 
 # What code lets through of what the tools showed, once more: a metric name, a resource type as Azure names one, a word, and the key path of a property. Each is
@@ -158,6 +159,7 @@ class Finding:
     rule_note: str = ""  # why a rule that was stated was dropped, for the notes of the run
     pattern: str = ""  # the id of the pattern that the rule was kept as (`_keep_patterns`), or of the pattern that found the finding when `settled`
     settled: bool = False  # a pattern that is in use found it, and no AI judged it (cases/patternrun.py)
+    surroundings: dict = field(default_factory=dict)  # what is around its resources, by kind (cases/surroundings.py Result): read once for the whole finding, before the Skeptic
 
     @property
     def total_differs(self) -> int:
@@ -188,6 +190,7 @@ class Investigation:
     impact_reader: object = None  # the impact.Reader of the run: one for all its cases, with the OwnerReader above, so that the reads of the impact checks share one budget
     impacts: int = 0  # the resources whose impact was checked in this run (MAX_IMPACTS)
     impact_due: set[str] | None = None  # the lead ids whose impact this run checks, the oldest or no digest first (_impact_due); None: any, up to MAX_IMPACTS
+    surroundings_ctx: object = None  # the surroundings.Context of the run: its reads share one budget, and nothing is read twice
     profile: object = None  # the CapabilityRecord of the run (cases/capability.py): what the identity can see of the agreement and of the commitments
     # True when the harness did not let the agents run (a pulled switch, a lock that does not hold, a stored definition that differs) or stopped a run: the run of the Watch then opens no new
     # case from the investigation, and the planted waste, the approvals and the messages go on (cases/harness.py).
@@ -1536,6 +1539,13 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             finding.reason = "no resource of it is left: " + ", ".join(parts)
     survivors = [f for f in findings if f.reason is None]
 
+    # 2b. What is around the resources of each finding that is left (cases/surroundings.py), for a kind that has a module: code reads it with reads only, for a group as well as for one resource, and each case
+    # keeps the digest. It judges nothing and drops nothing; the Skeptic and the cases are as they were. A fault of it costs this run nothing.
+    try:
+        _surroundings(s, out, survivors, note, deadline)
+    except Exception as error:  # noqa: BLE001 (what is around a resource never stops the investigation)
+        note(f"what is around the resources of the findings could not be read ({type(error).__name__}: {clean_text(error, 80)})")
+
     # 3. The Skeptic tries to break the findings that are left. It is shown every resource that will be a case, as far as its input allows: the findings that do not fit in one input go to it in as many calls
     # as they take (SKEPTIC_CALLS at most, inside the time that is left), each with the richest rows that fit, and a finding that gets no call is left to a person.
     skeptic_steps: dict[int, dict] = {}  # the step of the Skeptic's run that had a finding, by the number of the finding
@@ -1739,6 +1749,49 @@ def _impact_of(s: "Services", out: Investigation, lead: Lead) -> dict | None:
     return found
 
 
+def _surroundings(s: "Services", out: Investigation, findings: list[Finding], note: Callable[[str], None], deadline: float) -> int:
+    """Reads what is around the resources of each finding that is left (cases/surroundings.py), for a kind that has a module there: one read for all the resources of the finding that are of that kind, a
+    group as well as one resource, with the reader identity of the app and inside one budget of reads for the run. Each finding keeps what it read (`Finding.surroundings`) for the cases that
+    `_open_case` makes. The reads of the metric of queries stop when SURROUNDINGS_MARGIN seconds are left for the Skeptic. Returns how many reads of a kind it made."""
+    wanted: list[tuple[Finding, str, list[str]]] = []
+    for finding in findings:
+        ids: dict[str, list[str]] = {}
+        for item in finding.items:
+            kind = (item.lead.resource_type or "").strip().lower()
+            if surroundings.has_module(kind):
+                ids.setdefault(kind, []).append(item.lead.resource_id)
+        wanted += [(finding, kind, found) for kind, found in ids.items()]
+    if not wanted:
+        return 0
+    own = _own_ids(s)
+    ctx = out.surroundings_ctx or surroundings.Context(impact.Reader(s.arm, s.settings.subscriptions, s.clock(), own=own, max_reads=surroundings.READS), own=own,
+                                                       stop=lambda: deadline - s.monotonic() < SURROUNDINGS_MARGIN)
+    out.surroundings_ctx = ctx
+    done = 0
+    for finding, kind, found in wanted:
+        result = surroundings.analyse(ctx, kind, found)
+        if result is None:
+            continue
+        finding.surroundings[kind] = result
+        done += 1
+        digest = result.digest(found)
+        states = ", ".join(f"{count} {state}" for state, count in digest["states"].items())
+        gaps = "; ".join(digest["unchecked"][:3])
+        note(f"finding {finding.number}: what is around its {len(found)} resources of one kind was read ({states}; {digest['routes'].get('where-defined', 0)} named by a policy or "
+             f"written by an application; {ctx.reader.reads} reads in all). Not read: {gaps}")
+    return done
+
+
+def _around(finding: Finding, item: Item, group: list[Item] | None, old: CaseRecord | None) -> dict | None:
+    """The digest of what is around the resources of one case: made from what this run read for its finding (the resources of the case that are of the kind that was read), else the digest that the earlier
+    case kept, which says when it was read. None when there is none."""
+    members = [member for member in (group or [item]) if (member.lead.resource_type or "").strip().lower() == (item.lead.resource_type or "").strip().lower()]
+    result = finding.surroundings.get((item.lead.resource_type or "").strip().lower())
+    if result is not None:
+        return result.digest([member.lead.resource_id for member in members], total=len(group or [item]) if len(members) == len(group or [item]) else None)
+    return surroundings.digest_of(old.facts if old is not None else None)
+
+
 def _kept_impact(old: CaseRecord | None) -> dict | None:
     """The digest that the earlier case of a resource kept, for a case that this run did not check again: it says when it was read, and a page shows that date."""
     found = old.facts.get(impact.KEY) if old is not None and isinstance(old.facts, dict) else None
@@ -1863,6 +1916,9 @@ def _open_case(s: "Services", out: Investigation, finding: Finding, item: Item, 
         again = restore.kept(old.facts.get(restore.KEY)) if old is not None and isinstance(old.facts, dict) and not group else None  # the file that makes the resource again is read by the Watch, not here: the case keeps the one that it has
         if again is not None:
             lead = replace(lead, facts={**lead.facts, restore.KEY: again})
+        around = _around(finding, item, group, old) if outcome.status != "dropped" else None  # what is around its resources: a digest, which no AI sees and which asks for nothing
+        if around is not None:
+            lead = replace(lead, facts={**lead.facts, surroundings.KEY: around})
         saving = _figure(outcome.monthly_saving_usd)
         if not saving and outcome.status != "dropped" and (asked := ex.approvals.asked_saving(old)):
             saving = asked  # judged again with no price while a request that was asked with one is open: the case keeps what the person was shown, the figure and the price (its level and basis)
