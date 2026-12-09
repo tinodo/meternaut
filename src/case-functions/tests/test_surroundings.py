@@ -258,6 +258,7 @@ class TheDigest(unittest.TestCase):
         result, _, ctx = research(azure)
         digest = result.digest(ALL)
         self.assertEqual((digest["states"], digest["complete"]), ({"unknown": 7}, False))
+        self.assertEqual((digest["lines"], digest["rows"]), (["Of the 7: 7 could not be read."], []), "nothing is said of what names or writes a zone that was not read, and no row says 0 of 0")
         self.assertIsNone(surroundings.analyse(ctx, "microsoft.compute/disks", ALL))
         self.assertEqual([surroundings.has_module(kind) for kind in ("Microsoft.Network/privateDnsZones", KIND, "microsoft.compute/disks", "", None)], [True, True, False, False, False])
         self.assertIsNone(surroundings.digest_of({"surroundings": {"v": 0, "members": {}}}))
@@ -333,7 +334,7 @@ class TheCaseKeepsTheDigest(unittest.TestCase):
         said: list[str] = []
 
         def watch(arm):
-            s = SimpleNamespace(extras=h.extras, clock=h.clock, arm=arm, settings=h.settings, redact=Redactor())
+            s = SimpleNamespace(extras=h.extras, clock=h.clock, arm=arm, settings=h.settings, redact=Redactor(), monotonic=h.s.monotonic)
             run._check_surroundings(s, said.append)
             return h.store.case_get(case.case_id)
 
