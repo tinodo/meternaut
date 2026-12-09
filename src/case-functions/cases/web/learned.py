@@ -23,9 +23,12 @@ PATTERN_ID = re.compile(r"[0-9a-f]{12}")
 POLICY_ID = re.compile(r"[0-9a-f]{12}")
 WORDS = (
     "Pattern: a set of conditions on the properties and the measurements of the resources of one kind, stated by an AI with a finding.",
-    "Proposed: an AI stated it. Checked on the estate: code counted the resources that fit it. In use: you said that it runs as code, so that in every run code checks the resources of its kind that the run measured "
-    "against it and opens a case for those that meet it, and no AI judges those cases. "
+    "Proposed: an AI stated it. Checked on the estate: code counted the resources that fit it. In use: it runs as code. A pattern goes in use by itself once code has checked it on the estate, and you can stop it. "
+    "In every run code then checks the resources of its kind that the run measured against it and opens a case for those that meet it, and no AI judges those cases. "
+    "A pattern that code sent back to you does not go in use by itself: you can use it. "
     f"Stopped: you stopped it, or it was not in use and nothing changed for {playbook.EXPIRE_DAYS} days.",
+    "A pattern that fits every one of the resources that it was checked on does not tell one from another: its counts say so, and you decide what that is worth.",
+    "Stop keeps a pattern stopped: an AI that states it again does not turn it on. Delete removes it: an AI that states it again makes a new pattern, which goes in use by itself.",
     f"Learned: an AI stated it, it is in use and it fits at least {round(playbook.BAR_FIXTURE_RECALL * 100)} percent of the planted resources of its kind that it met.",
     "Given: a check that a person wrote. The scoreboard does not count it as learned.",
 )
@@ -43,7 +46,7 @@ def _board(ctx: Ctx, patterns: list[PatternRecord], cases: list) -> Safe:
     given = sum(1 for name in words.DETECTOR if name not in GIVEN_SKIP)
     board: Scoreboard = playbook.scoreboard(patterns, observations, runs, given, (len(items), len(found)), stamp(ctx.now))
     verdicts = ", ".join(f"{word} {count}" for word, count in board.verdicts if count) or "none yet"
-    states = f"{board.in_use} in use, {board.waiting} waiting for you, {board.stopped} stopped."
+    states = f"{board.in_use} in use, {board.waiting} not in use, {board.stopped} stopped."
     return kpis(
         kpi("Learned patterns", str(board.learned), "", f"{states} {board.confirmed} confirmed by an independent check.", good=bool(board.learned)),
         kpi("Advisor items that Meternaut's own checks found", f"{board.advisor_found} of {board.advisor_items}", "", "Items about one resource. A purchase is about a subscription and is not counted."),
@@ -84,6 +87,8 @@ def _confirmed_text(pattern: PatternRecord) -> str:
 
 def _checked_text(pattern: PatternRecord) -> str:
     text = f"Fits {pattern.hits} of the {pattern.replayed} resources that it was checked on." if pattern.replayed else "Not checked on the estate yet."
+    if playbook.broad(pattern):
+        text += " It fits every one, so it does not tell one from another."
     if pattern.fixture_seen:
         text += f" Fits {pattern.fixture_hits} of {pattern.fixture_seen} planted."
     return text
@@ -117,6 +122,8 @@ def _status_text(pattern: PatternRecord) -> str:
         text += f". Sent back to you: {FLAG_WORDS.get(pattern.flag, pattern.flag)}"
     elif pattern.status == "retired":
         text += " by you" if pattern.retired_by == "owner" else " after it expired"
+    elif pattern.status == "active" and pattern.activated_by:
+        text += ", on by default" if pattern.activated_by == playbook.BY_DEFAULT else f", turned on by {pattern.activated_by}"
     return text + "."
 
 
@@ -137,8 +144,9 @@ def _pattern_rows(ctx: Ctx, patterns: list[PatternRecord], nonce: str) -> list[l
     rows = []
     for p in patterns:
         what = fmt('{kind}<br><span class="muted">When {when}. {proposal}</span>', kind=kind_text(p.kind), when=playbook.conditions_text(p.when), proposal=playbook.PROPOSAL_WORDS.get(p.proposal, p.proposal))
-        state = fmt('{status}<br><span class="muted">{source}. Stated {when}.</span>', status=_status_text(p), source="Stated by an AI" if p.source == "ai" else "Given",
-                    when=ctx.when(p.proposed_at, "at a time that is not recorded"))
+        state = fmt('{status}<br><span class="muted">{source}. Stated {when}.{since}</span>', status=_status_text(p), source="Stated by an AI" if p.source == "ai" else "Given",
+                    when=ctx.when(p.proposed_at, "at a time that is not recorded"),
+                    since=fmt(" In use since {when}.", when=ctx.when(p.activated_at)) if p.status == "active" and p.activated_at else "")
         evidence = fmt('{checked}<br><span class="muted">{confirmed}</span>', checked=_checked_text(p), confirmed=_confirmed_text(p))
         outcome = fmt('{requests}<br><span class="muted">{saving}</span>', requests=_requests_text(p), saving=_saving_text(p))
         used = fmt("{when}{applied}", when=ctx.when(p.used_at, "Not used yet"),
@@ -250,7 +258,7 @@ def pattern_stop(ctx: Ctx) -> Response:
 
 
 def pattern_delete(ctx: Ctx) -> Response:
-    """The owner deletes a pattern for good, with what was counted for it. An AI that states the same pattern again makes a new one."""
+    """The owner deletes a pattern for good, with what was counted for it. An AI that states the same pattern again makes a new one, which goes in use by itself: to keep a pattern off, the owner stops it."""
     ident, refused = _acting(ctx, "pattern", PATTERN_ID)
     if refused is not None:
         return refused

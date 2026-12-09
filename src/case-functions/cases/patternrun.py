@@ -1,6 +1,7 @@
-"""Applies the patterns that the owner put in use (docs/proposals/34-playbook.md, part 3b): code checks each of them over what an investigation measured, and what meets one is a finding that no AI judged.
+"""Applies the patterns that are in use (docs/proposals/34-playbook.md, part 3b): code checks each of them over what an investigation measured, and what meets one is a finding that no AI judged.
 
-A pattern that is in use is the owner's: an AI stated it, code checked it on the estate, and the owner said that it may run as code. Here it runs. The resources of its kind that the run holds and that a tool showed
+A pattern that is in use is one that an AI stated, code checked on the estate and the owner has not stopped: it goes in use by itself (`playbook.started`), and the owner may put a stopped one in use again. Here it
+runs. The resources of its kind that the run holds and that a tool showed
 (they have a handle) are checked against its conditions with the values that the tools recorded in the run, the values that the replay counts (cases/replay.py). A resource that meets every condition is a hit. One
 whose value for a condition is not known is no hit and is not counted as a miss. The hits of one pattern are one finding, written in the form in which the Investigator writes its findings, so that the checks of
 code, the guards, the pricing and the places of the cap of cases are the ones that every finding gets (cases/investigate.py). No AI is asked and nothing is read: the pattern runs on what the beats measured.
@@ -17,7 +18,7 @@ from .agents import MAX_HANDLES
 from .models import PatternRecord
 from .replay import value_of
 
-MAX_PATTERNS = 6  # the patterns that one run applies: the ones that more independent checks confirmed first, then the ones that more resources fitted
+MAX_PATTERNS = 30  # the patterns that one run applies: the ones that more independent checks confirmed first, then the ones that more resources fitted. They go in use by themselves, so they add up (3 a run, 6 a kind at most)
 SUMMARY_CHARS = 600  # the sentence of a finding that code wrote (a case keeps this many)
 
 
@@ -45,8 +46,8 @@ def chosen(patterns: Iterable[PatternRecord]) -> list[PatternRecord]:
 
 
 def words(pattern: PatternRecord, hits: int, seen: int, held: int) -> str:
-    """The sentence of the finding, in the words of code: how many resources meet the pattern that the owner put in use, and its conditions."""
-    text = (f"{hits} of the {seen} resources of this kind that the run could check {'meets' if hits == 1 else 'meet'} the pattern that you put in use: "
+    """The sentence of the finding, in the words of code: how many resources meet the pattern that is in use, and its conditions."""
+    text = (f"{hits} of the {seen} resources of this kind that the run could check {'meets' if hits == 1 else 'meet'} the pattern that is in use: "
             f"{playbook.conditions_text(playbook.valid(pattern) or ())}.")
     return text + (f" The run had every value for {seen} of the {held} that it held." if held > seen else "")
 

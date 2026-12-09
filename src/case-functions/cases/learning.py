@@ -14,7 +14,8 @@ What is made of the lessons, all of it by code and all of it explainable:
   change that was made on a resource that Meternaut did not plant, looks in the Activity Log for the resource made again (a boomerang). It then weighs the answers about one resource against
   each other (`superseded_ids`): when a person answered the same finding the other way later, the older answer is released and no longer counts, so that what is counted follows a change of
   mind; an older answer that the newer one agrees with is kept. Last it counts what became of the requests that each pattern of the Playbook led to (`_patterns`, cases/playbook.py outcomes),
-  sends an active pattern that has gone wrong back to the owner and stops one that nobody used for 90 days.
+  sends an active pattern that has gone wrong back to the owner, stops one that nobody used for 90 days and puts in use one that code checked on the estate, unless code sent it back or the owner
+  stopped it (`playbook.started`).
 * `OpenQuestions` says which earlier findings are still open questions: the case of the investigation is `needs_human` or `proposed`, and either no request to a person is open for the resource
   or the first AI was not sure enough, and no person answered lately or marked the resource do-not-touch. The Watch takes such a resource up again at once when the Investigator cites it again
   (investigate._judged_lately), so that an open question comes back with the tools until it is decision-ready or dropped. The Investigator is not given the list (the tool `recall_open_questions` was removed on 2026-12-07 after it was called 0 times in 422 calls); the Study reads it for the kinds that it studies.
@@ -368,7 +369,8 @@ def _weigh(store: Store, plans: Sequence[PlanRecord], known: dict[str, LessonRec
 
 def _patterns(store: Store, now: dt.datetime) -> int:
     """Brings what became of the requests that each pattern led to up to date from the lessons (`playbook.outcomes`), sends back to the owner an active pattern that has gone wrong (`playbook.review`: it is
-    checked on the estate again, with the reason) and stops one that nobody used for too long (`playbook.expired`). Only a pattern that led to a request can have a lesson. Returns how many patterns changed."""
+    checked on the estate again, with the reason), stops one that nobody used for too long (`playbook.expired`) and puts in use one that code checked on the estate (`playbook.started`: the owner's order of
+    2026-12-09, a pattern runs until the owner stops it). Only a pattern that led to a request can have a lesson. Returns how many patterns changed."""
     changed, stamped = 0, stamp(now)
     for pattern in store.patterns_all():
         found = pattern
@@ -376,6 +378,7 @@ def _patterns(store: Store, now: dt.datetime) -> int:
             found = playbook.outcomes(found, store.lessons_of(pattern.kind), stamped)
         found = playbook.review(found, stamped) or found
         found = playbook.expired(found, stamped) or found
+        found = playbook.started(found, stamped) or found
         if found != pattern:
             store.pattern_put(found)
             changed += 1

@@ -506,7 +506,7 @@ class Brief:
     # by code: no AI looked at it.
     advisor: Advisor | None = None
     by_code: bool = False
-    by_pattern: bool = False  # a pattern that the owner put in use found it, by code: no AI looked at it in this run
+    by_pattern: bool = False  # a pattern that is in use found it, by code: no AI looked at it in this run
     # How long an open request has waited, with whom it is now and what waiting has cost (cases/escalation.py); None for a request that is not open (a held finding is not waiting: nobody is asked).
     waiting: Waiting | None = None
     # Why no request was made, for a finding that a guard holds back (hold_of): None for every other request.
@@ -1597,8 +1597,8 @@ ADVISOR_BASIS_OVERLAP = f"{ADVISOR_OWN} for the largest of its recommendations a
 ADVISOR_ALT = ("Azure Advisor lists another purchase for this subscription that would save more ({alt}). Only one is bought, so only the larger saving counts, "
                "and this request adds nothing.")
 ADVISOR_SURE = "This is Azure Advisor's own estimate. No review looked at it."
-PATTERN_FOUND = "A pattern that you put in use found it. No AI looked at it in this run."
-PATTERN_SURE = "A pattern that you put in use found it, and what Azure showed meets every one of its conditions. No AI looked at it in this run."
+PATTERN_FOUND = "A pattern that is in use found it. No AI looked at it in this run."
+PATTERN_SURE = "A pattern that is in use found it, and what Azure showed meets every one of its conditions. No AI looked at it in this run."
 ADVISOR_FIRST = ("Clean up first: delete what is idle and resize what is too big, then commit. A commitment locks in what runs today, "
                  "and a discount lowers the rate but does not remove waste.")
 ADVISOR_FIRST_RISK = "It is not checked whether what these cover is the right size or will keep running."
@@ -1648,7 +1648,7 @@ def _by_advisor(case: CaseRecord | None) -> bool:
 
 
 def _by_pattern(case: CaseRecord | None) -> bool:
-    """A case that a pattern, which the owner put in use, made by code (cases/patternrun.py): no AI looked at it in this run."""
+    """A case that a pattern that is in use made, by code (cases/patternrun.py): no AI looked at it in this run."""
     return case is not None and case.detector == "investigation" and isinstance(case.learned, dict) and case.learned.get("found") == "pattern"
 
 

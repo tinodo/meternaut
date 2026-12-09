@@ -40,7 +40,7 @@ def _found(brief: Brief, case: CaseRecord) -> LedgerRow:
     if brief.by_code:
         text = "Azure Advisor listed it. No AI looked at it."
     elif brief.by_pattern:
-        text = "A pattern that you put in use found it. No AI looked at it in this run."
+        text = "A pattern that is in use found it. No AI looked at it in this run."
     elif case.detector == INVESTIGATION:
         text = "The investigation found it while it looked over the estate."
     elif case.models:

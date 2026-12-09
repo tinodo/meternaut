@@ -457,8 +457,8 @@ def _details(ctx: Ctx, brief: Brief, case: CaseRecord | None, plan: PlanRecord |
         by_code = brief.by_code  # Azure Advisor's own recommendation, made into a request by code: no AI looked at it
         if by_code:
             parts += [paragraph("Azure Advisor's own recommendation. No AI looked at it.")]
-        elif brief.by_pattern:  # a pattern that the owner put in use found it, by code: its sentence is code's, and there is no review to quote
-            parts += [quoted("A pattern that you put in use found it. No AI looked at it in this run. What code found", case.summary or "No text is recorded."), Safe("<h3>Steps</h3>"), _steps(case)]
+        elif brief.by_pattern:  # a pattern that is in use found it, by code: its sentence is code's, and there is no review to quote
+            parts += [quoted("A pattern that is in use found it. No AI looked at it in this run. What code found", case.summary or "No text is recorded."), Safe("<h3>Steps</h3>"), _steps(case)]
         else:
             parts += [_ai_words(case), Safe("<h3>Steps</h3>"), _steps(case)]
         from ..brief import PROPOSED  # read here and not at the top: the key is kept by cases/proposals.py, which reads more than a page may load when it starts
