@@ -42,7 +42,7 @@ CARRY_CHARS = 3000  # what a beat is told of the beats before it, at most
 CARRY_ITEMS = 6
 KNOWN_CHARS = 3000  # what a beat is told of the patterns of its kinds and of the follow-ups, at most: the patterns that do not fit are left out, the last first
 ALTERNATIVES_SOURCE = "Azure's public pay-as-you-go list prices for one meter of the dearest resource of this beat, read by code. They are not the prices that this customer pays, and a line of another size or tier is not shown to be equivalent."  # what the alternatives of an input say of themselves
-INPUT_CHARS = result_cap("profile") + CARRY_CHARS + KNOWN_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures, what the beats before it concluded, what is known of its kinds and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
+INPUT_CHARS = result_cap("profile") + result_cap("signals") + CARRY_CHARS + KNOWN_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures and the signals of their resources, what the beats before it concluded, what is known of its kinds and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
 BILLING = "billing-only"  # stands in the ranking for the lines of the bill that no resource owns; it has no slash, so it is never a kind
 EMPTY = "empty"  # the end of a beat that code did not give to the Investigator, because no resource of its kinds was listed
 PRELOAD = "preload"  # the name that the line of the History gives to the read ahead that code makes of the resources of a beat's kinds (Toolbox.preload); it is no tool of the agent
@@ -186,6 +186,7 @@ class Seed:
     counts: dict[str, int] = field(default_factory=dict)
     handles: list[str] = field(default_factory=list)
     pictures: list[dict] | None = None
+    signals: dict | None = None  # the answer of the tool `signals` for the resources of the pictures: what each was billed for, what its logs hold, how often its alert rule fired and what the metrics of its parent show
     failed: int = 0
     alternatives: list[dict] = field(default_factory=list)
     seen: int = 0  # how many of the resources of the beat's kinds the runs of the last days looked at (Toolbox.seen_in): the input of the beat says so when it is not 0
@@ -366,6 +367,8 @@ def beat_input(beat: Beat, calls: int, seeded: Seed | None, earlier: Sequence[di
         body["lookedAt"] = {"days": activity.LOOKED_DAYS, "resources": seeded.seen}
     if seeded is not None and seeded.pictures:
         body["pictures"] = seeded.pictures
+    if seeded is not None and seeded.signals:
+        body["signals"] = seeded.signals
     if earlier:
         body["earlier"] = list(earlier)
     for key, entries in (known or {}).items():

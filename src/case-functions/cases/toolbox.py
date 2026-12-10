@@ -3640,6 +3640,20 @@ class Toolbox:
                     self._record_signal(handle, signal)
             return len(found), said
 
+    def signals_for(self, handles: Iterable[str]) -> dict | None:
+        """For code (cases/investigate.py), never for an agent: the answer of the tool `signals` for resources that an answer has shown, MAX_SIGNALED of them at most, made as the tool makes it and kept as
+        evidence as the tool keeps it, for the first input of a beat. It is no call of a tool: the log and the allowance of calls are as they were. None when no handle was shown, when nothing was read
+        or when the answer could not be made."""
+        wanted = [handle for handle in dict.fromkeys(handles) if handle in self._by_handle][:MAX_SIGNALED]
+        if not wanted:
+            return None
+        with self._lock:
+            try:
+                answer = self._tool_signals({"handles": wanted})
+            except (*READ_ERRORS, TooLarge):
+                return None
+        return answer if answer.get("tables") or answer.get("resources") else None
+
     def hold_series(self, kind: str) -> int:
         """For code (cases/replay.py, cases/patternrun.py), never for an agent: reads the signals (`hold_signals`) of the resources of a type that an answer has shown and that have no series of a parent's
         metrics recorded yet, the dearest first and FACT_LOADS at most, for a pattern that compares such a series. It is no call of a tool. A resource whose type has no parent to read through has none, and

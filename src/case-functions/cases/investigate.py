@@ -26,6 +26,7 @@ and the advise plan that asks a person whether it is worth acting on changes not
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import math
 import re
@@ -1422,6 +1423,24 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
             toolbox.extra_calls = max(toolbox.extra_calls, log_before + beats.SEED_CALLS + calls - MAX_CALLS)
         seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), followed if beat.followup else stands) if focused else None
         calls_from = len(toolbox.log) if focused or out.beats else 0  # the calls of the beat's own session are the ones after the reads that code made for it
+        if seeded is not None and seeded.handles and hasattr(toolbox, "signals_for"):
+            # The signals of the resources of the pictures (cases/signals.py) are read for the beat as its pictures are, in a time of their own, and are in its first input: the Investigator may cite them as
+            # the numbers of its own tool. It is no call of the Investigator's budget: the line of the History says that code made it.
+            began_signals, kept_budget = tool_clock(), getattr(toolbox, "budget_seconds", None)
+            if kept_budget is not None:
+                toolbox.budget_seconds = min(kept_budget, beats.SEED_PICTURE_SECONDS)
+            try:
+                seeded.signals = toolbox.signals_for(seeded.handles)
+            except Exception:  # noqa: BLE001 (a read for the start of a beat never costs it its answer)
+                seeded.signals = None
+            finally:
+                if kept_budget is not None:
+                    toolbox.budget_seconds = kept_budget
+            seeded.failed += seeded.signals is None
+            said_signals = '{"error":"unavailable"}' if seeded.signals is None else json.dumps(seeded.signals, sort_keys=True, separators=(",", ":"))
+            fields = beats.call_fields("signals", {"handles": list(seeded.handles)}, said_signals, tool_clock() - began_signals)
+            if fields:
+                say_call(beat, number, "code", fields)
         if seeded is not None:
             result.seeded = len(seeded.handles)
             seeded.seen = getattr(toolbox, "seen_in", lambda kinds: 0)(beat.kinds)

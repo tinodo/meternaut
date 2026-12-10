@@ -14,7 +14,7 @@ from unittest import mock
 
 from support import APP_ROOT, ENV, NOW, RG, SUBSCRIPTION, LogCapture, Ticker, fixed_clock
 
-from cases import agents, approvals, brief, config as cfg, decide, investigate, loop_config, people as people_mod, pricing, roles, wiring
+from cases import agents, approvals, brief, config as cfg, decide, investigate, loop_config, people as people_mod, pricing, roles, signals, wiring
 from cases.approvals import ASKED_UNDER, Approvals, build_advice
 from cases.brief import HELD_UNPROVEN
 from cases.detectors import Context
@@ -572,10 +572,16 @@ class TheAgentDefinitions(unittest.TestCase):
                          "totals lists every total that was recorded for it, in order, when there are several",
                          "cited is true when the Investigator named that measurement as a basis of its claim and its total is the number that the tools returned",
                          "cited is false for a measurement that the tools showed and the Investigator did not name",
-                         "The measurements with a total other than 0 come first, and then the cited ones, so that you see what contradicts a claim before what supports it",
+                         "so that you see what contradicts a claim before what supports it",
+                         "The measurements that show use come first",
+                         "A measurement that shows use counts against a claim of no use whether or not the Investigator cited it",
+                         "Only a platform metric can show that nothing used a resource",
+                         "a measurement with no source is a platform metric of the resource itself",
                          "at most six measurements"):
             self.assertIn(sentence, text)
         self.assertEqual(investigate.SKEPTIC_METRICS, 6, "the instructions say six")
+        for word in signals.SOURCES + signals.WORDS + (signals.VOLUME,):
+            self.assertIn(word, text, f"the second AI is told what {word} means")
 
     def test_the_input_of_the_investigator_holds_its_budget_of_calls_and_nothing_else(self):
         self.assertEqual(json.loads(agents.investigator_input(30)), {"budget": {"toolCalls": 30}})

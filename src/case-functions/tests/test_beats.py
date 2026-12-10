@@ -468,14 +468,17 @@ class WhatABeatIsToldOfTheBeatsBeforeIt(unittest.TestCase):
         def exactly(size):
             return [{"pad": "x" * (size - 12)}]  # a list whose JSON has exactly `size` characters
 
-        at_cap = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile")), alternatives=exactly(tb.MAX_RESULT_CHARS))
+        def padded(size):
+            return {"pad": "x" * (size - 10)}  # a dict whose JSON has exactly `size` characters
+
+        at_cap = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile")), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS))
         text = beats.beat_input(beat, 8, at_cap, exactly(beats.CARRY_CHARS))
-        self.assertLessEqual(len(text), beats.INPUT_CHARS, "the pictures, what the beats before it concluded and the answer of the tool each at its cap, with the frame and the source text of the alternatives, fit")
+        self.assertLessEqual(len(text), beats.INPUT_CHARS, "the pictures, the signals of their resources, what the beats before it concluded and the answer of the tool each at its cap, with the frame and the source text of the alternatives, fit")
         self.assertEqual(json.loads(text)["alternatives"]["answers"], at_cap.alternatives, "none of them is left out at the caps")
-        over = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile") + 4000), alternatives=exactly(tb.MAX_RESULT_CHARS))
+        over = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile") + 4000), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS))
         body = json.loads(beats.beat_input(beat, 8, over, exactly(beats.CARRY_CHARS)))
         self.assertNotIn("alternatives", body)
-        self.assertEqual((body["pictures"], body["earlier"]), (over.pictures, exactly(beats.CARRY_CHARS)), "what is left out to keep the input in its size is the alternatives, and nothing else")
+        self.assertEqual((body["pictures"], body["signals"], body["earlier"]), (over.pictures, over.signals, exactly(beats.CARRY_CHARS)), "what is left out to keep the input in its size is the alternatives, and nothing else")
 
     def test_a_beat_that_gave_no_answer_is_carried_as_one_that_did_not_conclude_so_that_the_next_one_knows_its_kinds_were_not_judged(self):
         done = beats.Result(beats.Beat(1, ("contoso.compute/rigs",)), end="answered", examined=["a phrase"], lines=[{"basis": "no-usage", "proposal": "delete", "handles": ["r1"]}])

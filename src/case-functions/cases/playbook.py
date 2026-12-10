@@ -22,10 +22,10 @@ from typing import Callable, Iterable, Mapping, Sequence
 
 from .models import (ADVISE, CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, LessonRecord, ObservationRecord, PatternRecord,
                      PolicyRecord)
-from .signals import MEASURED_DAYS
 
 OPS = ("lt", "le", "gt", "ge", "eq", "ne")
 STATS = ("total", "max", "average", "daysWithData")
+MEASURED_DAYS = 20  # the days of values that a measured zero needs (cases/brief.py MEASURED_DAYS and cases/signals.py, which a test holds equal to this): the pages know this module and nothing else of the app, so it keeps its own
 ONS = ("property", "metric", "fact")
 FACT_PREFIX = "fact:"  # the key under which the toolbox holds a fact of a resource among its typed properties (cases/toolbox.py held): no property path has a colon, so none is mistaken for it
 MAX_CONDITIONS = 4  # the conditions of one pattern

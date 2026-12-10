@@ -125,21 +125,21 @@ class WhatAFindingDoesAfterTheSignalsAreRead(unittest.TestCase):
                 self.evidence.setdefault(handle, {}).setdefault("metrics", {}).update(self.found.get(handle, {}))
             return len([handle for handle in handles if handle in self.found]), ["the logs of a type could not be read"]
 
-    def run(self, found, **options):
+    def investigated(self, found, **options):
         toolbox = self.Toolbox(found)
         h = Harness(FakeFoundry(answer(finding(handles=["r1", "r2"], evidence=[entry("r1", "MetricA", 0), entry("r2", "MetricA", 0)]))), toolbox)
         h.go(**options)
         return h, toolbox
 
     def test_a_resource_for_which_a_signal_shows_use_is_not_asked_about_and_the_others_are(self):
-        h, toolbox = self.run({"r1": {"Billed Queries": QUERIES}})
+        h, toolbox = self.investigated({"r1": {"Billed Queries": QUERIES}})
         self.assertEqual(toolbox.reads, [["r1", "r2"]])
         seen = json.loads(h.foundry.inputs()[1])
         self.assertEqual([row["handle"] for row in seen["findings"][0]["evidence"]], ["r2"], "r1 left the finding before the second AI was asked")
         self.assertTrue(any(note.startswith("signals: ") for note in h.notes), "what was not read is said in a note")
 
     def test_a_finding_whose_every_resource_has_a_signal_that_shows_use_is_dropped_with_its_reason(self):
-        h, _ = self.run({"r1": {"Billed Queries": QUERIES}, "r2": {"Alerts fired": FIRED}})
+        h, _ = self.investigated({"r1": {"Billed Queries": QUERIES}, "r2": {"Alerts fired": FIRED}})
         self.assertEqual(len(h.foundry.inputs()), 1, "no second AI is asked about a finding that nothing is left of")
         self.assertTrue(any("without a cited measurement" in note or "no resource" in note for note in h.notes + h.messages), (h.notes, h.messages))
 
@@ -157,6 +157,61 @@ class WhatAFindingDoesAfterTheSignalsAreRead(unittest.TestCase):
         h = Harness(FakeFoundry(answer(finding())), FakeToolbox())
         h.go()
         self.assertTrue(h.result.ran)
+
+
+class WhatABeatIsGivenOfTheSignals(unittest.TestCase):
+    """The signals of the resources of a beat's pictures are read by code and are in the first input of the beat (investigate.py, beats.py)."""
+
+    def rig(self, answer_of):
+        from test_beats import BeatFoundry, KINDS, SeedToolbox, pooled, script, one
+        from test_investigate import make_settings
+        from cases.detectors import Context
+        from test_investigate import SUBSCRIPTION
+
+        class Signals(SeedToolbox):
+            budget_seconds = 60.0
+
+            def __init__(self, by_kind):
+                super().__init__(by_kind)
+                self.signal_reads, self.budgets = [], []
+
+            def signals_for(self, handles):
+                self.signal_reads.append(list(handles))
+                self.budgets.append(self.budget_seconds)
+                return answer_of(handles)
+
+        found, costs = pooled()
+        h = Harness(BeatFoundry([script(one("r1")), script(one("r3")), script(one("r5"))]), Signals(found),
+                    make_settings(investigate_beats=3, investigate_max_seconds=1080, investigate_beat_calls=8, investigate_beat_seconds=100), with_store=True)
+        h.contexts = {SUBSCRIPTION: Context(locks=[], recent=set(), managed_groups=set(), costs=costs, currency="USD")}
+        return h, KINDS
+
+    def test_every_beat_is_given_the_signals_of_its_pictures_read_in_a_time_of_its_own_and_the_history_says_that_code_made_the_read(self):
+        h, _ = self.rig(lambda handles: {"windows": {}, "tables": [{"type": "kind", "cols": list(signals.COLUMNS), "rows": [[handle, "Billed Unit", "bill"] for handle in handles]}], "resources": []})
+        h.go()
+        inputs = [json.loads(run["input"]) for run in h.foundry.investigator_runs()]
+        self.assertEqual([[row[0] for row in i["signals"]["tables"][0]["rows"]] for i in inputs], [["r1", "r2"], ["r3", "r4"], ["r5", "r6"]])
+        self.assertEqual(h.toolbox.budgets, [investigate.beats.SEED_PICTURE_SECONDS] * 3, "a read that code makes for a beat has the time of a picture")
+        self.assertEqual(h.toolbox.budget_seconds, 60.0, "and the toolbox has its own time again after it")
+        lines = [e for e in h.of("investigation.call") if e["tool"] == "signals"]
+        self.assertEqual([(e["beat"], e["by"], e["handles"], e["ok"]) for e in lines], [(n, "code", 2, True) for n in (1, 2, 3)])
+        self.assertEqual(h.toolbox.log and [e["name"] for e in h.toolbox.log if e["name"] == "signals"], [], "it is no call of the tools: the log and the allowance of calls are as they were")
+
+    def test_a_read_that_gives_nothing_leaves_the_input_as_it_was_and_is_counted_as_a_read_that_did_not_work(self):
+        h, _ = self.rig(lambda handles: None)
+        h.go()
+        inputs = [json.loads(run["input"]) for run in h.foundry.investigator_runs()]
+        self.assertTrue(all("signals" not in i for i in inputs))
+        self.assertTrue(any("could not be read in full" in note for note in h.notes), h.notes)
+        self.assertTrue(all(e["ok"] is False for e in h.of("investigation.call") if e["tool"] == "signals"))
+
+    def test_a_read_that_raises_costs_the_beat_nothing(self):
+        def raising(handles):
+            raise RuntimeError("a fault of the read")
+        h, _ = self.rig(raising)
+        result = h.go()
+        self.assertEqual(result.state, "ran")
+        self.assertEqual(h.toolbox.budget_seconds, 60.0)
 
 
 class WhatARuleMayNameAndWhatItCarries(unittest.TestCase):
@@ -184,7 +239,7 @@ class WhatARuleMayNameAndWhatItCarries(unittest.TestCase):
             self.assertEqual(playbook.guarded([passes_nothing_of_the_kind]), (passes_nothing_of_the_kind,))
         asked = self.metric("MetricA", "ge", 25, "daysWithData")
         self.assertEqual(playbook.guarded([zero, asked]), (zero, asked), "a condition of as many days is not added again")
-        self.assertEqual(playbook.MEASURED_DAYS if hasattr(playbook, "MEASURED_DAYS") else signals.MEASURED_DAYS, brief.MEASURED_DAYS)
+        self.assertEqual((playbook.MEASURED_DAYS, signals.MEASURED_DAYS), (brief.MEASURED_DAYS, brief.MEASURED_DAYS))
 
     def test_a_zero_over_two_days_of_values_does_not_meet_a_rule_that_depends_on_a_zero_and_a_zero_over_enough_days_does(self):
         from cases import playbook
