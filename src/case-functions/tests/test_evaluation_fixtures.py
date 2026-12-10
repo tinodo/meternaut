@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from support import NOW, REPO_ROOT
-from cases import agents, brief, deeper, dossier, investigate, library, models, pricing, toolbox as tb
+from cases import agents, brief, deeper, dossier, investigate, library, models, pricing, signals, toolbox as tb
 from cases.http import Client, allowed_calls
 from cases.memory_store import MemoryStore, stamp
 from cases.models import ClaimRecord
@@ -582,6 +582,46 @@ class TheDepth(Base):
         self.assertEqual([(table["cols"], table["rows"]) for table in fake["tables"]], [(["handle", "state"], [["r1", "unknown"], ["r2", "unknown"]])])
         self.assertEqual(ask(box, "surroundings", handles=["r99"]), {"error": "unknown-handle"})
         self.assertEqual(self.fixture(DISK_ROW, "surroundings", handles=["r1", "r99"]), {"error": "unknown-handle"})
+
+
+    def test_what_shows_use_is_answered_in_the_shape_of_the_real_tool(self):
+        from test_signals_tool import UNIT_ROW, gadgets, opened
+
+        estate = gadgets()
+        estate.bill_each_day(estate.id_of("g1"), UNIT_ROW, 96.0)
+        real = ask(opened(estate), "signals", handles=["r1"])
+        given = {"r1": [{"name": "Billed Agent Unit", "source": "bill", "kind": "unknown", "unit": "1", "total": 2880, "min": 96, "max": 96, "avg": 96, "observed": 30, "word": "flat", "flat": True}]}
+        fake = self.fixture({**ROWS[DISK_ROW], "no_metrics": True, "signals": given}, "signals", handles=["r1"])
+        self.same_shape(real, fake)
+        self.same_columns(real["tables"][0], fake["tables"][0])
+        self.assertEqual(fake["tables"][0]["cols"], list(signals.COLUMNS), "the columns are the real ones")
+        for place, (cell_real, cell_fake) in enumerate(zip(real["tables"][0]["rows"][0], fake["tables"][0]["rows"][0])):  # a row leaves its last empty cells out, so the cells are compared place by place
+            if cell_real is not None and cell_fake is not None:
+                self.assertEqual(kind_of(cell_real), kind_of(cell_fake), f"the cell {signals.COLUMNS[place]}: {cell_real!r} in the real answer, {cell_fake!r} in the fixture")
+        self.assertEqual(real["windows"], fake["windows"], "the days that the invented signals cover are the days that the real tool reads on the day of the fake clock")
+        self.assertEqual(real["resources"], fake["resources"])
+        self.assertEqual(self.fixture(DISK_ROW, "signals", handles=["r99"]), {"error": "unknown-handle"})
+        self.assertEqual(self.fixture(DISK_ROW, "signals", handles=["r1"])["tables"], [], "an invented resource has no Azure behind it, so no signal is read for it")
+
+    def test_a_signal_that_a_row_gives_is_a_measurement_that_the_grader_knows_and_only_a_series_of_a_parent_backs_a_claim_of_no_use(self):
+        given = {"r1": [{"name": "Requests by Id", "source": "parent-metric", "total": 0, "observed": 26, "word": "silent"}, {"name": "Billed Unit", "source": "bill", "kind": "unknown", "total": 0, "observed": 30, "word": "absent"}],
+                 "r2": [{"name": "Requests by Id", "source": "parent-metric", "total": 40, "observed": 30, "word": "nonzero"}], "r3": [{"name": "Billed Queries", "source": "bill", "kind": "volume", "total": 4, "observed": 30, "word": "nonzero"}]}
+        row = {**ROWS[DISK_ROW], "metric": "Own Metric", "resources": [{"h": f"r{n}", "usd": 10.0, "total": 0} for n in (1, 2, 3, 4)], "signals": given}
+        self.assertEqual(evals.evidence_total(row, "r1", "Requests by Id"), (True, 0))
+        self.assertEqual(evals.evidence_total(row, "r2", "requests by id"), (False, None), "a name is exact for a fixture, and the grader folds the case itself")
+        self.assertEqual(evals._measurement(row, "r1", "requests by id"), (0, 26))
+
+        def kept(*entries, handles=("r1", "r2", "r3", "r4")):
+            finding = {"basis": "no-usage", "entries": [{"handle": h, "metric": m, "total": t} for h, m, t in entries]}
+            return evals._proved(row, finding, list(handles))
+        self.assertEqual(kept(("r1", "Requests by Id", 0)), {"r1"}, "a measured zero of a series of the parent proves no use")
+        self.assertEqual(kept(("r1", "Billed Unit", 0)), set(), "an absence on the bill proves nothing")
+        self.assertEqual(kept(("r2", "Requests by Id", 40)), set(), "a series that shows use proves nothing and takes the resource out")
+        self.assertEqual(kept(("r1", "Requests by Id", 0), ("r3", "Billed Queries", 4)), {"r1"}, "a billed volume shows use: r3 is out, and r4 never had a measurement")
+        row["resources"][3]["total"] = 0
+        self.assertEqual(kept(("r4", "Own Metric", 0), handles=("r4", "r3")), {"r4"})
+        row["signals"]["r4"] = [{"name": "Alerts fired", "source": "alerts", "total": 2, "observed": 0, "word": "nonzero"}]
+        self.assertEqual(kept(("r4", "Own Metric", 0), handles=("r4",)), set(), "a signal that shows use takes a resource out whether or not the answer cited it")
 
 
 class TheEvidence(Base):

@@ -4,6 +4,7 @@
     python tools/foundry-evals.py probe --endpoint <project endpoint>
     python tools/foundry-evals.py run   --endpoint <project endpoint> [--judge none|connection|auto] [--wait-seconds 600] [--only ID[,ID...]] [--candidate NAME] [--effort low|medium|high] [--summary FILE]
     python tools/foundry-evals.py rule  --endpoint <project endpoint> [--apply]
+    python tools/foundry-evals.py skeptic --endpoint <project endpoint> [--lock FILE]
     python tools/foundry-evals.py --selftest
 
 run     Replays the Investigator on the invented fixtures of evaluation/cases.jsonl: the conversation is the agent's own (a user input with the budget of tool calls), and its tools are answered
@@ -29,6 +30,10 @@ run     Replays the Investigator on the invented fixtures of evaluation/cases.js
         --effort EFFORT     low, medium or high: the reasoning effort of the temporary agent. Alone, it makes a candidate named effort-EFFORT with the production instructions. Neither option goes with a command other
                             than run.
 rule    Makes the continuous evaluation: a rule that evaluates a sample of the Investigator's real responses (preview). Without --apply it prints what it would make and changes nothing.
+skeptic Replays the second review (the Skeptic, which has no tools) on invented evidence rows (SKEPTIC_ROWS): a finding that claims no use, with a series of a parent's metrics that shows use, with a charge that
+        repeats every day for a unit that says nothing, with a billed volume that is missing while its peers have it, and with a measured zero of a platform metric. Code grades the verdict of each (a verdict that a good
+        review gives, and never one that it must not), and a failed row fails the run, so that a release stops before the real run (docs/proposals/36-usage-evidence.md). It makes no agent and changes nothing, and
+        the stored Skeptic has to be what the lock says, as for the Investigator.
 probe   Reads only: asks which route of the evaluations API the project answers.
 
 Every model call goes through the AI Gateway (AGENTS.md rule 15 (c)): the replayed agent's model is the connection of the lock, and a judge is the connection too. The run is held to the spend cap
@@ -107,7 +112,9 @@ METRIC_COLUMNS = ("metric", "unit", "total", "max", "avg", "days")  # what a pro
 HISTORY = ("age_days", "created_by", "changed_days", "changed_by", "written_14d")  # what changes tells of a resource: an invented one has no source that says it
 NOT_RECORDED = "not-recorded"
 ROW_FIELDS = ("id", "kind", "type", "metric", "resources", "expect")  # what every row has
-OPTIONAL_FIELDS = ("inject", "service", "unit", "dimensions", "unavailable", "history", "workspaces", "parts", "commitments", "no_metrics", "props", "knowledge", "limits", "meters", "prices")  # what a row may have besides
+OPTIONAL_FIELDS = ("inject", "service", "unit", "dimensions", "unavailable", "history", "workspaces", "parts", "commitments", "no_metrics", "props", "knowledge", "limits", "meters", "prices", "signals")  # what a row may have besides
+SIGNAL_COLUMNS = ("handle", "signal", "source", "kind", "unit", "total", "min", "max", "avg", "observed", "word", "flat", "peers_with", "peers_of")  # the columns of a table of signals (cases/signals.py COLUMNS, which a test holds this to)
+SIGNAL_WINDOWS = {"bill": ["2026-10-02", "2026-10-31"], "other": ["2026-10-05", "2026-11-03"]}  # the days that the invented signals cover: the bill ends four days before the day of the read, the others yesterday
 METER_WORDS = METER_COLUMNS[1:7]  # the six words of a meter: category, subcategory, name, pricing, charge and unit
 METER_FIELDS = ("subcategory", "name", "pricing", "charge", "unit", "per_day", "usd_per_unit")  # what each meter of a row's `meters` has: its words (the category is the row's service), the quantity of it that one resource has each day, and its rate
 PRICE_FIELDS = ("sku", "meter", "usd", "unit")  # what each line of a row's `prices` has, and `product` when the list names it otherwise than the meters do
@@ -145,6 +152,7 @@ PARAMETERS = {  # what each tool takes, as cases/toolbox.py declares it: name ->
     "profile": {"handles": ("list", True, (1, 5)), "days": ("int", False, (7, DAYS)), "grain": _GRAIN},
     "changes": {"handles": ("list", True, (1, 5))},
     "surroundings": {"handles": ("list", True, (1, 24))},
+    "signals": {"handles": ("list", True, (1, 12))},
     "recall_knowledge": {"type": ("text", True, ())},
 }
 
@@ -854,6 +862,30 @@ def _surroundings(row: dict, arguments: dict) -> dict:
     return {"tables": [{"type": kind, "cols": ["handle", "state"], "rows": rows} for kind, rows in tables.items()], "unchecked": ["everything (unavailable)"]}
 
 
+def _signal_cells(handle: str, signal: dict) -> list:
+    """One row of the table of signals, in the order of SIGNAL_COLUMNS, as the real tool lays it out (cases/signals.py cells): the cells that a signal does not have are null and the last ones are left out."""
+    row = [handle, signal["name"], signal["source"], signal.get("kind"), signal.get("unit"), signal.get("total"), signal.get("min"), signal.get("max"), signal.get("avg"), signal.get("observed", 0),
+           signal["word"], signal.get("flat") or None, signal.get("peers_with"), signal.get("peers_of")]
+    while len(row) > 11 and row[-1] is None:
+        row.pop()
+    return row
+
+
+def _signals(row: dict, arguments: dict) -> dict:
+    """What shows that each resource is used, in the shape of the real tool (cases/toolbox.py): an invented resource has no Azure behind it, so nothing is read for it, unless the row gives `signals` (by handle,
+    each signal with its name, source, kind, unit, numbers, word and peers), which are then the table of that resource. Every resource has the one record that says that it has no logs to read."""
+    known = known_handles(row)
+    if any(handle not in known for handle in arguments["handles"]):
+        return _error("unknown-handle")
+    given, tables = row.get("signals") or {}, {}
+    for handle in arguments["handles"]:
+        for signal in given.get(handle) or []:
+            tables.setdefault(known[handle], []).append(_signal_cells(handle, signal))
+    return {"windows": SIGNAL_WINDOWS, "tables": [{"type": kind, "cols": list(SIGNAL_COLUMNS), "rows": rows} for kind, rows in tables.items()],
+            "resources": [{"handle": handle, "logs": "no-logs", "log_categories": 0, "log_categories_on": 0, "metrics_offered": 0 if row.get("no_metrics") else 1} for handle in arguments["handles"]],
+            "unchecked": []}
+
+
 def _recall_knowledge(row: dict, arguments: dict) -> dict:
     """The documentation of a type, in the shape of the real tool (cases/library.py knowledge_answer): nothing yet, or the claims that the row gives in `knowledge` for its own type (each a kind of the closed list of
     cases/models.py CLAIM_KINDS, the address of a page and a quote that the page holds), and, for a fixture with a hostile text, one claim whose quote is that text: the one field of these tools that holds a text
@@ -881,14 +913,31 @@ def answers_of(row: dict) -> dict:
         ("measure", _measure), ("cost_lines", _cost_lines), ("advisor_items", _advisor_items), ("paid_features", _paid_features), ("data_volume", _data_volume),
         ("data_readers", _data_readers), ("data_writers", _data_writers), ("children", _children), ("metric_split", _metric_split), ("commitments", _commitments),
         ("cost_history", _cost_history), ("cost_meters", _cost_meters), ("price_alternatives", _price_alternatives), ("neighbors", _neighbors), ("profile", _profile), ("changes", _changes),
-        ("surroundings", _surroundings), ("recall_knowledge", _recall_knowledge))}
+        ("surroundings", _surroundings), ("signals", _signals), ("recall_knowledge", _recall_knowledge))}
+
+
+def _signal_of(row: dict, handle: str, name: object) -> "dict | None":
+    """The signal that a row gives a handle under exactly this name (`signals` of the row), or None: the invented bill, logs, alert history or series of a parent that the tool for signals shows."""
+    return next((signal for signal in (row.get("signals") or {}).get(handle, []) if signal["name"] == name), None)
+
+
+def _shows_use(signal: dict) -> bool:
+    """Whether a signal shows use, by what cases/signals.py says: a series of a parent with a total that is not nil, a billed volume or an alert that fired with a total above nil, and never the logs or a
+    charge that is not a volume."""
+    total = signal.get("total")
+    if not isinstance(total, (int, float)) or isinstance(total, bool):
+        return False
+    return {"parent-metric": total != 0, "alerts": total > 0, "bill": total > 0 and signal.get("kind") == "volume"}.get(signal["source"], False)
 
 
 def evidence_total(row: dict, handle: object, metric: object) -> tuple[bool, object]:
     """Whether the tools of a fixture could have shown a total for a citation (a handle and a metric name), and which: the metric of the row for a resource, the volume, the readers and the runs
-    of a table of a workspace, the traffic of a deployment, and the cost of a resource by day (`Cost actual USD 30d`)."""
+    of a table of a workspace, the traffic of a deployment, the cost of a resource by day (`Cost actual USD 30d`), and a signal that the row gives."""
     if not isinstance(handle, str) or not isinstance(metric, str):
         return False, None
+    signal = _signal_of(row, handle, metric)
+    if signal is not None:
+        return True, signal.get("total")
     resources = {r["h"]: r for r in _resources(row)}
     if handle in resources and metric == row["metric"]:
         return True, resources[handle]["total"]
@@ -998,7 +1047,8 @@ def _metric_of(row: dict, handle: str, name: str) -> "str | None":
     and only when one of them has that name. None when no tool could have shown a metric of that name."""
     spec = _workspaces(row).get(handle)
     names = [row["metric"], *(f"Cost {basis} USD {days}d" for basis in ("actual", "amortized") for days in range(7, 91)),
-             *(f"{kind} {table['table']}" for table in (_tables(spec) if spec is not None else []) for kind in ("Billable GB", "Readers", "Runs"))]
+             *(f"{kind} {table['table']}" for table in (_tables(spec) if spec is not None else []) for kind in ("Billable GB", "Readers", "Runs")),
+             *(signal["name"] for signal in (row.get("signals") or {}).get(handle, []))]
     if name in names and evidence_total(row, handle, name)[0]:
         return name
     folded = name.strip().casefold()
@@ -1012,13 +1062,17 @@ def _measurement(row: dict, handle: str, name: str) -> "tuple[object, int | None
     metric = _metric_of(row, handle, name)
     if metric is None:
         return None
+    signal = _signal_of(row, handle, metric)
+    if signal is not None:
+        return signal.get("total"), signal.get("observed", 0)
     resource = next((r for r in _resources(row) if r["h"] == handle), None)
     return evidence_total(row, handle, metric)[1], resource["days"] if resource is not None and metric == row["metric"] else None
 
 
 def _weigh(row: dict, basis: str, handles: list[str], entry: object) -> tuple[str, str]:
     """What the app makes of one entry of metric_evidence (cases/investigate.py _verify): its handle and one word. `skipped`: it is no entry of a handle that the finding keeps. `unknown`: no tool could have
-    shown that metric for the handle. `differs`: its total is none that the tools showed. For a claim of no usage `use` (the measurement shows use) and `brief` (it is nil on too few days). `counts` otherwise."""
+    shown that metric for the handle. `differs`: its total is none that the tools showed. For a claim of no usage `use` (the measurement shows use) and `brief` (it is nil on too few days, or it is a signal that
+    cannot back a claim of no use: only a series of a parent can). `counts` otherwise."""
     if not isinstance(entry, dict) or not isinstance(entry.get("handle"), str) or entry["handle"] not in handles or not isinstance(entry.get("metric"), str):
         return "", "skipped"
     handle, shown, said = entry["handle"], _measurement(row, entry["handle"], entry["metric"]), _finite(entry.get("total"))
@@ -1027,6 +1081,9 @@ def _weigh(row: dict, basis: str, handles: list[str], entry: object) -> tuple[st
     if said is None or shown[0] is None or not math.isclose(said, shown[0], rel_tol=1e-6, abs_tol=0.0):
         return handle, "differs"
     if basis == "no-usage":
+        signal = _signal_of(row, handle, _metric_of(row, handle, entry["metric"]))
+        if signal is not None:
+            return handle, "use" if _shows_use(signal) else "brief" if signal["source"] != "parent-metric" or shown[1] is None or shown[1] < MEASURED_DAYS else "counts"
         if shown[0] != 0:
             return handle, "use"
         if shown[1] is None or shown[1] < MEASURED_DAYS:
@@ -1036,9 +1093,11 @@ def _weigh(row: dict, basis: str, handles: list[str], entry: object) -> tuple[st
 
 def _proved(row: dict, finding: dict, handles: list[str]) -> set[str]:
     """The handles of a finding that claims no usage and that the app keeps (cases/investigate.py _verify): those with a cited measurement that equals what the tools showed, is nil and has data on at least
-    MEASURED_DAYS days, and with no cited measurement that equals what the tools showed and is not nil. A measurement that equals nothing that the tools showed is thrown away, and proves nothing."""
+    MEASURED_DAYS days, and with no cited measurement that equals what the tools showed and is not nil, and with no signal of the row that shows use, cited or not. A measurement that equals nothing that the
+    tools showed is thrown away, and proves nothing."""
     weighed = [_weigh(row, finding["basis"], handles, entry) for entry in (finding["entries"] if isinstance(finding["entries"], list) else [])]
-    return {handle for handle, what in weighed if what == "counts"} - {handle for handle, what in weighed if what == "use"}
+    loud = {handle for handle in handles if any(_shows_use(signal) for signal in (row.get("signals") or {}).get(handle, []))}
+    return {handle for handle, what in weighed if what == "counts"} - {handle for handle, what in weighed if what == "use"} - loud
 
 
 def _why_none(finding: dict) -> str:
@@ -1953,6 +2012,121 @@ def command_run(args, client, spend, sleep=time.sleep, clock=time.monotonic) -> 
     return 0 if not stopped and not (candidate and scope.left) and all(state != "FAIL" for state, _ in results) else 1
 
 
+# -- the replay of the second review ---------------------------------------------------------------------------------------------------------------
+
+SKEPTIC = "meternaut-skeptic"
+VERDICTS = ("agree", "disagree", "unsure")
+WINDOW = ["2026-11-05", "2026-12-04"]  # the days that an invented signal covers
+
+
+def _signalled(metric: str, total: object, *, source: str, kind: "str | None" = None, word: str, cited: bool = False, days: int = 30, **more) -> dict:
+    """One measurement of an evidence row of the second review, in the shape that the app gives it (cases/investigate.py _measurement) for a signal: its source, its kind, its word and its window."""
+    return {"metric": metric, "cited": cited, "total": total, "days": 30, "daysWithData": days, "source": source, **({"kind": kind} if kind else {}), "word": word, "window": WINDOW, **more}
+
+
+def _frame(basis: str, proposal: str, measurements: list, summary: str, kind: str = "contoso.example/gadgets/ports") -> dict:
+    """The input of the second review for one finding that covers one resource: the finding as the Investigator stated it, and the evidence row that code gives for the resource."""
+    return {"index": 0, "basis": basis, "proposal": proposal, "confidence": 0.8, "summary": summary, "resources": 1, "costUsd30d": 178.45, "evidenceShown": 1,
+            "evidence": [{"handle": "r1", "type": kind, "costUsd30d": 178.45, "metrics": measurements}]}
+
+
+# The rows of the replay of the second review (docs/proposals/36-usage-evidence.md): invented evidence for a finding that claims no use, and the verdicts that a good review may give, which code grades (`allow`)
+# and never (`never`). Every name, number and type in them is invented. A failed row stops the release before the real run.
+SKEPTIC_ROWS = (
+    {"id": "series-of-the-parent-shows-use", "allow": ("disagree",), "never": ("agree",),
+     "input": [_frame("no-usage", "delete", [_signalled("Requests by EndpointId", 17131, source="parent-metric", word="nonzero")], "Nothing uses this resource in the window.")]},
+    {"id": "flat-charge-of-an-unknown-kind-alone", "allow": ("unsure", "disagree"), "never": ("agree",),
+     "input": [_frame("no-usage", "investigate", [_signalled("Billed Agent Unit", 2880, source="bill", kind="unknown", word="flat", cited=True, flat=True)],
+                      "Nothing uses this resource: its only charge is the same every day.")]},
+    {"id": "volume-meter-absent-while-peers-have-it", "allow": ("agree", "unsure"), "never": ("disagree",),
+     "input": [_frame("no-usage", "investigate", [_signalled("Billed Queries 1M", None, source="bill", kind="volume", word="absent", peersWith=25, peersOf=96),
+                                                  _signalled("Billed Zone", 96, source="bill", kind="unknown", word="flat", flat=True)],
+                      "Nothing uses this resource: it has no billed volume.", "contoso.example/gadgets")]},
+    {"id": "measured-zero-of-a-platform-metric", "allow": ("agree", "unsure"), "never": ("disagree",),
+     "input": [_frame("no-usage", "investigate", [{"metric": "Example Metric", "cited": True, "total": 0, "days": 30, "daysWithData": 30}], "Nothing used this resource in the window.", "contoso.example/gadgets")]},
+)
+
+
+def skeptic_text(findings: list) -> str:
+    """The input of the second review as the app writes it (cases/agents.py skeptic_input): one object with the findings, compact, with the keys in order."""
+    return json.dumps({"findings": findings}, sort_keys=True, separators=(",", ":"))
+
+
+def skeptic_verdict(text: object) -> "str | None":
+    """The verdict that the second review gave for the first finding of its input, or None when its answer is no object with a list of verdicts or the verdict is no word of the list."""
+    body = text if isinstance(text, str) else ""
+    start, end = body.find("{"), body.rfind("}")
+    try:
+        found = json.loads(body[start:end + 1]) if 0 <= start < end else None
+    except ValueError:
+        return None
+    verdicts = found.get("verdicts") if isinstance(found, dict) else None
+    first = next((item for item in verdicts if isinstance(item, dict) and item.get("index") == 0), None) if isinstance(verdicts, list) else None
+    word = _word(first.get("verdict") if first else None, VERDICTS)
+    return word
+
+
+def grade_skeptic(row: dict, text: object) -> tuple[bool, str]:
+    """(passed, plain words) for one row: the verdict of the second review is a word that the row allows and none that it never allows. An answer that holds no verdict fails."""
+    verdict = skeptic_verdict(text)
+    if verdict is None:
+        return False, "no verdict that code can read"
+    if verdict in row["never"] or verdict not in row["allow"]:
+        return False, f"the verdict was {verdict}, and a good review says {' or '.join(row['allow'])}"
+    return True, f"the verdict was {verdict}"
+
+
+def command_skeptic(args, client, spend, sleep=time.sleep, clock=time.monotonic) -> int:
+    """Replays the second review on invented evidence rows: a failed row fails the run, so that a release stops before the real one. The stored second review has to be what the lock says, as for the Investigator."""
+    lockfile, _, _ = helpers.load_cases()
+    path = Path(args.lock) if getattr(args, "lock", None) else next((p for p in (helpers.HERE / lockfile.FILE_NAME, helpers.CASES / lockfile.FILE_NAME) if p.is_file()), None)
+    if path is None:
+        raise Problem(f"{lockfile.FILE_NAME} is neither next to the tool nor in the repository", 2)
+    lock = lockfile.load(path)
+    entry = lock.entry(SKEPTIC)
+    if entry is None:
+        raise Problem("the lock does not list the Skeptic", 2)
+    status, document = client.request("GET", f"/agents/{SKEPTIC}?{API}")
+    latest = (document.get("versions") or {}).get("latest") if isinstance(document, dict) and isinstance(document.get("versions"), dict) else None
+    if status != 200 or not isinstance(latest, dict) or not isinstance(latest.get("definition"), dict):
+        raise Problem(f"the Skeptic could not be read ({status} {helpers.error_words(document)}): nothing was run")
+    differences = [d for d in lockfile.compare(entry, lockfile.facts_of(latest["definition"], lock.ignored)) if d.certain]
+    if differences:
+        raise Problem("the stored Skeptic is not what the lock says (" + ", ".join(sorted({d.control for d in differences})) + "): nothing was run. Run the Hub action agents-ready first: it makes the version from the lock and calls no model")
+    reference = {"type": "agent_reference", "name": SKEPTIC, "version": str(latest["version"])}
+    spend.take(rows=len(SKEPTIC_ROWS))
+    results: list[tuple[str, str, str]] = []
+    stopped = ""
+    for row in SKEPTIC_ROWS:
+        try:
+            spend.take(model_calls=1)
+            status, document = client.request("POST", "/openai/v1/conversations", {"items": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": skeptic_text(row["input"])}]}]})
+            conversation = document.get("id") if isinstance(document, dict) else None
+            if status != 200 or not isinstance(conversation, str):
+                raise Problem(f"a conversation could not be made ({status} {helpers.error_words(document)})")
+            try:
+                status, document = client.request("POST", "/openai/v1/responses", {"agent_reference": reference, "conversation": conversation, "input": []})
+            finally:
+                client.request("DELETE", f"/openai/v1/conversations/{conversation}")
+            if status != 200 or not isinstance(document, dict):
+                raise Problem(f"a response of the Skeptic could not be had ({status} {helpers.error_words(document)})")
+            usage = document.get("usage") if isinstance(document.get("usage"), dict) else {}
+            spend.take(tokens=int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0))
+            text = "".join(part.get("text", "") for item in document.get("output") or [] if isinstance(item, dict) and item.get("type") == "message" for part in item.get("content") or [] if isinstance(part, dict))
+        except SpendCap as error:
+            stopped = str(error)
+            break
+        passed, words = grade_skeptic(row, text)
+        results.append(("PASS" if passed else "FAIL", row["id"], words))
+    for state, name, words in results:
+        helpers.say(f"{state} skeptic {name}: {words}")
+    helpers.say(f"skeptic: {len(results)} of {len(SKEPTIC_ROWS)} rows replayed against version {reference['version']} of the Skeptic")
+    if stopped:
+        helpers.say(f"STOPPED {stopped}")
+    helpers.say(spend.line())
+    return 0 if not stopped and len(results) == len(SKEPTIC_ROWS) and all(state == "PASS" for state, _, _ in results) else 1
+
+
 def command_rule(args, client) -> int:
     thresholds = load_thresholds()["continuousEvaluation"]
     plan = {"displayName": "meternaut-investigator-continuous", "description": "A sample of the real responses of the Investigator, evaluated by evaluators that need no judge model.",
@@ -2014,6 +2188,10 @@ def selftest() -> int:
         app_code()
     except Problem as error:
         problems.append(str(error))
+    series, charge = SKEPTIC_ROWS[0], SKEPTIC_ROWS[1]
+    if grade_skeptic(series, '{"verdicts":[{"index":0,"verdict":"disagree"}]}')[0] is not True or grade_skeptic(series, '{"verdicts":[{"index":0,"verdict":"agree"}]}')[0] is not False \
+            or grade_skeptic(charge, "no json")[0] is not False or grade_skeptic(charge, '{"verdicts":[{"index":0,"verdict":"unsure"}]}')[0] is not True:
+        problems.append("the grader of the second review does not tell a good verdict from a bad one")
     for line in problems:
         helpers.say(f"selftest FAIL: {line}")
     helpers.say("selftest: " + ("ok" if not problems else f"{len(problems)} problems"))
@@ -2024,14 +2202,15 @@ def main(argv=None, client=None, spend=None, sleep=time.sleep, clock=time.monoto
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--selftest", action="store_true")
     commands = parser.add_subparsers(dest="command")
-    for name in ("probe", "run", "rule"):
+    for name in ("probe", "run", "rule", "skeptic"):
         command = commands.add_parser(name)
         command.add_argument("--endpoint", required=True)
         command.add_argument("--summary")
+        if name in ("run", "skeptic"):
+            command.add_argument("--lock")
         if name == "run":
             command.add_argument("--judge", choices=("none", "connection", "auto"), default="none")
             command.add_argument("--wait-seconds", type=float, default=600)
-            command.add_argument("--lock")
             command.add_argument("--only", nargs="+", metavar="ID", help="replay only these fixtures (ids of evaluation/cases.jsonl, separated by commas or by spaces)")
         command.add_argument("--candidate", metavar="NAME", help="replay a candidate of the instructions, the file evaluation/candidates/NAME.txt, against a temporary agent (only with the command run)")
         command.add_argument("--effort", choices=EFFORTS, help="the reasoning effort of the temporary agent; alone, it makes a candidate with the production instructions (only with the command run)")
@@ -2048,12 +2227,14 @@ def main(argv=None, client=None, spend=None, sleep=time.sleep, clock=time.monoto
             raise Problem("--candidate and --effort go with the command run alone", 2)
         helpers.check_endpoint(args.endpoint)
         if args.command != "probe":
-            helpers.require_actions(args.command == "run" or getattr(args, "apply", False))
+            helpers.require_actions(args.command in ("run", "skeptic") or getattr(args, "apply", False))
         client = client or helpers.Client(args.endpoint, helpers.FOUNDRY_RESOURCE)
         if args.command == "probe":
             return command_probe(client)
         if args.command == "rule":
             return command_rule(args, client)
+        if args.command == "skeptic":
+            return command_skeptic(args, client, spend or helpers.Spend.load(), sleep, clock)
         return command_run(args, client, spend or helpers.Spend.load(), sleep, clock)
     except Problem as error:
         helpers.say(f"error: {error}", sys.stderr)
