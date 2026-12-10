@@ -3,6 +3,7 @@ else about what may be changed has moved.
 
 The owner ordered it in writing ("Watch is what checks for cost savings? That must be on the root management group; watch the entire estate."). These tests hold the newest changelog entry, the
 rules and the pages to one story, and check that none of them carries an id of a real tenant, subscription or group. They call neither Azure nor GitHub."""
+import json
 import re
 import unittest
 from pathlib import Path
@@ -85,8 +86,10 @@ class TheRulesAndThePages(unittest.TestCase):
                       "Not checked: the scheduled daily run on the whole estate, unattended; Advisor, which is still read for each subscription; throttling on a much larger estate"):
             self.assertIn(words, page, words)
         calls = flat(RECORD).split("**Which call needs which grant.**")[1].split("**The calls are checked against the file.**")[0]
-        self.assertIn("21 kinds of call", calls)
-        self.assertIn("The Watch makes nineteen: the list of the subscriptions that its identity can read", calls)
+        manifest = json.loads((ROOT / "environment" / "access-requirements.json").read_text(encoding="utf-8"))
+        named = {call for grant in manifest["grants"] for call in grant.get("calls", [])} | {call for item in manifest.get("tenantReads", []) for call in item["calls"]}
+        self.assertIn(f"make the {len(named)} kinds of call that the file names", calls, "the page counts the calls that the file names")
+        self.assertIn("The Watch makes these: the list of the subscriptions that its identity can read", calls)
 
     def test_the_first_cases_page_says_that_the_watch_is_no_longer_limited_to_the_pilot_subscription(self):
         page = flat(FIRST_CASES)
