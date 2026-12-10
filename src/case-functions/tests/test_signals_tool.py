@@ -2,7 +2,6 @@
 passes the real client and its list of calls. Every kind of resource, meter, table and number in it is INVENTED."""
 import json
 import re
-import threading
 import time
 import unittest
 from urllib.parse import parse_qs, urlsplit
@@ -10,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 import support  # noqa: F401  (it puts the app on the path)
 from cases import signals
 from cases import toolbox as tb
-from test_toolbox import HOSTILE, MARKERS, NOW, SUB, Clock, ask, definition, row, toolbox
+from test_toolbox import HOSTILE, MARKERS, SUB, ask, definition, row, toolbox
 from test_toolbox_meters import BillingEstate, at, grains
 
 PARENT, CHILD = "contoso.example/gadgets", "contoso.example/gadgets/ports"

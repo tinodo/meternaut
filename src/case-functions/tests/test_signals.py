@@ -8,7 +8,7 @@ import unittest
 import support  # noqa: F401  (it puts the app on the path)
 
 from cases import brief, signals
-from cases.signals import (ABSENT, ALERTS, BILL, CAPACITY, FLAT, LOGS, NONE_FOUND, NONZERO, NO_LOGS, NOT_VISIBLE, PARENT, ROWS, SHORT, SILENT, UNKNOWN, UNREAD, VOLUME, BillLine, Signal)
+from cases.signals import (ABSENT, ALERTS, BILL, CAPACITY, FLAT, LOGS, NONE_FOUND, NONZERO, NO_LOGS, NOT_VISIBLE, PARENT, ROWS, SHORT, SILENT, UNKNOWN, UNREAD, VOLUME, BillLine)
 
 TODAY = dt.date(2026, 12, 10)
 START, END = signals.bill_window(TODAY)
