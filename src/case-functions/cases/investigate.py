@@ -34,7 +34,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Iterable, Mapping
 
-from . import activity, agents, beats, capability, decide, guards, impact, learning, patternrun, playbook, pricing, proposals, ranges, replay, restore, roles, surroundings, upkeep, wiring
+from . import activity, agents, beats, capability, decide, guards, impact, learning, patternrun, playbook, pricing, proposals, ranges, replay, restore, roles, signals, surroundings, upkeep, wiring
 from . import costs as cost_words
 from . import estimate as estimates
 from .approvals import is_fixture, is_own_part
@@ -49,7 +49,7 @@ from .memory_store import parse, stamp
 from .models import AUTOMATED, GROUP_FACT, MISSING_EVIDENCE, CaseRecord, StoreError
 from .ownership import NOT_COMPLETE, NOT_IN_WINDOW, NOT_VISIBLE, UNAVAILABLE, OwnerReader, automated_runs, owner_hints, rhythm, writer_of
 from .roles import DetectiveAnswer, RoleError, SkepticAnswer, clean_text
-from .toolbox import MAX_CALLS, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word, seen_hash, type_word
+from .toolbox import MAX_CALLS, MAX_SIGNALED, OWNER_READS, OWNER_SECONDS, SUBSCRIPTION_SECONDS, WARM_SECONDS, Resource, Toolbox, meter_word, seen_hash, type_word
 
 if TYPE_CHECKING:
     from .run import Services
@@ -65,6 +65,7 @@ MAX_GROUP_IDS = 200  # the resource ids that the case of a group keeps, for its 
 MEMBER = re.compile(r"[0-9a-f]{12}")  # the short id of a resource that the case of a group keeps (Lead.lead_id)
 MAX_ENTRIES = 720  # the entries of metric_evidence that are read: a handful for each of the handles that a finding may hold
 MAX_FACT_METRICS = 12  # the measurements that a case keeps
+SHOWS_USE_NAMES = 3  # the names of the signals that show use that a case keeps (`showsUse`), computed from everything that was recorded and before any cap
 NEAR_TOTAL = 0.05  # how close to a total of the tools, as a fraction of it, a cited number is counted as near (only a count: no number is accepted for it)
 MAX_TOTALS = 20  # the totals of one measurement that are read: the toolbox records at most as many
 SKEPTIC_METRICS = 6  # the measurements of one resource that the Skeptic sees, at most
@@ -76,6 +77,8 @@ RICH_ROWS = 1  # the findings of one call of the Skeptic are the most that all k
 RESERVE_SECONDS = 120.0  # what the Investigator leaves of its time for the checks and the Skeptic, at most
 MAX_IMPACTS = 6  # the resources of one run whose impact is checked: each check takes about a dozen reads. A resource beyond this keeps the digest of its earlier case, and the cases with the oldest digest or none go first
 SURROUNDINGS_MARGIN = 120  # the seconds of the run that the reads of the queries of a group leave for the Skeptic: with fewer left they are not read, and the digest says so
+SIGNAL_RESOURCES = 36  # the resources of the findings that are left whose signals one run reads before the Skeptic, at most (the Investigator and the beats have read the signals of others)
+SIGNAL_SECONDS = 150.0  # what those reads may take in all: a read of twelve resources has the time of a measurement (60 seconds) of its own, and none starts after this
 LOG = logging.getLogger("meternaut.investigate")
 
 # What code lets through of what the tools showed, once more: a metric name, a resource type as Azure names one, a word, and the key path of a property. Each is
@@ -341,14 +344,15 @@ def _totals(aggregate: dict) -> list[float | int | None]:
 
 def _aggregates(evidence: Mapping[str, dict], handle: str) -> dict[str, dict]:
     """The measurements that the tools showed for one handle: metric name -> its total, maximum and average (a number, or None when the measurement was absent),
-    the days that it covers and the days that had data, its unit, and every total that was recorded for it."""
+    the days that it covers and the days that had data, its unit, and every total that was recorded for it. A signal (cases/signals.py) also carries where it was read from (`source`) and, as far
+    as the record holds them, its kind, its word, its window and its peers, each checked once more (signals.carried): a platform metric of the resource has none of these."""
     metrics = _block(evidence, handle).get("metrics")
     shown: dict[str, dict] = {}
     for name, aggregate in (metrics.items() if isinstance(metrics, dict) else []):
         if isinstance(name, str) and isinstance(aggregate, dict):
             shown[name] = {"total": _number(aggregate.get("total")), "max": _number(aggregate.get("max")), "average": _number(aggregate.get("average")),
                            "days": _count(aggregate.get("days")), "daysWithData": _count(aggregate.get("days_with_data")), "unit": _word_of(aggregate.get("unit")),
-                           "totals": _totals(aggregate)}
+                           "totals": _totals(aggregate), **signals.carried(aggregate)}
     return shown
 
 
@@ -359,16 +363,32 @@ def _metrics(evidence: Mapping[str, dict], handle: str) -> dict[str, float | int
 
 def _quiet(aggregate: dict) -> bool:
     """A measured zero: every total that was recorded for the measurement is a number and nil, and a value was read on at least MEASURED_DAYS days of its window. Missing data is not zero: no
-    data, a read that failed, a metric that the type does not offer and a few days of values are none of this."""
+    data, a read that failed, a metric that the type does not offer and a few days of values are none of this. Only a platform metric, of the resource or of its parent, reports a zero: a line that
+    is missing from the bill, a row that is missing from the logs and an alert that did not fire are absences (cases/signals.py), whatever their totals and days are."""
+    if not signals.backs_no_use(aggregate.get("source")):
+        return False
     days = aggregate["daysWithData"]
     return all(total is not None and total == 0 for total in aggregate["totals"]) and days is not None and days >= MEASURED_DAYS
 
 
+def _shows_use(aggregate: dict) -> bool:
+    """Whether a measurement shows that something used the resource (cases/signals.py shows_use): a platform metric, of the resource or of its parent, with a total that is not nil among those that were
+    recorded; the bill only when the quantity is a volume; the alert history when the rule fired; and never the logs. A charge for capacity or for an unknown unit shows nothing of use."""
+    return signals.shows_use(aggregate.get("source"), aggregate.get("kind"), aggregate["totals"])
+
+
+def _loud(recorded: Mapping[str, dict]) -> list[str]:
+    """The names of the signals that the tools recorded for a resource and that show use, whether or not the agent cited them: an agent that leaves a number out of
+    its citations must not be able to hide it. A platform metric of the resource itself is not among them: for that one the claim is judged on what was cited, as it always was."""
+    return [name for name, aggregate in sorted(recorded.items()) if aggregate.get("source") and _shows_use(aggregate)]
+
+
 def _zero_only(cited: Mapping, recorded: Mapping[str, dict]) -> bool:
     """Whether the measurements that a finding cited for one resource show that nothing used it: one of them is a measured zero (_quiet) and none of them shows anything. A measured zero does not
-    outweigh a measurement of the same resource that shows use, whatever the basis of the finding is."""
+    outweigh a measurement of the same resource that shows use, whatever the basis of the finding is, and a signal that shows use and that the tools recorded for the resource outweighs it whether or
+    not the finding cited it."""
     shown = [aggregate for name, aggregate in recorded.items() if name in cited]
-    return any(_quiet(aggregate) for aggregate in shown) and not any(_nonzero(aggregate) for aggregate in shown)
+    return any(_quiet(aggregate) for aggregate in shown) and not any(_shows_use(aggregate) for aggregate in shown) and not _loud(recorded)
 
 
 def _properties(evidence: Mapping[str, dict], handle: str) -> dict[str, bool | int | float | str]:
@@ -471,7 +491,8 @@ def _verify(finding: Finding, handles: list[str], entries: object, toolbox: Tool
     An entry of metric_evidence counts when its total is one of the totals that the tools recorded for that handle and metric; the number that is kept is the tools'.
     A claim of no usage is proved by such an entry only when every total that was recorded for the metric is nil and a value was read on at least MEASURED_DAYS days (_quiet): a short
     measurement that shows nil does not cancel a longer one that showed something, and no data, a failed read or a few days prove nothing. A resource with a cited measurement that shows
-    something, or with none that proves it, leaves a finding of no usage."""
+    something, or with none that proves it, leaves a finding of no usage. Only a platform metric, of the resource or of its parent, can prove it (_quiet). A signal that shows use (_shows_use: the bill
+    for a volume, the alert history for a rule that fired, a platform metric of the parent) takes the resource out of such a finding whether or not the agent cited it (_loud)."""
     known: list[str] = []
     for handle in handles:
         if handle not in toolbox.handles:
@@ -502,18 +523,22 @@ def _verify(finding: Finding, handles: list[str], entries: object, toolbox: Tool
             finding.differs[_differs(said, shown)] += 1  # not a number, or one that none of the totals that the tools returned for the metric equals
             continue  # an entry that is not a number of the tools is thrown away, and an absent measurement proves nothing
         if finding.basis == "no-usage":
-            numbers = [t for t in shown["totals"] if t is not None]
-            if any(t != 0 for t in numbers):
+            if _shows_use(shown):
                 finding.shows_use += 1
                 contradicted.add(handle)
                 continue
             if not _quiet(shown):
-                finding.too_brief += 1
-                continue  # a measurement that was absent at some time, or that has values on too few days, proves nothing
+                if signals.backs_no_use(shown.get("source")):
+                    finding.too_brief += 1  # a platform metric that was absent at some time, or that has values on too few days, proves nothing
+                continue  # any other source (a bill, logs, an alert history) never backs a claim of no use, whatever it shows
         if len(cited[handle]) < MAX_FACT_METRICS:
             cited[handle][metric] = total
     finding.no_entry = sum(1 for handle in known if handle not in finding.listed)  # the resources that the finding lists and that it gave no measurement for
     if finding.basis == "no-usage":
+        for handle in known:
+            if handle not in contradicted and _loud(recorded[handle]):
+                finding.shows_use += 1  # a signal that shows use takes the resource out of the finding whether or not the agent cited it
+                contradicted.add(handle)
         kept = [handle for handle in known if cited[handle] and handle not in contradicted]
         finding.unproven = len(known) - len(kept)
         known = kept
@@ -593,10 +618,17 @@ def _rule_fits(finding: Finding, toolbox: Toolbox) -> None:
             if name is None:
                 finding.rule, finding.rule_note = None, "its rule was dropped: a measurement that it names was not shown by the tools"
                 return
+            if any(recorded[handle].get(name, {}).get("source") in signals.RULE_BLOCKED for handle in handles):
+                finding.rule, finding.rule_note = None, "its rule was dropped: a measurement that it names is a signal of the bill, the logs or the alert history, which a rule does not compare"
+                return
             condition = {**condition, "name": name}
         named.append(condition)
+    guarded = playbook.guarded(named)
+    if len(guarded) > playbook.MAX_CONDITIONS:
+        finding.rule, finding.rule_note = None, "its rule was dropped: it cannot also hold the days with values that a measured zero needs"
+        return
     for handle in handles:
-        held = playbook.fits(named, lambda condition, handle=handle: _stated(toolbox.evidence, handle, condition))
+        held = playbook.fits(guarded, lambda condition, handle=handle: _stated(toolbox.evidence, handle, condition))
         if held is not True:
             finding.rule, finding.rule_note = None, ("its rule was dropped: a resource of the finding does not meet it" if held is False
                                                      else "its rule was dropped: the tools did not show every value that it compares for each resource of the finding")
@@ -668,7 +700,8 @@ def _replay(s: "Services", toolbox: Toolbox, note: Callable[[str], None], load: 
         return 0
     now = stamp(s.clock())
     settings = ex.approvals.settings
-    changed = (replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS, getattr(toolbox, "hold_facts", None))
+    changed = (replay.run(toolbox, list(patterns.values()), now, lambda resource: is_fixture(resource, settings), load, MAX_REPLAYED, MAX_LOADS, getattr(toolbox, "hold_facts", None),
+                          getattr(toolbox, "hold_series", None))
                if patterns and left >= REPLAY_SECONDS else [])
     written = {pattern.pattern_id: pattern for pattern in changed}
     for ident in pushed:
@@ -699,7 +732,9 @@ def _apply_patterns(s: "Services", toolbox: Toolbox, findings: list[Finding], ta
     now, made = stamp(s.clock()), 0
     reader = getattr(toolbox, "hold_facts", None)
     facts = (lambda kind: reader(kind) if deadline is None or deadline - s.monotonic() >= REPLAY_SECONDS else 0) if reader is not None else None
-    for applied in patternrun.run(toolbox, stored, facts):
+    series_reader = getattr(toolbox, "hold_series", None)
+    series = (lambda kind: series_reader(kind) if deadline is None or deadline - s.monotonic() >= REPLAY_SECONDS else 0) if series_reader is not None else None
+    for applied in patternrun.run(toolbox, stored, facts, series):
         finding, handles, entries = parse_finding(len(findings) + 1, applied.raw)
         finding.beat, finding.settled, finding.pattern = 0, True, applied.pattern.pattern_id
         if finding.reason is None:
@@ -931,29 +966,41 @@ def _settle(finding: Finding, marked: set[str]) -> int:
 
 # -- what the Skeptic is given -----------------------------------------------------------------------------------------------------------------------
 
-def _nonzero(aggregate: dict) -> bool:
-    """A measurement with a total that is not nil among the totals that the tools recorded for it: what can contradict a claim of no usage."""
-    return any(total != 0 for total in aggregate["totals"] if total is not None)
+def _attention(aggregate: dict) -> int:
+    """How the rows of a resource order a measurement that does not show use: 0 for a measured zero or an absence, the words that a review needs most (cases/signals.py), 1 for any other."""
+    word = aggregate.get("word") or signals.word_of(None, aggregate["total"], aggregate["daysWithData"] or 0)
+    return 0 if word in (signals.SILENT, signals.ABSENT) else 1
 
 
 def _measurement(name: str, aggregate: dict, cited: bool, fields: tuple[str, ...]) -> dict:
     """One measurement of a row: its name, whether the agent cited it, the fields of `fields` that the tools had (the total always, a null when it was absent), and
-    the totals that were recorded for it when there are several (at most MAX_TOTALS are shown)."""
+    the totals that were recorded for it when there are several (at most MAX_TOTALS are shown). A signal (cases/signals.py) also says where it was read from (`source`), what its unit measures
+    (`kind`), its word and, for the bill, how many of the resources of its type have it (`peersWith` of `peersOf`); the richest rows say the days that it covers (`window`)."""
     row: dict = {"metric": name, "cited": cited}
     for key in fields:
         if aggregate[key] is not None or key == "total":
             row[key] = aggregate[key]
     if len(aggregate["totals"]) > 1:
         row["totals"] = aggregate["totals"][:MAX_TOTALS]
+    if aggregate.get("source"):
+        for key in ("source", "kind", "word"):
+            if key in aggregate:
+                row[key] = aggregate[key]
+        if aggregate.get("flat"):
+            row["flat"] = True
+        if "peers_with" in aggregate and "peers_of" in aggregate:
+            row["peersWith"], row["peersOf"] = aggregate["peers_with"], aggregate["peers_of"]
+        if "max" in fields and "start" in aggregate and "end" in aggregate:
+            row["window"] = [aggregate["start"], aggregate["end"]]
     return row
 
 
 def _row(item: Item, toolbox: Toolbox, count: int, fields: tuple[str, ...], sku: bool, properties: bool) -> dict:
     """The evidence row of one resource: its handle, its type as Azure names it, its cost, and at most `count` of the measurements that the tools showed for it,
-    those with a total that is not nil first (what may contradict the claim), then the cited ones, then the others by name. A SKU and typed properties are added
+    those that show use first (what may contradict the claim: _shows_use), then the cited ones, then a measured zero or an absence, then the others by name. A SKU and typed properties are added
     when `sku` and `properties` say so. No name, no tag, no text of the estate."""
     shown = _aggregates(toolbox.evidence, item.handle)
-    names = sorted((n for n in shown if METRIC_NAME.fullmatch(n)), key=lambda n: (not _nonzero(shown[n]), n not in item.metrics, n))[:count]
+    names = sorted((n for n in shown if METRIC_NAME.fullmatch(n)), key=lambda n: (not _shows_use(shown[n]), n not in item.metrics, _attention(shown[n]), n))[:count]
     block = _block(toolbox.evidence, item.handle)
     kind = block["type"] if isinstance(block.get("type"), str) else toolbox.handles[item.handle].resource_type
     row: dict = {"handle": item.handle, "type": kind if len(kind) <= 120 and RESOURCE_TYPE.fullmatch(kind) else "other", "costUsd30d": item.lead.cost_usd_30d,
@@ -1039,6 +1086,12 @@ def _facts(finding: Finding, metrics: dict[str, float], cost: float | None, reco
         facts["metricDays"] = days
     if seen:
         facts["metricDaysWithData"] = seen  # the days of the window that had a value: a measured zero needs MEASURED_DAYS of them (brief.measured_zero)
+    sourced = {name: {key: shown[name][key] for key in ("source", "kind", "word") if key in shown[name]} for name in metrics if name in shown and shown[name].get("source")}
+    if sourced:
+        facts["metricSources"] = sourced  # where each kept signal was read from, what its unit measures and its word (cases/signals.py); a platform metric of the resource has none
+    loud = _loud(shown)[:SHOWS_USE_NAMES]
+    if loud:
+        facts["showsUse"] = loud  # the signals that show use, from everything that the tools recorded for the resource and before any cap: a case that holds them is not put forward as a deletion (cases/brief.py)
     if finding.asked:
         facts["asked"] = finding.asked
     if listed is not None and listed >= len(metrics):
@@ -1489,6 +1542,12 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
 
     # 1b. The patterns that are in use run as code over what the beats measured (cases/patternrun.py): a finding for each, made as the Investigator's are and judged by no AI.
     raw_total += _safely(note, "applying the patterns that are in use", _apply_patterns, s, toolbox, findings, taken, holders, note, deadline)
+    # 1c. The signals of the resources that the findings still hold (cases/signals.py): what the bill, the logs, the alert history and the metrics of the parent show of each, read by code with fixed reads, so
+    # that the checks below, the Skeptic and the cases have them. A signal that shows use takes a resource out of a finding of no usage whether or not the Investigator cited it. A fault of it costs this run nothing.
+    try:
+        _read_signals(s, toolbox, findings, note, deadline)
+    except Exception as error:  # noqa: BLE001 (the signals never stop the investigation)
+        note(f"the signals of the resources of the findings could not be read ({type(error).__name__}: {clean_text(error, 80)})")
     # 2. Then the recheck and the guards hold every resource of the findings of all the beats.
     locks: dict[str, list[str] | None] = {}
     room = MAX_CASES
@@ -1765,6 +1824,51 @@ def _impact_of(s: "Services", out: Investigation, lead: Lead) -> dict | None:
         s.history.emit("run.note", note=clean_text(s.redact(text), 300))
     out.impact_reader.notes.clear()
     return found
+
+
+def _contradicted_by_signals(finding: Finding, toolbox: Toolbox) -> None:
+    """After the signals of a run's findings were read (cases/signals.py): a finding of no usage gives up every resource for which a signal that shows use was recorded (_loud), whether or not the agent
+    cited it, and a finding that is left with none is dropped. The count is the one of a cited measurement that shows use (`shows_use`), and the resource counts as unproven."""
+    if finding.reason is not None or finding.basis != "no-usage":
+        return
+    loud = [handle for handle in finding.handles if _loud(_aggregates(toolbox.evidence, handle))]
+    if not loud:
+        return
+    finding.handles = [handle for handle in finding.handles if handle not in loud]
+    for handle in loud:
+        finding.cited.pop(handle, None)
+    finding.shows_use += len(loud)
+    finding.unproven += len(loud)
+    if not finding.handles:
+        finding.reason = _why_none(finding)
+
+
+def _read_signals(s: "Services", toolbox: Toolbox, findings: list[Finding], note: Callable[[str], None], deadline: float) -> int:
+    """Reads the signals (cases/signals.py) of the resources of the findings that are left, in the order that the findings take the places of the cases, SIGNAL_RESOURCES of them at most and MAX_SIGNALED at a
+    time, while at least SURROUNDINGS_MARGIN seconds of the run are left for the Skeptic and SIGNAL_SECONDS have not passed. What is read is recorded as evidence like the answer of the tool, so that the
+    guards, the rows of the Skeptic and the cases hold it; a signal that shows use then takes its resource out of a finding of no usage, and a finding to delete that has one is asked about instead
+    (`_hold_delete`). It changes nothing else, and reads nothing for a toolbox that has no signals. Returns how many resources it read."""
+    reader = getattr(toolbox, "hold_signals", None)
+    if reader is None:
+        return 0
+    handles = list(dict.fromkeys(handle for finding in sorted(findings, key=_place_order) if finding.reason is None for handle in finding.handles))
+    wanted, began, read = handles[:SIGNAL_RESOURCES], s.monotonic(), 0
+    said: dict[str, None] = {}
+    for place in range(0, len(wanted), MAX_SIGNALED):
+        if deadline - s.monotonic() < SURROUNDINGS_MARGIN or s.monotonic() - began > SIGNAL_SECONDS:
+            said[f"the signals of {len(wanted) - place} resources of the findings were not read: the time for it was used up"] = None
+            break
+        got, words = reader(wanted[place:place + MAX_SIGNALED])
+        read += got
+        said.update(dict.fromkeys(words))
+    if len(handles) > len(wanted):
+        said[f"the signals of {len(handles) - len(wanted)} more resources of the findings were not read: a run reads {SIGNAL_RESOURCES} at most"] = None
+    for text in list(said)[:4]:
+        note(f"signals: {text}")
+    for finding in findings:
+        _contradicted_by_signals(finding, toolbox)
+        _hold_delete(finding, toolbox)
+    return read
 
 
 def _surroundings(s: "Services", out: Investigation, findings: list[Finding], note: Callable[[str], None], deadline: float) -> int:

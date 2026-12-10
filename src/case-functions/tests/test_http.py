@@ -67,16 +67,16 @@ class TheList(unittest.TestCase):
 
     def test_the_watch_without_a_foundry_project_makes_the_reads_of_azure_and_the_one_read_of_the_price_list_and_nothing_else(self):
         plain = http.allowed_calls()
-        self.assertEqual(len(plain), 28, "nineteen, the four reads of the capability profile (cases/capability.py), the read of the display name of one subscription, the two lists of the impact check "
+        self.assertEqual(len(plain), 30, "nineteen, the four reads of the capability profile (cases/capability.py), the read of the display name of one subscription, the two lists of the impact check "
                                          "(cases/impact.py: the DNS zone groups of a private endpoint and the address records of a private DNS zone), the one read of a provider, which lists the property paths "
-                                         "of its resource types (cases/arm.py, provider_paths), and the public price list (cases/prices.py)")
-        self.assertEqual(sorted(method for method, _ in plain), ["GET"] * 25 + ["POST"] * 3)
+                                         "of its resource types (cases/arm.py, provider_paths), the public price list (cases/prices.py), and the two reads of the signals (cases/signals.py: the categories of "
+                                         "the logs of a resource and the query of its logs)")
+        self.assertEqual(sorted(method for method, _ in plain), ["GET"] * 26 + ["POST"] * 4)
         self.assertEqual([call for call in plain if re.match(r"https://prices\.azure\.com/", call[1].pattern.replace("\\", ""))], [http.PRICE_CALL], "the one call to the price list, once")
         for method, pattern in [call for call in plain if call != http.PRICE_CALL]:
-            self.assertTrue(pattern.pattern.startswith(re.escape("https://management.azure.com")) or pattern.pattern.startswith(re.escape("https://api.loganalytics.azure.com/v1/workspaces/")),
-                            pattern.pattern)
+            self.assertTrue(pattern.pattern.startswith(re.escape("https://management.azure.com")) or pattern.pattern.startswith(re.escape("https://api.loganalytics.azure.com/v1")), pattern.pattern)
             if pattern.pattern.startswith(re.escape("https://api.loganalytics.azure.com")):
-                self.assertEqual((method, pattern.pattern.endswith("/query")), ("POST", True), "the one call to the Logs query API asks a question and is on one host")
+                self.assertEqual((method, pattern.pattern.endswith("/query")), ("POST", True), "the two calls to the Logs query API ask a question and are on one host")
         c = http.Client(plain, Redactor(), transport=Script(ok()), sleep=lambda s: None)
         for method, url in (("POST", CHAT), ("POST", DIRECT_CHAT), ("POST", DIRECT_RESOURCE_CHAT), ("POST", "https://management.azure.com/subscriptions/" + SUBSCRIPTION +
                                                                         "/resourceGroups/rg/providers/Microsoft.ApiManagement/service/x/subscriptions/y/listSecrets")):

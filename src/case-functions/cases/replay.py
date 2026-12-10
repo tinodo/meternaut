@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Callable, Mapping
 
-from . import playbook
+from . import playbook, signals
 from .models import PatternRecord
 
 _KEYS = {"total": "total", "max": "max", "average": "average", "daysWithData": "days_with_data"}  # a statistic of a condition -> the key that the toolbox records it under
@@ -23,6 +23,8 @@ def value_of(condition: Mapping, properties: Mapping, metrics: Mapping) -> objec
     if condition["on"] == "fact":
         return properties.get(playbook.FACT_PREFIX + condition["name"])
     found = metrics.get(condition["name"])
+    if isinstance(found, dict) and found.get("source") in signals.RULE_BLOCKED:
+        return None  # a signal of the bill, the logs or the alert history is evidence for a reader and never what a rule compares
     return found.get(_KEYS[condition["stat"]]) if isinstance(found, dict) and found.get("days") == condition["days"] else None
 
 
@@ -40,15 +42,18 @@ def advised(evidence: object) -> bool:
 
 
 def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Callable[[object], bool] | None, load: Callable[[str], None] | None, limit: int, loads: int,
-        facts: Callable[[str], object] | None = None) -> list[PatternRecord]:
+        facts: Callable[[str], object] | None = None, series: Callable[[str], object] | None = None) -> list[PatternRecord]:
     """The patterns of `patterns` (at most `limit`) that were tried, as they are after a replay over the resources that the toolbox holds of their kinds. One that some resource could be counted for has the counts of
     this replay (`playbook.replayed`); one that none could be counted for keeps its counts and has the day of the attempt (`playbook.attempted`), so that it does not go first in every run and keep the others out.
     `planted` says of a resource whether it is planted waste. `load` reads a kind that is not held, once for each kind and for at most `loads` kinds, and only for a pattern that compares a property or a fact: a
     measurement is known only for a resource that a tool showed, and what a read for the replay shows has no handle. `facts` reads the facts of the resources of a kind (cases/surroundings.py) for a pattern that
-    compares one, once for each kind and for at most `loads` kinds: a resource that has none is left out of both counts. A pattern whose stored conditions are not valid is left out."""
+    compares one, once for each kind and for at most `loads` kinds: a resource that has none is left out of both counts. `series` does the same for a pattern that compares a series of the metrics of a parent
+    (cases/signals.py): it reads the signals of the resources of the kind that a tool showed and that have none. A condition on a zero is held to the days that a measured zero needs (`playbook.guarded`). A pattern whose
+    stored conditions are not valid is left out."""
     changed: list[PatternRecord] = []
     tried: set[str] = set()
     known: set[str] = set()
+    reached: set[str] = set()
     for pattern in _order(toolbox, [p for p in patterns if playbook.valid(p) is not None])[:limit]:
         conditions = playbook.valid(pattern) or ()
         rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
@@ -66,11 +71,19 @@ def run(toolbox: object, patterns: list[PatternRecord], now: str, planted: Calla
             except Exception:  # noqa: BLE001 (the same: no fact leaves the pattern with the attempt only)
                 pass
             rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
+        if rows and series is not None and pattern.kind not in reached and len(reached) < loads and any(condition["on"] == "metric" and signals.is_series_name(condition["name"]) for condition in conditions):
+            reached.add(pattern.kind)
+            try:
+                series(pattern.kind)
+            except Exception:  # noqa: BLE001 (the same: a resource with no series is left out of both counts)
+                pass
+            rows = toolbox.held(pattern.kind)  # type: ignore[attr-defined]
+        guarded = playbook.guarded(conditions)
         seen = fits = planted_seen = planted_fits = advised_fits = 0
         for resource, properties, handle in rows:
             evidence = (toolbox.evidence.get(handle) or {}) if handle else {}  # type: ignore[attr-defined]
             metrics = evidence.get("metrics", {})
-            held = playbook.fits(conditions, lambda condition: value_of(condition, properties, metrics if isinstance(metrics, dict) else {}))
+            held = playbook.fits(guarded, lambda condition: value_of(condition, properties, metrics if isinstance(metrics, dict) else {}))
             if held is None:
                 continue
             seen += 1

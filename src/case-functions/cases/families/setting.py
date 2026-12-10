@@ -258,12 +258,20 @@ def read_total(env: Env, located: Located, name: str, days: int) -> float:
 
 def cited(facts: object) -> list[dict]:
     """The measurements that the case cites, as typed values (name, total, days, and the unit and the days that had a value when the finding holds them), at most three: the ones that Azure Monitor can be
-    asked for again by name. The plan keeps them so that its words say a measurement as the page does."""
+    asked for again by name, which are the platform metrics of the resource itself. A signal of another source (cases/signals.py: the bill, the logs, the alert history, the metrics of a parent) is
+    evidence that stays in the facts and on the page, and is not read again by a name that only a metric of the resource has. The plan keeps them so that its words say a measurement as the page does."""
     facts = facts if isinstance(facts, dict) else {}
-    metrics, days, units, seen = (facts.get(key) if isinstance(facts.get(key), dict) else {} for key in ("metrics", "metricDays", "metricUnits", "metricDaysWithData"))
-    rows = [{"name": name, "total": total, "days": days[name], "unit": units.get(name), "daysWithData": seen.get(name)} for name, total in metrics.items() if name in days]
+    metrics, days, units, seen, sources = (facts.get(key) if isinstance(facts.get(key), dict) else {} for key in ("metrics", "metricDays", "metricUnits", "metricDaysWithData", "metricSources"))
+    rows = [{"name": name, "total": total, "days": days[name], "unit": units.get(name), "daysWithData": seen.get(name)} for name, total in metrics.items() if name in days and name not in sources]
     return [{"name": m.name, "total": m.total, "days": m.days, **({"unit": m.unit} if m.unit else {}), **({"daysWithData": m.seen} if m.seen is not None else {})}
             for m in words.measures({"measured": rows})]
+
+
+def rests_on_signals_only(facts: object) -> bool:
+    """Whether the measurements that a case cites are all signals of another source than a platform metric of the resource (`metricSources` names them): nothing that the plan could read again by name."""
+    facts = facts if isinstance(facts, dict) else {}
+    metrics, sources = (facts.get(key) if isinstance(facts.get(key), dict) else {} for key in ("metrics", "metricSources"))
+    return bool(metrics) and all(name in sources for name in metrics)
 
 
 class ChangeSetting(Family):
@@ -342,6 +350,8 @@ class ChangeSetting(Family):
         stopped = judge(resource, aims)
         if stopped is not None:
             raise Cannot(stopped[0])
+        if rests_on_signals_only(getattr(lead, "facts", {})):
+            raise Cannot("unsupported", "the measurements that the request rests on cannot be read again by name just before a change")
         target = {"set": [{"path": find(resource, path)[2], "from": now, "to": to} for path, now, to in aims],  # type: ignore[index]
                   "apiVersion": api, "location": clean_text(str(resource.get("location") or ""), 40)}
         group, name = clean_text(getattr(lead, "resource_group"), 90), clean_text(getattr(lead, "name"), 120)

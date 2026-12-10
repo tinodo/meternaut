@@ -98,7 +98,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, TypeVar
 
-from . import capability, deeper, dossier, impact, library, prices, ranges, surroundings
+from . import capability, deeper, dossier, impact, library, prices, ranges, signals, surroundings
 from . import metrics as mx
 from . import neighbors as nb
 from . import ownership
@@ -180,6 +180,10 @@ OWNER_READS = 24  # the Activity Logs that the tools read in one beat: a picture
 OWNER_SECONDS = 150.0  # and the seconds that those reads may take in one beat, added up over the reads that run at the same time (ownership.OwnerReader), and not the time between them: five reads were measured at 31 seconds (6.2 each, one picture), so at 150 the 24 reads bind first and the seconds bind only when the log is slower than 6.25 seconds a read (it was 30, used up by the first picture of a beat)
 HISTORY_COLUMNS = ("handle", "age_days", "created_by", "changed_days", "changed_by", "written_14d")
 MAX_SURROUNDED = 24  # the resources that one call of `surroundings` reads: what refers to each is one query of Resource Graph, and the table of 24 is well under the cap of an answer
+MAX_SIGNALED = 12  # the resources that one call of `signals` reads: each is one read of the bill, up to three of its logs and up to eight of its parent's metrics, inside the time of the call
+LOG_SLOTS = 4  # the reads of the Logs query API that run at the same time in a run: the limit of the API is about five for one identity, and the Watch shares it
+PEER_COHORT = 1000  # the most resources of one type whose bill is read for the peers of a signal: a type that has more says that its peers are not known
+PARENT_TOP = 50  # the values of one dimension that a read of a parent's metric returns: when it returns as many, the series that name a part may be left out, and the answer says so
 FACT_LOADS = 24  # the resources of one type that code reads the facts of for a pattern that compares one (`Toolbox.hold_facts`)
 AGES = ("// meternaut:ages\nresources\n| where id in~ ({ids})\n| project id, sd = systemData, made = coalesce(tostring(properties.timeCreated), tostring(properties.creationTime), "
         "tostring(properties.createdTime), tostring(properties.creationDate), tostring(properties.CreationDate), tostring(properties.createdDate), tostring(properties.dateCreated), "
@@ -642,6 +646,22 @@ class _Space:
     listing: str  # the same, for the list of tables
 
 
+@dataclass
+class _Signaled:
+    """What the reads of the signals of one resource gave: its signals (`items`), in the order that an answer shows them; the logs it was read for (None when they were not read); a word for each source that gave
+    no signal or that was read in part (`bill`, `logs`, `parent`: unread, unavailable, none-found, no-metrics or not visible with this access); how many platform metrics its type offers (None when that could
+    not be read); the first day of its bill window when that starts after the window of the others (the resource was made later); and whether the peers of its bill are known (None for a type that has no peers)."""
+
+    items: list = field(default_factory=list)
+    logs: "signals.LogsRead | None" = None
+    words: dict = field(default_factory=dict)
+    metrics: "int | None" = None
+    since: "str | None" = None
+    peers: "str | None" = None
+    left: int = 0  # the reads of its parent's metrics that were not made: a grain finer than a request holds, more than the cap, or a read that failed
+    cut: bool = False  # a read of its parent's metric returned as many values as it asks for, so that the series of this resource may be among those left out
+
+
 @dataclass(frozen=True)
 class Param:
     """One argument of a tool. The same declaration gives the JSON schema that the agent reads and the check that a call must pass."""
@@ -893,6 +913,14 @@ TOOLS = {tool.name: tool for tool in (
          "in the 90 days of the log, and the counts that its type has of its own. A fact that could not be read is null: it is not zero and not false. unchecked lists in words what was not read, and unread "
          "the handles that were not read in time. A fact can be named as a condition of a rule, as its column is named here. It says nothing about what a fact means.",
          (Param("handles", "handles", "Handles of 1 to 24 resources that earlier answers showed.", required=True, high=MAX_SURROUNDED),)),
+    Tool("signals",
+         "Shows what was billed for each of 1 to 12 resources (handles), what its own logs hold, how often its alert rule fired and what the metrics of the resource that keeps it show of it, as a table for each "
+         "type (cols; the first column is the handle). A row is a signal: name, source (bill, logs, alerts, parent-metric), kind (volume: a count or an amount of data; capacity: a charge for existing or for size; "
+         "unknown), unit, total, min, max, avg, observed days, word and flat. The word is nonzero, flat (the same on every observed day), silent (a platform metric of 0 on at least "
+         f"{signals.MEASURED_DAYS} days), short (of 0 on fewer), absent (the source reports nothing for it: not a zero) or unread. For the bill, peers_with of peers_of resources of the type have it. "
+         "resources says how its logs, bill and parent were read and what the platform offers for it; windows the days covered; unchecked and unread what was not read. "
+         "It shows no name, tag or text and says nothing about what a signal means.",
+         (Param("handles", "handles", "Handles of 1 to 12 resources that earlier answers showed.", required=True, high=MAX_SIGNALED),)),
     Tool("recall_knowledge",
          "Shows what Microsoft's public documentation was read to say about one resource type, as claims that code checked: for each its kind (from a fixed list), the day it was read, the "
          "address of the page and a quote of at most 200 characters that code found on that page. Only claims that are still current are shown, not_shown counts the others, and studied "
@@ -907,11 +935,11 @@ PLACEHOLDER_PRICE = f"p{HANDLE_LIMIT}"
 
 
 def result_cap(name: object) -> int:
-    """The most characters that the answer of a tool may have: MAX_RESULT_CHARS; MEASURE_RESULT_CHARS for `measure` and `metric_summary`, which answer for a whole type; and for `profile`, which
+    """The most characters that the answer of a tool may have: MAX_RESULT_CHARS; MEASURE_RESULT_CHARS for `measure`, `metric_summary` and `signals`, which answer for a whole type or for twelve resources; and for `profile`, which
     answers for up to dossier.MAX_HANDLES resources, what a profile of that many may take."""
     if name == "profile":
         return dossier.MAX_HANDLES * dossier.PER_HANDLE
-    return MEASURE_RESULT_CHARS if name in ("measure", "metric_summary") else MAX_RESULT_CHARS
+    return MEASURE_RESULT_CHARS if name in ("measure", "metric_summary", "signals") else MAX_RESULT_CHARS
 
 
 def _page(answer: dict, rows: list, offset: int, total: int) -> None:
@@ -1077,7 +1105,7 @@ class Toolbox:
         self._listed_seconds = 0.0  # what the call that is running has spent on reading lists (they have a time of their own: LIST_SECONDS)
         self._pending: dict[str, list[_Entry]] = {}  # namespace -> the entries that were typed without its list, which a later read of the list types again
         self._pending_count = 0
-
+        self._log_slots = threading.BoundedSemaphore(LOG_SLOTS)  # the reads of the logs of a resource that run at the same time (`_read_logs`)
     @property
     def specs(self) -> tuple[FunctionTool, ...]:
         """The function tools that the agent is defined with."""
@@ -3361,6 +3389,319 @@ class Toolbox:
             if rows:
                 tables.append({"type": kind, "cols": ["handle", *columns], "rows": rows})
         return {"tables": tables, **({"unread": unread} if unread else {}), "unchecked": [text[:160] for text in dict.fromkeys(unchecked)][:8]}
+
+    # -- signals: what shows that a resource is used (cases/signals.py, docs/proposals/36-usage-evidence.md) ----------------------------------------------------------------
+    @staticmethod
+    def _listed_or_none(read: "Callable[[], list]") -> list:
+        """The list that a read gives, or an empty list when the platform answers that there is none to give (HTTP 400 or 404: a type that takes no diagnostic setting, or a resource that is gone)."""
+        try:
+            return read()
+        except HttpError as error:
+            if error.status in (400, 404):
+                return []
+            raise
+
+    @staticmethod
+    def _span(first: dt.date, last: dt.date) -> tuple[dt.datetime, dt.datetime]:
+        """The time from the start of `first` to the end of `last`, in UTC."""
+        midnight = dt.time(0, 0)
+        return dt.datetime.combine(first, midnight, tzinfo=dt.timezone.utc), dt.datetime.combine(last + dt.timedelta(days=1), midnight, tzinfo=dt.timezone.utc)
+
+    def _read_logs(self, entry: _Entry, first: dt.date, last: dt.date, late: Callable[[], bool]) -> "signals.LogsRead":
+        """The logs of one resource: what its diagnostic settings and their categories say and, when a setting sends logs to a workspace, the rows of the resource there by table and by day and the rows of its
+        diagnostic table by operation (two reads at most, and at most LOG_SLOTS reads of this kind at the same time in the run). A refusal of the access is `not-visible` and any other failure `unread`."""
+        resource_id = entry.resource.resource_id
+        try:
+            settings = self._listed_or_none(lambda: self.arm.diagnostic_settings(resource_id))
+            categories = self._listed_or_none(lambda: self.arm.diagnostic_categories(resource_id))
+        except READ_ERRORS as error:
+            return signals.LogsRead(signals.NOT_VISIBLE if getattr(error, "status", None) in (401, 403) else signals.UNREAD, [], None, None, None, None, 0)
+        offered, (on, workspaces) = signals.log_categories(categories), signals.log_settings(settings)
+        if offered == 0 or not workspaces:
+            return signals.logs_read(offered, on, workspaces, None, None, first, last)
+        begin, end = self._span(first, last)
+        if late():
+            raise TimeUp()
+        try:
+            with self._log_slots:
+                answer = self.arm.resource_logs(resource_id, signals.LOG_TABLES, begin, end, timeout=QUERY_SECONDS)
+        except READ_ERRORS as error:
+            return signals.logs_read(offered, on, workspaces, None, None, first, last, refused=getattr(error, "status", None) in (401, 403))
+        operations = None
+        if signals.has_diagnostics(answer[0]) and not late():
+            try:
+                with self._log_slots:
+                    operations = self.arm.resource_logs(resource_id, signals.LOG_OPERATIONS, begin, end, timeout=QUERY_SECONDS)[0]
+            except READ_ERRORS:
+                operations = None  # the table's rows are still shown; the list of its operations is not
+        return signals.logs_read(offered, on, workspaces, answer, operations, first, last)
+
+    def _read_parent(self, parent_id: str, first: dt.date, last: dt.date, late: Callable[[], bool]) -> dict:
+        """The metrics of one resource that keeps others below it, split by the dimensions that may name them (signals.parent_reads): one read of the definitions, then one read for each metric and dimension that
+        code chose, each in one request. A read that fails is counted and never a zero. Returns the series of each read, how many reads were left out or failed, and whether a read returned as many values as it asks for."""
+        offered = []
+        for definition in self.arm.metric_definitions(parent_id):
+            name = definition.get("name")
+            word, plan = metric_word(name.get("value") if isinstance(name, dict) else None), mx.plan_of(definition)
+            dimensions = [token_word(item.get("value"), 41) for item in definition.get("dimensions") or [] if isinstance(item, dict)]
+            if word is not None and plan is not None:
+                offered.append((word, plan, [item for item in dimensions if item]))
+        chosen, left = signals.parent_reads(offered)
+        begin, end = self._span(first, last)
+        reads, failed, cut = [], 0, False
+        for metric, dimension, plan in chosen:
+            if late():
+                raise TimeUp()
+            try:
+                unit, series = self.arm.metrics_split(parent_id, metric, dimension, begin, end, top=PARENT_TOP, plan=plan)
+            except READ_ERRORS:
+                failed += 1
+                continue
+            cut = cut or len(series) >= PARENT_TOP
+            reads.append((metric, dimension, plan, token_word(unit, 16), series))
+        return {"reads": reads, "left": left, "failed": failed, "cut": cut}
+
+    def _cohort_of(self, kind: str | None) -> "set[str] | None":
+        """The keys of the resources of a type that the estate holds, which the peers of a signal are counted over: None when the list of the type is not whole (a subscription could not be listed or the
+        list could not be read), and when the type has one resource, or more than PEER_COHORT."""
+        if kind is None:
+            return None
+        try:
+            self._load_type(kind)
+        except READ_ERRORS:
+            return None
+        keys = {entry.key for entry in self._entries_of(kind)}
+        return keys if not self._unlisted and 2 <= len(keys) <= PEER_COHORT else None
+
+    def _created_of(self, entry: _Entry) -> dt.date | None:
+        """The day that a resource was made, from what Resource Graph holds of its age (`_ages_of`), or None when no source says."""
+        system, made = self._aged.get(entry.key, (None, None))
+        age = ownership.history(self.now, system, made, None, False, entry.resource.resource_id)["age_days"]
+        return self._today() - dt.timedelta(days=age) if isinstance(age, int) and not isinstance(age, bool) else None
+
+    def _bound(self, entry: _Entry, parent_id: str, got: dict, first: dt.date, last: dt.date) -> list:
+        """The signals of the series of a parent's metrics that name the resource, by its id or by the type and name below the parent (signals.series_of); a series with no data is left out."""
+        found = []
+        for metric, dimension, plan, unit, series in got["reads"]:
+            for _, points in signals.series_of(entry.resource.resource_id, parent_id, series):
+                summary = _summarise(points if plan.grain == mx.DAY else mx.daily(points))
+                if _bucket(summary) != "no_data":
+                    found.append(signals.parent_signal(metric, dimension, summary, unit, plan.level, first, last))
+        return found
+
+    def _read_signals(self, entries: list[_Entry]) -> "tuple[dict[str, _Signaled], list[str], list[str]]":
+        """Reads the signals of resources (cases/signals.py): for each its bill, its logs, its alert history when it is an alert rule and, when its type offers no platform metrics, the metrics of the resource that
+        keeps it, when they name it. The reads run at the same time inside the time of the call (`_run`), a read is made once in a run (`_once`), and one that did not finish is `unread`: it is never a zero.
+        Returns the signals of each handle that was read, the handles that were not read in time or that have no signal of their own (a part of another resource), and in words what was not checked."""
+        today = self._today()
+        bill_start, bill_end = signals.bill_window(today)
+        first, last = signals.closed_window(today)
+        said: list[str] = []
+        parts = [entry.resource.handle for entry in entries if entry.part_of is not None]
+        wanted = [entry for entry in entries if entry.part_of is None and SCOPE_ID.fullmatch(entry.resource.resource_id) and type_word(entry.resource.resource_type)]
+        unread = parts + [entry.resource.handle for entry in entries if entry.part_of is None and entry not in wanted]
+        if parts:
+            said.append("a part that another resource keeps inside itself has no signal of its own")
+        kinds = {entry.key: type_word(entry.resource.resource_type) for entry in wanted}
+        offers = {kind: self._offers(kind) for kind in dict.fromkeys(kinds.values())}
+        cohorts = {kind: self._cohort_of(kind) for kind in offers}
+        tasks: dict = {}
+
+        def want(key: tuple, read: "Callable[[Callable[[], bool]], object]") -> None:
+            if key not in self._kept:
+                tasks[key] = read
+
+        if any(entry.key not in self._aged for entry in wanted):
+            tasks[("signals-ages",)] = lambda late: self._ages_of(wanted)
+        for entry in wanted:
+            parent = signals.parent_of(entry.resource.resource_id) if offers[kinds[entry.key]] == NO_METRICS else None
+            want(("signals-bill", entry.key), lambda late, entry=entry: self._once(("signals-bill", entry.key), lambda: self.arm.signal_lines(entry.sub, bill_start, bill_end, entry.resource.resource_id)))
+            want(("signals-logs", entry.key), lambda late, entry=entry: self._once(("signals-logs", entry.key), lambda: self._read_logs(entry, first, last, late)))
+            if parent is not None:
+                want(("signals-parent", parent.lower()), lambda late, parent=parent: self._once(("signals-parent", parent.lower()), lambda: self._read_parent(parent, first, last, late)))
+        if any(signals.is_alert_rule(entry.resource.resource_type) for entry in wanted):
+            want(("signals-alerts",), lambda late: self._once(("signals-alerts",), lambda: self.arm.alert_counts(self.subscriptions, first, last)))
+        subs_of = {kind: list(dict.fromkeys(entry.sub for entry in self._entries_of(kind))) for kind, cohort in cohorts.items() if cohort is not None}
+        for kind, subs in subs_of.items():
+            for sub in subs:
+                want(("signals-peers", kind, sub), lambda late, kind=kind, sub=sub: self._once(("signals-peers", kind, sub), lambda: self.arm.signal_totals(sub, bill_start, bill_end, kind)))
+        done, left = self._run(tasks)
+
+        def part(key: tuple) -> object:
+            """What the read of one part gave: its value, a Failed for a read that failed, and None when its time was used up before it finished."""
+            if key in self._kept:
+                return self._kept[key]
+            return None if key in left else done.get(key)
+
+        if isinstance(done.get(("signals-ages",)), Failed):
+            self._fail("signals", "the ages of the resources", done[("signals-ages",)])
+        peers: dict[str, tuple[dict, int, int]] = {}
+        for kind, subs in subs_of.items():
+            rows: list = []
+            whole = True
+            for sub in subs:
+                got = part(("signals-peers", kind, sub))
+                if isinstance(got, Failed):
+                    self._fail("signals", "the meters that the resources of a type were billed for", got)
+                if isinstance(got, list):
+                    rows += got
+                else:
+                    whole = False
+            if whole:
+                counts, outside = signals.cohort_counts(rows, cohorts[kind] or set())
+                peers[kind] = (counts, len(cohorts[kind] or ()), outside)
+        found: dict[str, _Signaled] = {}
+        not_made: dict[str, int] = {}
+        for entry in wanted:
+            handle, kind = entry.resource.handle, kinds[entry.key]
+            offer = offers[kind]
+            read = _Signaled(metrics=len(offer) if isinstance(offer, dict) else 0 if offer == NO_METRICS else None)
+            known = peers.get(kind)
+            read.peers = None if cohorts[kind] is None else "read" if known else "unknown"
+            lines, logs = part(("signals-bill", entry.key)), part(("signals-logs", entry.key))
+            if lines is None and logs is None:
+                unread.append(handle)
+                continue
+            if lines is None:
+                read.words["bill"] = signals.UNREAD
+            elif isinstance(lines, Failed):
+                read.words["bill"] = self._fail("signals", "the bill of a resource", lines)
+            else:
+                read.items += signals.bill_signals(lines, bill_start, bill_end, created=self._created_of(entry), peers=known[0] if known else None, cohort=known[1] if known else None)
+                if not lines:
+                    read.words["bill"] = signals.NONE_FOUND
+                begun = min((item.start for item in read.items if item.source == signals.BILL and item.start), default=None)
+                read.since = begun if begun and begun != bill_start.isoformat() else None
+            if isinstance(logs, signals.LogsRead):
+                read.logs = logs
+                read.items += logs.signals
+            elif isinstance(logs, Failed):
+                read.words["logs"] = self._fail("signals", "the logs of a resource", logs)
+            else:
+                read.words["logs"] = signals.UNREAD
+            if signals.is_alert_rule(entry.resource.resource_type):
+                counts = part(("signals-alerts",))
+                if isinstance(counts, Failed):
+                    self._fail("signals", "the history of the alerts", counts)
+                read.items.append(signals.alert_signal(counts.get(entry.key, 0) if isinstance(counts, dict) else None, first, last))
+            parent = signals.parent_of(entry.resource.resource_id) if offer == NO_METRICS else None
+            if parent is not None:
+                got = part(("signals-parent", parent.lower()))
+                if got is None:
+                    read.words["parent"] = signals.UNREAD
+                elif isinstance(got, Failed):
+                    refused = getattr(got.error, "status", None) == 400 and NO_METRICS_TEXT in str(got.error).lower()
+                    read.words["parent"] = NO_METRICS if refused else self._fail("signals", "the metrics of the resource that keeps it", got)
+                else:
+                    read.items += self._bound(entry, parent, got, first, last)
+                    bound = any(item.source == signals.PARENT for item in read.items)
+                    read.words["parent"] = "read" if bound else "none-found" if got["reads"] else "unavailable" if got["failed"] else "no-dimension"
+                    read.left, read.cut = got["left"] + got["failed"], got["cut"]
+                    not_made[parent.lower()] = read.left
+            elif offer == "unavailable":
+                read.words["parent"] = "unavailable"
+            taken: set[str] = set()
+            for item in read.items:
+                item.name = signals.name_of("", item.name, taken)
+            read.items = sorted(read.items, key=signals.importance)[:signals.MAX_SIGNALS]
+            found[handle] = read
+        if sum(not_made.values()):
+            said.append(f"{sum(not_made.values())} reads of the metrics of a resource that keeps others were not made: their grain is finer than one request holds, there are more than {signals.MAX_PARENT_READS}, or a read failed")
+        if any(read.cut for read in found.values()):
+            said.append("a read of the metrics of a resource that keeps others returned as many values as it asks for, so that the series of a resource may be left out")
+        if any(kind not in peers and cohorts[kind] is not None for kind in cohorts):
+            said.append("the peers of a bill could not be read for a type")
+        if any(isinstance(offers[kind], str) and offers[kind] != NO_METRICS for kind in offers):
+            said.append("the metrics that Azure Monitor offers for a type could not be read, so the metrics of the resource that keeps its resources were not")
+        return found, unread, said
+
+    def _record_signal(self, handle: str, signal: "signals.Signal") -> None:
+        """Keeps a signal as a measurement under its handle, in the shape of a metric with the keys that a signal adds (the source, the kind, the word, the window, the peers), so that a claim can cite it and
+        code can confirm it. A platform metric of the same name is never replaced."""
+        metrics = self.evidence.setdefault(handle, {}).setdefault("metrics", {})
+        if signal.name in metrics and "source" not in metrics[signal.name]:
+            return
+        self._record_metric(handle, signal.name, signal.summary(), signal.days, signal.unit)
+        metrics[signal.name].update(signal.extras())
+
+    def hold_signals(self, handles: Iterable[str]) -> tuple[int, list[str]]:
+        """For code (cases/investigate.py, cases/beats.py), never for an agent: reads the signals of resources that an answer has shown, at most MAX_SIGNALED of them, and keeps them as evidence as the tool
+        does, inside the time of a measurement. It is no call of a tool: the log and the allowance of calls are as they were. Returns how many resources have signals now and, in words, what was not read."""
+        with self._lock:
+            entries = [self._by_handle[handle] for handle in dict.fromkeys(handles) if handle in self._by_handle][:MAX_SIGNALED]
+            if not entries:
+                return 0, []
+            try:
+                found, _, said = self._read_signals(entries)
+            except READ_ERRORS as error:
+                return 0, [f"the signals could not be read ({str(error)[:120]})"]
+            for handle, read in found.items():
+                for signal in read.items:
+                    self._record_signal(handle, signal)
+            return len(found), said
+
+    def hold_series(self, kind: str) -> int:
+        """For code (cases/replay.py, cases/patternrun.py), never for an agent: reads the signals (`hold_signals`) of the resources of a type that an answer has shown and that have no series of a parent's
+        metrics recorded yet, the dearest first and FACT_LOADS at most, for a pattern that compares such a series. It is no call of a tool. A resource whose type has no parent to read through has none, and
+        is not counted. Returns how many resources of the type have a series recorded now."""
+        word = type_word(kind)
+        if word is None:
+            return 0
+
+        def has(handle: str) -> bool:
+            found = self.evidence.get(handle, {}).get("metrics", {})
+            return isinstance(found, dict) and any(isinstance(item, dict) and item.get("source") == signals.PARENT for item in found.values())
+
+        shown = [entry.resource for entry in self._entries_of(word) if entry.resource.handle]
+        wanted = [resource.handle for resource in sorted(shown, key=lambda resource: (-(resource.cost_usd_30d or 0.0), resource.handle)) if not has(resource.handle)][:FACT_LOADS]
+        for place in range(0, len(wanted), MAX_SIGNALED):
+            self.hold_signals(wanted[place:place + MAX_SIGNALED])
+        return sum(1 for resource in shown if has(resource.handle))
+
+    def _resource_record(self, handle: str, read: _Signaled) -> dict:
+        """What an answer says of one resource beside its signals: the words for what was read in part, its logs and what the platform offers, how many metrics its type offers, whether its peers are
+        known, and the first day of its bill when the resource was made after the window began."""
+        logs = read.logs
+        record: dict = {"handle": handle, **read.words}
+        if logs is not None:
+            record["logs"] = logs.word
+            for key, value in (("logs_partial", logs.partial or None), ("log_categories", logs.offered), ("log_categories_on", logs.on), ("table_rows", logs.table_rows), ("listed_rows", logs.listed_rows)):
+                if value is not None:
+                    record[key] = value
+        for key, value in (("metrics_offered", read.metrics), ("peers", read.peers), ("bill_from", read.since)):
+            if value is not None:
+                record[key] = value
+        return record
+
+    def _tool_signals(self, args: dict) -> dict:
+        entries = [self._entry(handle) for handle in args["handles"]]
+        found, unread, said = self._read_signals(entries)
+        today = self._today()
+        bill, other = signals.bill_window(today), signals.closed_window(today)
+        by_type: dict[str, list] = {}
+        pairs: list[tuple[list, str, signals.Signal]] = []
+        resources: list[dict] = []
+        self._read = {}
+        for entry in entries:
+            handle = entry.resource.handle
+            read = found.get(handle)
+            if read is None:
+                continue
+            rows = by_type.setdefault(type_word(entry.resource.resource_type) or OTHER, [])
+            for signal in read.items:
+                rows.append(signals.cells(handle, signal))
+                pairs.append((rows[-1], handle, signal))
+            resources.append(self._resource_record(handle, read))
+        tables = [{"type": kind, "cols": list(signals.COLUMNS), "rows": rows} for kind, rows in by_type.items() if rows]
+        answer: dict = {"windows": {"bill": [bill[0].isoformat(), bill[1].isoformat()], "other": [other[0].isoformat(), other[1].isoformat()]}, "tables": tables, "resources": resources,
+                        **({"unread": unread} if unread else {}), "unchecked": said[:8]}
+        self._fit(answer, [(table["rows"], table, "rows") for table in tables], result_cap("signals"))
+        kept = {id(row) for table in tables for row in table["rows"]}
+        for row, handle, signal in pairs:
+            if id(row) in kept:
+                self._record_signal(handle, signal)
+                self._read[handle] = "m"
+        return answer
 
     def _tool_changes(self, args: dict) -> dict:
         entries = [self._entry(handle) for handle in args["handles"]]

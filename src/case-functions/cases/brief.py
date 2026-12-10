@@ -54,6 +54,9 @@ ACCESS_WORDS = {
 }
 RESOURCE_GRAPH = "Azure Resource Graph"
 MONITOR = "Azure Monitor"
+# Where a signal was read from (cases/signals.py SOURCES, which a test holds to this list), as a person reads it: the source of a row of evidence that is not a platform metric of the resource.
+SOURCE_LABELS = {"bill": "Azure Cost Management", "logs": "Resource logs", "alerts": "Alert history", "parent-metric": "Azure Monitor, metric of the resource that keeps it"}
+BACKING_SOURCES = frozenset({"parent-metric"})  # the sources of a signal that can show a measured zero: a platform metric of the parent (a measurement of the resource itself has no source)
 CHECKED = "Azure"
 # The verb of a headline, from what the first AI recommends and states: a finding that asks for a look (investigate, a change that no typed action names, or no recommendation that is known) is
 # "Look at", and then the title may say why, from the finding's typed basis (BASIS_TITLES). A change that the finding states in typed form is named by its action, in the words of what it does to the
@@ -1163,12 +1166,15 @@ def surroundings_of(case: CaseRecord | None, now: dt.datetime | None = None) -> 
 
 def measured_zero(facts: object) -> bool:
     """Whether the facts of a finding hold a measurement that shows that nothing used the resource: a total of nil over a window that had a value on at least MEASURED_DAYS days, and no cited
-    measurement of it that shows anything (a deletion needs that none of its cited totals is above nil). No data, a read that failed and a few days are not a measurement."""
+    measurement of it that shows anything (a deletion needs that none of its cited totals is above nil). No data, a read that failed and a few days are not a measurement. Only a platform metric,
+    of the resource or of its parent, is one (`metricSources` names the source of a signal), and a case that holds a signal that shows use (`showsUse`) has none."""
     found = facts if isinstance(facts, Mapping) else {}
     totals, days = found.get("metrics"), found.get("metricDaysWithData")
-    if not isinstance(totals, dict) or not isinstance(days, dict) or any(_figure(total) for total in totals.values()):
+    if not isinstance(totals, dict) or not isinstance(days, dict) or any(_figure(total) for total in totals.values()) or found.get("showsUse"):
         return False
-    return any(_figure(total) == 0 and isinstance(days.get(name), int) and not isinstance(days.get(name), bool) and days[name] >= MEASURED_DAYS for name, total in totals.items())
+    sources = found.get("metricSources") if isinstance(found.get("metricSources"), dict) else {}
+    return any(_figure(total) == 0 and isinstance(days.get(name), int) and not isinstance(days.get(name), bool) and days[name] >= MEASURED_DAYS
+               and (not isinstance(sources.get(name), dict) or sources[name].get("source") in BACKING_SOURCES) for name, total in totals.items())
 
 
 def _asked_delete(case: CaseRecord) -> bool:
@@ -2001,13 +2007,15 @@ def _metric_facts(case: CaseRecord) -> list[Fact]:
     units = facts.get("metricUnits") if isinstance(facts.get("metricUnits"), dict) else {}
     spans = facts.get("metricDays") if isinstance(facts.get("metricDays"), dict) else {}
     seen = facts.get("metricDaysWithData") if isinstance(facts.get("metricDaysWithData"), dict) else {}
+    sources = facts.get("metricSources") if isinstance(facts.get("metricSources"), dict) else {}
     found = [(name, total) for name, total in _metrics(case).items() if isinstance(name, str) and _figure(total) is not None]
     rows: list[Fact] = []
     for name, total in sorted(found, key=lambda item: (item[1] != 0, item[0]))[:2]:
         days = spans.get(name)
         unit = units.get(name)
         value = measured_value(total, text_of(unit, 24) if unit else "", days, seen.get(name))  # the one wording of a measurement: the sentence of a change that Meternaut makes says it the same way
-        rows.append(Fact(text_of(name, 60), value, f"{MONITOR}, {days_text(days)}" if days_text(days) else MONITOR))
+        where = SOURCE_LABELS.get(sources[name].get("source"), MONITOR) if isinstance(sources.get(name), dict) else MONITOR  # a signal says where it was read from, never "Azure Monitor" for a bill
+        rows.append(Fact(text_of(name, 60), value, f"{where}, {days_text(days)}" if days_text(days) else where))
     return rows
 
 

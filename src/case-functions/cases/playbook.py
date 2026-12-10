@@ -22,6 +22,7 @@ from typing import Callable, Iterable, Mapping, Sequence
 
 from .models import (ADVISE, CONFIRMATIONS, DECLINE_REASONS, INVESTIGATION, MISSING_EVIDENCE, OBSERVATION_FATES, PATTERN_FLAGS, PATTERN_STATUSES, TIME_FORMAT, LessonRecord, ObservationRecord, PatternRecord,
                      PolicyRecord)
+from .signals import MEASURED_DAYS
 
 OPS = ("lt", "le", "gt", "ge", "eq", "ne")
 STATS = ("total", "max", "average", "daysWithData")
@@ -155,6 +156,22 @@ def holds(condition: Mapping, value: object) -> bool | None:
         return None
     same = str(value).strip().lower() == str(want).strip().lower()
     return same if op == "eq" else not same
+
+
+def guarded(conditions: Iterable[Mapping]) -> tuple[Mapping, ...]:
+    """The conditions of a pattern and, for each condition on the total, the highest value or the average of a metric that a measured zero passes, the condition that the same metric has a value on at least
+    MEASURED_DAYS days of the same window: a zero over a few days of data is no measured zero (cases/signals.py), and a pattern whose pass depends on a zero is held to the rule that a claim of no use is. A
+    condition of the days with data that asks for as many days already is not added again, and the stored pattern is not changed: this is what is evaluated."""
+    found = list(conditions)
+    for condition in list(found):
+        if condition.get("on") != "metric" or condition.get("stat") not in ("total", "max", "average") or holds(condition, 0) is not True:
+            continue
+        window = {"on": "metric", "name": condition["name"], "stat": "daysWithData", "days": condition["days"], "op": "ge", "value": MEASURED_DAYS}
+        covered = any(other.get("on") == "metric" and other.get("name") == condition["name"] and other.get("days") == condition["days"] and other.get("stat") == "daysWithData"
+                      and other.get("op") in ("ge", "gt", "eq") and (_number(other.get("value")) or 0) >= MEASURED_DAYS for other in found)
+        if not covered:
+            found.append(window)
+    return tuple(found)
 
 
 def fits(conditions: Iterable[Mapping], lookup: Callable[[Mapping], object]) -> bool | None:

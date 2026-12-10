@@ -37,7 +37,7 @@ NAME = re.compile(r"\w+(?:[.-]\w+)*")  # a word that may be a resource's name: a
 MAX_DOUBTS, DOUBT, NOTE = 2, 120, 160  # objections of the second AI that a record keeps, and the longest of one of them and of a note of code
 # What each tool does to the kinds that it names or whose handles it is given (the letters of INVESTIGATION_TOUCHES: a profile measures and describes). The other tools show a list and touch no kind: a test fails for one that is in neither.
 VERBS = {"list_resources": "l", "cost_lines": "l", "cost_history": "l", "cost_meters": "l", "measure": "m", "metric_summary": "m", "describe": "d", "children": "d", "data_volume": "d",
-         "data_readers": "d", "data_writers": "d", "metric_split": "s", "neighbors": "d", "profile": "md", "changes": "d", "surroundings": "d"}
+         "data_readers": "d", "data_writers": "d", "metric_split": "s", "neighbors": "d", "profile": "md", "changes": "d", "surroundings": "d", "signals": "m"}
 LEFT = ("unknown", "unproven", "repeated", "guarded", "recent", "capped", "small")  # why resources of a finding left it (investigate.Finding)
 
 

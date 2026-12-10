@@ -645,6 +645,7 @@ class TheCallsOfTheApp(unittest.TestCase):
         "resource-graph-query": lambda m, p: m == "POST" and "ResourceGraph" in p,
         "cost-management-query": lambda m, p: m == "POST" and "CostManagement" in p,
         "log-analytics-query": lambda m, p: m == "POST" and p.startswith("https://api.loganalytics.azure.com/v1/workspaces/") and p.endswith("/query"),
+        "log-analytics-resource-query": lambda m, p: m == "POST" and p.startswith("https://api.loganalytics.azure.com/v1/subscriptions/") and p.endswith("/query"),
         "advisor-read": lambda m, p: m == "GET" and "Advisor" in p,
         "locks-read": lambda m, p: m == "GET" and "Authorization" in p and "locks" in p,
         "metric-definitions-read": lambda m, p: m == "GET" and "Microsoft.Insights/metricDefinitions" in p,
@@ -656,6 +657,7 @@ class TheCallsOfTheApp(unittest.TestCase):
         "sentinel-rules-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.SecurityInsights/alertRules"),
         "workbooks-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.Insights/workbooks"),
         "diagnostic-settings-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.Insights/diagnosticSettings"),
+        "diagnostic-categories-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.Insights/diagnosticSettingsCategories"),
         "deployments-read": lambda m, p: m == "GET" and "Microsoft.CognitiveServices/accounts/" in p and p.endswith("/deployments"),
         "activity-log-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.Insights/eventtypes/management/values"),
         "benefit-recommendations-read": lambda m, p: m == "GET" and p.endswith("/providers/Microsoft.CostManagement/benefitRecommendations"),
@@ -766,7 +768,8 @@ class TheCallsOfTheApp(unittest.TestCase):
         for method, pattern in allowed:
             if method == "POST":
                 text = pattern.pattern.replace("\\", "")
-                self.assertTrue(any(word in text for word in ("ResourceGraph", "CostManagement", "https://api.loganalytics.azure.com/v1/workspaces/")), pattern.pattern)
+                self.assertTrue(any(word in text for word in ("ResourceGraph", "CostManagement", "https://api.loganalytics.azure.com/v1/workspaces/", "https://api.loganalytics.azure.com/v1/subscriptions/")),
+                                pattern.pattern)
         for method, pattern in allowed:
             for word in ("listSecrets", "listKeys", "ApiManagement", "chat/completions"):
                 self.assertNotIn(word, pattern.pattern, f"{method}: the Watch's own list holds no key read, no call to the gateway and no model call")

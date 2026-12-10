@@ -17,6 +17,7 @@ from urllib.parse import quote, urlsplit
 from .http import AI_ACCOUNT, ARM_HOST, DNS_ZONE, ENDPOINT, GUID, LOG_ANALYTICS_HOST, LOG_ANALYTICS_RESOURCE, NAMESPACE, SCOPE, WORKSPACE, Client, HttpError, Response, retry_after
 from .identity import IdentityError
 from .metrics import DAILY, GRAINS, MAX_POINTS, MetricPoint, Plan
+from .signals import BillLine
 
 ARM = f"https://{ARM_HOST}"
 GRAPH_API = "2022-10-01"
@@ -75,6 +76,13 @@ RESOURCE_PATH = re.compile(r"/providers/[^/]+/[^/]+/[^/]+", re.I)
 DIMENSION = re.compile(r"[A-Za-z][A-Za-z0-9]{0,40}")  # the name of a dimension of a metric, as Azure Monitor gives it
 METRIC_TIME = "%Y-%m-%dT%H:%M:%SZ"
 METER_DIMENSIONS = ("UsageDate", "MeterCategory", "MeterSubCategory", "Meter", "PricingModel", "ChargeType", "UnitOfMeasure")  # a day, and what a line was billed for
+# What the signals of the bill read (cases/signals.py): a day, what a line was billed for, its unit and the publisher type of the line, over the lines of usage only (a purchase or a refund is no use).
+SIGNAL_DIMENSIONS = ("UsageDate", "MeterCategory", "MeterSubCategory", "Meter", "UnitOfMeasure", "PublisherType")
+SIGNAL_TYPE_DIMENSIONS = ("ResourceId", "MeterCategory", "MeterSubCategory", "Meter", "UnitOfMeasure", "PublisherType")
+USAGE_LINES = ("ChargeType", ("Usage",))
+# The history of the alerts that fired in a window, counted for each rule (Learn, "Manage your alert instances": alerts are stored for 30 days). The two dates are made by code; no text of the estate is in it.
+ALERT_COUNTS = ("// meternaut:signals-alerts\nalertsmanagementresources\n| where type =~ 'microsoft.alertsmanagement/alerts'\n| extend started = todatetime(properties.essentials.startDateTime)\n"
+                "| where started >= datetime({start}) and started < datetime({end})\n| summarize fired = count() by rule = tolower(tostring(properties.essentials.alertRule))")
 TABLE_FIELDS = ("plan", "retentionInDays", "totalRetentionInDays", "retentionInDaysAsDefault", "totalRetentionInDaysAsDefault", "protectionLevel", "provisioningState")
 
 
@@ -105,6 +113,10 @@ def _bad(what: str) -> HttpError:
 
 class TooManyPages(HttpError):
     """A Resource Graph result that has more pages than the app reads. It is an HttpError (status 0) as it always was; graph_many tells it from the others."""
+
+
+class Truncated(HttpError):
+    """A Resource Graph result that the platform cut short and offers no further page of: what it holds is not the whole answer, and a count of it would be a guess."""
 
 
 class TimeUp(HttpError):
@@ -188,10 +200,11 @@ class Arm:
             raise _bad(service)
         return str(link)
 
-    def graph(self, subscription: "str | Sequence[str]", query: str, *, authorization_scope: str | None = None) -> list[dict]:
+    def graph(self, subscription: "str | Sequence[str]", query: str, *, authorization_scope: str | None = None, complete: bool = False) -> list[dict]:
         """The rows of one Resource Graph query in one subscription, or in a list of them (a row names its own subscription in `subscriptionId`), every page of them. `authorization_scope` is the option
         authorizationScopeFilter of the query (Learn, "QueryRequestOptions.AuthorizationScopeFilter"): for the tables of policy and of roles a query over subscriptions returns only what is assigned at them or
-        below, unless it asks for what is assigned above them too (AtScopeAboveAndBelow)."""
+        below, unless it asks for what is assigned above them too (AtScopeAboveAndBelow). With `complete` a result that the platform cut short and offers no further page of (`resultTruncated`) is an error,
+        Truncated: a caller that counts rows has to know that they are all of them."""
         subscriptions = [subscription] if isinstance(subscription, str) else list(subscription)
         rows: list[dict] = []
         skip = None
@@ -209,21 +222,23 @@ class Arm:
             rows += [row for row in data["data"] if isinstance(row, dict)]
             skip = data.get("$skipToken")
             if not skip:
+                if complete and str(data.get("resultTruncated", "")).strip().lower() == "true":
+                    raise Truncated(200, "Resource Graph cut the result short and gave no further page")
                 return rows
         raise TooManyPages(0, f"Resource Graph returned more than {MAX_PAGES} pages")
 
-    def graph_many(self, subscriptions: Sequence[str], query: str, *, authorization_scope: str | None = None) -> list[dict]:
+    def graph_many(self, subscriptions: Sequence[str], query: str, *, authorization_scope: str | None = None, complete: bool = False) -> list[dict]:
         """The rows of one query across several subscriptions, from one query for all of them: Learn recommends grouping subscriptions (fewer than 300 in a group) over a query for
         each one, because a group costs less of the quota (the quota is 15 queries in 5 seconds, and a page of a result is a query too). A result of more than MAX_PAGES pages
         does not fit: the same query is then made for each half of the list, and so on down to one subscription, whose own result may be as long as it always could be."""
         try:
-            return self.graph(list(subscriptions), query, authorization_scope=authorization_scope)
+            return self.graph(list(subscriptions), query, authorization_scope=authorization_scope, complete=complete)
         except TooManyPages:
             if len(subscriptions) < 2:
                 raise
             middle = len(subscriptions) // 2
-            return (self.graph_many(subscriptions[:middle], query, authorization_scope=authorization_scope)
-                    + self.graph_many(subscriptions[middle:], query, authorization_scope=authorization_scope))
+            return (self.graph_many(subscriptions[:middle], query, authorization_scope=authorization_scope, complete=complete)
+                    + self.graph_many(subscriptions[middle:], query, authorization_scope=authorization_scope, complete=complete))
 
     def graph_page(self, subscriptions: Sequence[str], query: str, skip: str | None = None, top: int = 1000) -> tuple[list[dict], str | None]:
         """One page of a Resource Graph query over the subscriptions, and the token of the next page (None after the last). The caller keeps the token, so that a pass of many pages can stop and go on. When
@@ -300,11 +315,12 @@ class Arm:
         return str(link)
 
     def _cost_rows(self, subscription: str, start: dt.date, end: dt.date, dimensions: tuple[str, ...], *, kind: str = "ActualCost", daily: bool = False,
-                   where: tuple[str, tuple[str, ...]] | None = None, usage: bool = False, also: tuple[str, tuple[str, ...]] | None = None) -> list[tuple]:
+                   where: tuple[str, tuple[str, ...]] | None = None, usage: bool = False, also: tuple[str, tuple[str, ...]] | None = None, keep_null: bool = False) -> list[tuple]:
         """Every row of one Cost Management query (Learn, "Query - Usage") that groups the cost from start to end (both days included) by the dimensions: the value of each
         dimension in the order asked for, the sum of the cost and its currency ("" when the answer has no currency column). `kind` is ActualCost or AmortizedCost. With `daily` the
         granularity is Daily and the answer has a column UsageDate (a number such as 20261031), which a dimension of that name asks for: it is not a grouping. `where` and `also` are a dimension
-        and the values that a row must have (an In filter each; both when both are given). With `usage` the sum of the quantity (UsageQuantity) is asked for too, and is the fourth value of a row."""
+        and the values that a row must have (an In filter each; both when both are given). With `usage` the sum of the quantity (UsageQuantity) is asked for too, and is the fourth value of a row; a
+        quantity that the answer leaves empty is 0 as it always was, and None with `keep_null`, which is unknown and never 0."""
         body = cost_query_body(start, end, dimensions, kind=kind, daily=daily, usage=usage, where=where, also=also)
         url: str | None = cost_query_url(subscription)
         found: list[tuple] = []
@@ -324,10 +340,10 @@ class Arm:
                 try:
                     values, amount = [str(row[place]) for place in places], float(row[cost])
                     code = str(row[currency]).upper() if currency is not None else ""
-                    used = (float(row[quantity] or 0),) if usage else ()
+                    used = ((None if row[quantity] is None and keep_null else float(row[quantity] or 0)),) if usage else ()
                 except (IndexError, TypeError, ValueError):
                     raise _bad("Cost Management") from None
-                if not math.isfinite(amount) or not all(math.isfinite(number) for number in used):
+                if not math.isfinite(amount) or not all(number is None or math.isfinite(number) for number in used):
                     raise _bad("Cost Management")
                 found.append((values, amount, code, *used))
             url = self._next(properties.get("nextLink"), subscription, "Microsoft.CostManagement")
@@ -459,6 +475,36 @@ class Arm:
         lower case, category, subcategory, cost, currency). Learn, "Query - Usage"."""
         rows = self._cost_rows(subscription, start, end, ("ResourceId", "MeterCategory", "MeterSubCategory"), where=("ResourceId", resource_ids))
         return [(resource.lower(), category, subcategory, amount, code) for (resource, category, subcategory), amount, code in rows]
+
+    def signal_lines(self, subscription: str, start: dt.date, end: dt.date, resource_id: str) -> list[BillLine]:
+        """The lines of usage that one resource was billed for, from start to end (both days included), for each day and each meter (Learn, "Query - Usage"): the words of the meter, its unit, the publisher
+        type of the line, the quantity (None when the answer gives none: unknown, never 0) and the cost. One query; the signals of the bill (cases/signals.py) are made of it."""
+        found = []
+        for values, amount, _, quantity in self._cost_rows(subscription, start, end, SIGNAL_DIMENSIONS, daily=True, where=("ResourceId", (resource_id.lower(),)), usage=True, also=USAGE_LINES,
+                                                           keep_null=True):
+            try:
+                day = dt.datetime.strptime(values[0][:8], "%Y%m%d").date()
+            except ValueError:
+                raise _bad("Cost Management") from None
+            found.append(BillLine(day, values[1], values[2], values[3], values[4], values[5], quantity, amount))
+        return found
+
+    def signal_totals(self, subscription: str, start: dt.date, end: dt.date, resource_type: str) -> list[tuple[str, tuple[str, str, str, str, str]]]:
+        """Which meters the resources of one type were billed for from start to end (both days included): one pair for each resource and meter that has a line of usage, the resource id in lower case and the
+        category, subcategory, name, unit and publisher type of the meter. One query for the whole type, with no days; the peers of a signal are counted from it."""
+        rows = self._cost_rows(subscription, start, end, SIGNAL_TYPE_DIMENSIONS, where=("ResourceType", (resource_type.lower(),)), usage=True, also=USAGE_LINES, keep_null=True)
+        return [(values[0].lower(), (values[1], values[2], values[3], values[4], values[5])) for values, _, _, _ in rows]
+
+    def alert_counts(self, subscriptions: Sequence[str], start: dt.date, end: dt.date) -> dict[str, int]:
+        """How many alerts each rule fired from start to end (both days included), by the id of the rule in lower case: the history of the alerts that Azure keeps for 30 days, counted by Resource Graph
+        (Learn, "Manage your alert instances"). A rule that did not fire is not in it. A result that the platform cut short is an error (Truncated), never a count that leaves rules out."""
+        query = ALERT_COUNTS.format(start=start.isoformat(), end=(end + dt.timedelta(days=1)).isoformat())
+        counts: dict[str, int] = {}
+        for row in self.graph_many(list(subscriptions), query, complete=True):
+            rule, fired = str(row.get("rule") or "").strip().lower(), row.get("fired")
+            if rule and isinstance(fired, (int, float)) and not isinstance(fired, bool) and fired >= 0:
+                counts[rule] = counts.get(rule, 0) + int(fired)
+        return counts
 
     def _pages(self, subscription: str, url: str, service: str, headers: dict[str, str] | None = None) -> list[dict]:
         found: list[dict] = []
@@ -666,6 +712,18 @@ class Arm:
                f"&api-version={WORKBOOKS_API}")
         return self._pages(subscription, url, "Microsoft.Insights")
 
+    @staticmethod
+    def _log_rows(data: object) -> list[dict]:
+        """The rows of an answer of the Logs query API: one dict for each row, by column name. An answer that holds no table, or that says it is partial, is an error."""
+        tables = data.get("tables") if isinstance(data, dict) else None
+        if not isinstance(tables, list) or not tables or not isinstance(tables[0], dict):
+            raise _bad("Log Analytics")
+        if isinstance(data.get("error"), dict):
+            code = re.sub(r"[^A-Za-z0-9]", "", str(data["error"].get("code") or "Error"))[:40]
+            raise HttpError(200, f"Log Analytics gave a partial answer ({code})")
+        columns = [str(column.get("name")) for column in tables[0].get("columns") or [] if isinstance(column, dict)]
+        return [dict(zip(columns, row)) for row in tables[0].get("rows") or [] if isinstance(row, list)]
+
     def log_query(self, workspace_id: str, query: str, start: dt.datetime, end: dt.datetime, *, timeout: float = 60) -> list[dict]:
         """The rows of one query of the Logs query API (Learn, "Request format for the Azure Monitor Logs query API") on one workspace, which is named by its id (a GUID), over the time from
         start to end: one dict for each row, by column name. The query is a text that code made (logs.py); a slow query is not asked again, and an answer that is partial is an error."""
@@ -677,19 +735,31 @@ class Arm:
         url = f"https://{LOG_ANALYTICS_HOST}/v1/workspaces/{workspace_id}/query"
         data = self.client.request("POST", url, headers=self._headers(LOG_ANALYTICS_RESOURCE), body={"query": query, "timespan": span}, timeout=timeout, retries=1,
                                    retry_network=False).json()
-        tables = data.get("tables") if isinstance(data, dict) else None
-        if not isinstance(tables, list) or not tables or not isinstance(tables[0], dict):
-            raise _bad("Log Analytics")
-        if isinstance(data.get("error"), dict):
-            code = re.sub(r"[^A-Za-z0-9]", "", str(data["error"].get("code") or "Error"))[:40]
-            raise HttpError(200, f"Log Analytics gave a partial answer ({code})")
-        columns = [str(column.get("name")) for column in tables[0].get("columns") or [] if isinstance(column, dict)]
-        return [dict(zip(columns, row)) for row in tables[0].get("rows") or [] if isinstance(row, list)]
+        return self._log_rows(data)
+
+    def resource_logs(self, resource_id: str, query: str, start: dt.datetime, end: dt.datetime, *, timeout: float = 60) -> tuple[list[dict], dict]:
+        """The rows of one query of the Logs query API on one Azure resource (Learn, "Querying logs for Azure resources"): the logs of the resource in the workspaces that the caller may read, over the
+        time from start to end, and the permissions that the answer lists with the header `Prefer: include-permissions=true` (which workspaces and tables the caller may read; a workspace that it may
+        not read is silently left out of the rows, so a caller that counts them needs the list). The query is a text that code made."""
+        scope = self._resource_scope(resource_id)
+        if not query.strip() or len(query) > 8000:
+            raise HttpError(0, "the query is empty or too long")
+        span = "/".join(_utc(moment).strftime(METRIC_TIME) for moment in (start, end))
+        url = f"https://{LOG_ANALYTICS_HOST}/v1{scope}/query"
+        data = self.client.request("POST", url, headers={**self._headers(LOG_ANALYTICS_RESOURCE), "Prefer": "include-permissions=true"}, body={"query": query, "timespan": span}, timeout=timeout,
+                                   retries=1, retry_network=False).json()
+        permissions = data.get("permissions") if isinstance(data, dict) and isinstance(data.get("permissions"), dict) else {}
+        return self._log_rows(data), permissions
 
     def diagnostic_settings(self, resource_id: str) -> list[dict]:
         """The diagnostic settings of one resource (Learn, "Diagnostic Settings - List"): where it sends its logs and metrics, and which categories."""
         scope = self._resource_scope(resource_id)
         return self._pages(scope.split("/")[2], f"{ARM}{scope}/providers/Microsoft.Insights/diagnosticSettings?api-version={DIAGNOSTIC_API}", "Microsoft.Insights")
+
+    def diagnostic_categories(self, resource_id: str) -> list[dict]:
+        """The categories of logs and of metrics that the platform offers for one resource (Learn, "Diagnostic Settings Category - List"): each with its name and its type, Logs or Metrics."""
+        scope = self._resource_scope(resource_id)
+        return self._pages(scope.split("/")[2], f"{ARM}{scope}/providers/Microsoft.Insights/diagnosticSettingsCategories?api-version={DIAGNOSTIC_API}", "Microsoft.Insights")
 
     def deployments(self, resource_id: str) -> list[dict]:
         """The deployments of one AI services account (Learn, template reference of Microsoft.CognitiveServices/accounts/deployments; they are not in Resource Graph): each with its model,

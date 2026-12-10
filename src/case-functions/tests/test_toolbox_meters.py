@@ -421,10 +421,10 @@ class TheCapOfAWholeType(unittest.TestCase):
         self.assertEqual(shown + answer["unread"], [f"r{n}" for n in range(1, 61)])
         self.assertEqual([len([line for line in answer["results"] if line["handle"] == handle]) for handle in shown], [4] * len(shown))
 
-    def test_every_tool_keeps_the_usual_cap_but_measure_and_metric_summary_with_their_own_and_profile_with_its_own(self):
+    def test_every_tool_keeps_the_usual_cap_but_measure_metric_summary_and_signals_with_their_own_and_profile_with_its_own(self):
         box = toolbox(widgets(1))
         for name in tb.TOOLS:
-            cap = {"measure": 12000, "metric_summary": 12000, "profile": 16000}.get(name, 6000)
+            cap = {"measure": 12000, "metric_summary": 12000, "signals": 12000, "profile": 16000}.get(name, 6000)
             for size, fits in ((cap, True), (cap + 1, False)):
                 with self.subTest(tool=name, size=size), mock.patch.object(box, "_answer", side_effect=lambda tool, arguments, size=size: {"p": "x" * (size - 8)}):
                     raw = box.call(name, {})
