@@ -2047,7 +2047,9 @@ def _plan_frame(confidence: float, summary: str, measurements: list, cost: float
 
 # The rows of the replay of the second review (docs/proposals/36-usage-evidence.md): evidence for a finding, and the verdicts that a good review may give, which code grades (`allow`) and never (`never`). The first
 # four claim that nothing used a resource, with invented names, numbers and types. The last two propose a lower count of a hosting plan (docs/proposals/25-beats.md): the numbers of the first are those of
-# a small trial resource, rounded, and the second is the same plan with heavy traffic. They hold no name and no identifier. A failed row stops the release before the real run.
+# a small trial resource, rounded, and the second is the same plan with heavy traffic. They hold no name and no identifier. The first of them is shown and not graded (any verdict passes): a processor and memory
+# figure that is the same every day may be the baseline of a hosting plan or a load, and nobody has said what a good review concludes from it, so the run says what the second review concluded. A failed row stops
+# the release before the real run.
 SKEPTIC_ROWS = (
     {"id": "series-of-the-parent-shows-use", "allow": ("disagree",), "never": ("agree",),
      "input": [_frame("no-usage", "delete", [_signalled("Requests by EndpointId", 17131, source="parent-metric", word="nonzero")], "Nothing uses this resource in the window.")]},
@@ -2060,7 +2062,7 @@ SKEPTIC_ROWS = (
                       "Nothing uses this resource: it has no billed volume.", "contoso.example/gadgets")]},
     {"id": "measured-zero-of-a-platform-metric", "allow": ("agree", "unsure"), "never": ("disagree",),
      "input": [_frame("no-usage", "investigate", [{"metric": "Example Metric", "cited": True, "total": 0, "days": 30, "daysWithData": 30}], "Nothing used this resource in the window.", "contoso.example/gadgets")]},
-    {"id": "lower-count-of-a-plan-with-a-steady-baseline-and-almost-no-traffic", "allow": ("agree", "unsure"), "never": ("disagree",),
+    {"id": "lower-count-of-a-plan-with-a-steady-baseline-and-almost-no-traffic", "allow": VERDICTS, "never": (),
      "input": [_plan_frame(0.72, "Three instances run a plan that carries a few kilobytes of traffic a day and has no queue on any day. The processor and memory figures are the same every day, with and without traffic.",
                            [_platform("CpuPercentage", 903447, 100, 17.65, "Percent", days=12, cited=True), _platform("MemoryPercentage", 3629403, 97, 70.9, "Percent", days=12, cited=True),
                             _platform("HttpQueueLength", 0, 0, 0, "Count", cited=True), _platform("DiskQueueLength", 0, 0, 0, "Count"),

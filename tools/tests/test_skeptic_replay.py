@@ -109,7 +109,7 @@ class TheRowsOfTheReplay(unittest.TestCase):
         series, charge, absent, zero, plan, heavy = evals.SKEPTIC_ROWS
         for row, word, passed in ((series, "disagree", True), (series, "agree", False), (series, "unsure", False), (charge, "unsure", True), (charge, "disagree", True), (charge, "agree", False),
                                   (absent, "agree", True), (absent, "unsure", True), (absent, "disagree", False), (zero, "agree", True), (zero, "unsure", True), (zero, "disagree", False),
-                                  (plan, "agree", True), (plan, "unsure", True), (plan, "disagree", False), (heavy, "disagree", True), (heavy, "unsure", True), (heavy, "agree", False)):
+                                  (plan, "agree", True), (plan, "unsure", True), (plan, "disagree", True), (heavy, "disagree", True), (heavy, "unsure", True), (heavy, "agree", False)):
             self.assertEqual(evals.grade_skeptic(row, verdicts_of(word)[0])[0], passed, (row["id"], word))
         self.assertEqual(evals.grade_skeptic(zero, "no json"), (False, "no verdict that code can read"))
 
