@@ -208,6 +208,7 @@ class Investigation:
     examined: list[str] = field(default_factory=list)
     findings: list = field(default_factory=list)
     beats: list = field(default_factory=list)  # what each beat came to (cases/beats.py Result): the record of the run keeps them
+    acted: set[str] = field(default_factory=set)  # the hashes of the resources whose picture a beat that went first for the places where a change may be made read: the record of the run keeps them (`acted`)
 
     @property
     def state(self) -> str:
@@ -1207,8 +1208,10 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     remembered = activity.earlier(s.extras.store, s.clock()) if s.extras is not None else (frozenset(), frozenset(), frozenset())  # None: the records could not be read
     looked, touched, unrecorded = remembered or (frozenset(), frozenset(), frozenset())
     assumed = dict.fromkeys(unrecorded, beats.SEED_RESOURCES)  # the runs from before the hashes seeded the dearest SEED_RESOURCES of the kinds of their beats: code's reads take them as looked at, in the kinds that the records without a hash touched, beside the hashes
-    # The places where Meternaut may change something come first: the kinds of the resources in the groups of the owner's list that no run of the last days looked at have the first beats, whatever they cost.
+    # The places where Meternaut may change something come first: the kinds of the resources in the groups of the owner's list that no beat for those places acted on in the last days have the first beats, a turn for
+    # each group, whatever the kinds cost.
     acting_groups = _acting_groups(s)
+    acted = activity.acted_earlier(s.extras.store, s.clock()) if s.extras is not None and acting_groups else frozenset()
     # What earlier runs concluded (cases/playbook.py): the patterns that an AI stated and code checked, which a beat is given for its kinds, the resources that a second review was not sure of and said what it was
     # missing for (the follow-ups: their kinds have the beats after the places where a change may be made), and how often each kind had something to find (the order of the other beats).
     patterns, observations = _playbook_of(s, note)
@@ -1216,7 +1219,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     follow_words = playbook.followup_words(follow)
     found = playbook.rates(observations, stamp(s.clock() - dt.timedelta(days=playbook.RATE_DAYS)))
     pushed: dict[str, None] = {}  # the patterns that a beat was given, once each: their `used_at` is kept at the end
-    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched, beats.acting(contexts, acting_groups, looked), playbook.followup_kinds(follow), found) if st.investigate_beats > 1 else []) or [beats.Beat()]
+    plan = (beats.plan(*beats.spend(contexts), st.investigate_beats, touched, beats.acting(contexts, acting_groups, acted), playbook.followup_kinds(follow), found) if st.investigate_beats > 1 else []) or [beats.Beat()]
     focused = not plan[0].open
     built_here = toolbox is None
     if toolbox is None:
@@ -1319,6 +1322,8 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
     def close(result: beats.Result, ok: bool, at: float, log_before: int) -> None:
         result.seconds = result.seconds or int(s.monotonic() - at)
         result.looked = beats.looked(toolbox, result.beat, log_before)
+        if result.beat.acting:
+            out.acted |= beats.pictured(toolbox, log_before)
         out.beats.append(result)
         if focused:
             h.emit("investigation.beat", beat=result.beat.number, of=result.beat.of, kinds=len(result.beat.kinds), billing=result.beat.billing, seeded=result.seeded, looked=result.looked,

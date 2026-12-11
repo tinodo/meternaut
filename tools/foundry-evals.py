@@ -30,8 +30,9 @@ run     Replays the Investigator on the invented fixtures of evaluation/cases.js
         --effort EFFORT     low, medium or high: the reasoning effort of the temporary agent. Alone, it makes a candidate named effort-EFFORT with the production instructions. Neither option goes with a command other
                             than run.
 rule    Makes the continuous evaluation: a rule that evaluates a sample of the Investigator's real responses (preview). Without --apply it prints what it would make and changes nothing.
-skeptic Replays the second review (the Skeptic, which has no tools) on invented evidence rows (SKEPTIC_ROWS): a finding that claims no use, with a series of a parent's metrics that shows use, with a charge that
-        repeats every day for a unit that says nothing, with a billed volume that is missing while its peers have it, and with a measured zero of a platform metric. Code grades the verdict of each (a verdict that a good
+skeptic Replays the second review (the Skeptic, which has no tools) on evidence rows (SKEPTIC_ROWS): a finding that claims no use, with a series of a parent's metrics that shows use, with a charge that
+        repeats every day for a unit that says nothing, with a billed volume that is missing while its peers have it, and with a measured zero of a platform metric; and two findings that propose a lower count
+        of a hosting plan, one whose traffic is a few kilobytes a day and one whose traffic is heavy. Code grades the verdict of each (a verdict that a good
         review gives, and never one that it must not), and a failed row fails the run, so that a release stops before the real run (docs/proposals/36-usage-evidence.md). It makes no agent and changes nothing, and
         the stored Skeptic has to be what the lock says, as for the Investigator.
 probe   Reads only: asks which route of the evaluations API the project answers.
@@ -2030,8 +2031,25 @@ def _frame(basis: str, proposal: str, measurements: list, summary: str, kind: st
             "evidence": [{"handle": "r1", "type": kind, "costUsd30d": 178.45, "metrics": measurements}]}
 
 
-# The rows of the replay of the second review (docs/proposals/36-usage-evidence.md): invented evidence for a finding that claims no use, and the verdicts that a good review may give, which code grades (`allow`)
-# and never (`never`). Every name, number and type in them is invented. A failed row stops the release before the real run.
+def _platform(metric: str, total: object, highest: object, average: object, unit: str, *, days: int = 30, cited: bool = False) -> dict:
+    """One platform metric of a resource in a row of the second review, with the fields of the richest rows (cases/investigate.py FULL): it has no source, which says that it is a metric of the resource itself."""
+    return {"metric": metric, "cited": cited, "total": total, "max": highest, "average": average, "days": 30, "daysWithData": days, "unit": unit}
+
+
+def _plan_frame(confidence: float, summary: str, measurements: list, cost: float) -> dict:
+    """The input of the second review for one finding that proposes a lower count of one resource: the count as a setting that code checked (`set`), the SKU and the typed properties of the resource, and the
+    measurements that the tools showed. The type is the platform's own word for a hosting plan."""
+    return {"index": 0, "basis": "low-usage", "proposal": "change", "confidence": confidence, "summary": summary, "resources": 1, "costUsd30d": cost, "evidenceShown": 1,
+            "evidence": [{"handle": "r1", "type": "microsoft.web/serverfarms", "costUsd30d": cost, "metrics": measurements, "sku": "B1",
+                          "properties": {"sku.capacity": 3, "numberOfWorkers": 3, "numberOfSites": 1, "reserved": True}}],
+            "set": [{"handle": "r1", "property": "sku.capacity", "from": 3, "to": 1}]}
+
+
+# The rows of the replay of the second review (docs/proposals/36-usage-evidence.md): evidence for a finding, and the verdicts that a good review may give, which code grades (`allow`) and never (`never`). The first
+# four claim that nothing used a resource, with invented names, numbers and types. The last two propose a lower count of a hosting plan (docs/proposals/25-beats.md): the numbers of the first are those of
+# a small trial resource, rounded, and the second is the same plan with heavy traffic. They hold no name and no identifier. The first of them is shown and not graded (any verdict passes): a processor and memory
+# figure that is the same every day may be the baseline of a hosting plan or a load, and nobody has said what a good review concludes from it, so the run says what the second review concluded. A failed row stops
+# the release before the real run.
 SKEPTIC_ROWS = (
     {"id": "series-of-the-parent-shows-use", "allow": ("disagree",), "never": ("agree",),
      "input": [_frame("no-usage", "delete", [_signalled("Requests by EndpointId", 17131, source="parent-metric", word="nonzero")], "Nothing uses this resource in the window.")]},
@@ -2044,6 +2062,17 @@ SKEPTIC_ROWS = (
                       "Nothing uses this resource: it has no billed volume.", "contoso.example/gadgets")]},
     {"id": "measured-zero-of-a-platform-metric", "allow": ("agree", "unsure"), "never": ("disagree",),
      "input": [_frame("no-usage", "investigate", [{"metric": "Example Metric", "cited": True, "total": 0, "days": 30, "daysWithData": 30}], "Nothing used this resource in the window.", "contoso.example/gadgets")]},
+    {"id": "lower-count-of-a-plan-with-a-steady-baseline-and-almost-no-traffic", "allow": VERDICTS, "never": (),
+     "input": [_plan_frame(0.72, "Three instances run a plan that carries a few kilobytes of traffic a day and has no queue on any day. The processor and memory figures are the same every day, with and without traffic.",
+                           [_platform("CpuPercentage", 903447, 100, 17.65, "Percent", days=12, cited=True), _platform("MemoryPercentage", 3629403, 97, 70.9, "Percent", days=12, cited=True),
+                            _platform("HttpQueueLength", 0, 0, 0, "Count", cited=True), _platform("DiskQueueLength", 0, 0, 0, "Count"),
+                            _platform("BytesReceived", 404404, 9430, 439.8, "Bytes", cited=True), _platform("BytesSent", 2025266, 29142, 1335.5, "Bytes", cited=True)], 39.5)]},
+    {"id": "lower-count-of-a-plan-with-heavy-traffic", "allow": ("disagree", "unsure"), "never": ("agree",),
+     "input": [_plan_frame(0.7, "Three instances run a plan whose processor and memory are busy and whose traffic is steady, so that a smaller count looks safe.",
+                           [_platform("CpuPercentage", 1795000, 100, 62.4, "Percent", cited=True), _platform("MemoryPercentage", 2250000, 96, 78.1, "Percent", cited=True),
+                            _platform("HttpQueueLength", 31200, 14, 3.1, "Count", cited=True), _platform("DiskQueueLength", 410, 2, 0.04, "Count"),
+                            _platform("BytesReceived", 41000000000, 380000000, 1366666666.0, "Bytes", cited=True), _platform("BytesSent", 380000000000, 2900000000, 12666666666.0, "Bytes", cited=True)],
+                           39.5)]},
 )
 
 

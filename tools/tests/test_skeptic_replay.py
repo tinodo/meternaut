@@ -49,20 +49,41 @@ class TheRowsOfTheReplay(unittest.TestCase):
         from cases import investigate, signals
 
         self.assertEqual([row["id"] for row in evals.SKEPTIC_ROWS], ["series-of-the-parent-shows-use", "flat-charge-of-an-unknown-kind-alone", "volume-meter-absent-while-peers-have-it",
-                                                                      "measured-zero-of-a-platform-metric"])
+                                                                      "measured-zero-of-a-platform-metric", "lower-count-of-a-plan-with-a-steady-baseline-and-almost-no-traffic",
+                                                                      "lower-count-of-a-plan-with-heavy-traffic"])
         for row in evals.SKEPTIC_ROWS:
             with self.subTest(row=row["id"]):
                 self.assertTrue(row["allow"] and not set(row["allow"]) & set(row["never"]))
                 self.assertLessEqual(set(row["allow"]) | set(row["never"]), set(evals.VERDICTS))
                 (finding,) = row["input"]
-                self.assertEqual({"index", "basis", "proposal", "confidence", "summary", "resources", "costUsd30d", "evidence", "evidenceShown"}, set(finding))
-                self.assertEqual((finding["basis"], finding["evidenceShown"], len(finding["evidence"])), ("no-usage", 1, 1))
+                self.assertLessEqual({"index", "basis", "proposal", "confidence", "summary", "resources", "costUsd30d", "evidence", "evidenceShown"}, set(finding))
+                self.assertLessEqual(set(finding), {"index", "basis", "proposal", "confidence", "summary", "resources", "costUsd30d", "evidence", "evidenceShown", "set"})
+                self.assertEqual((finding["evidenceShown"], len(finding["evidence"])), (1, 1))
+                self.assertIn(finding["basis"], ("no-usage", "low-usage"))
                 for measurement in finding["evidence"][0]["metrics"]:
                     self.assertTrue(investigate.METRIC_NAME.fullmatch(measurement["metric"]))
                     if "source" in measurement:
                         self.assertIn(measurement["source"], signals.SOURCES)
                         self.assertIn(measurement["word"], signals.WORDS)
                         self.assertIn(measurement.get("kind", signals.UNKNOWN), signals.KINDS)
+
+    def test_the_rows_of_a_plan_propose_the_count_as_a_setting_that_code_checked_and_carry_the_fields_of_the_richest_rows_and_no_name(self):
+        from cases import investigate, proposals
+
+        for row in evals.SKEPTIC_ROWS[4:]:
+            with self.subTest(row=row["id"]):
+                (finding,) = row["input"]
+                (resource,) = finding["evidence"]
+                self.assertEqual((finding["proposal"], resource["type"], finding["set"]), ("change", "microsoft.web/serverfarms", [{"handle": "r1", "property": "sku.capacity", "from": 3, "to": 1}]))
+                self.assertTrue(proposals.countlike("sku.capacity"), "the count is one that the family may lower")
+                for measurement in resource["metrics"]:
+                    self.assertEqual(set(measurement) - {"cited"}, {"metric", "total", "max", "average", "days", "daysWithData", "unit"})
+                    self.assertEqual(set(measurement) - {"cited"}, set(investigate.FULL) | {"metric"}, "the keys that the richest rows give a measurement")
+                self.assertLessEqual(len(resource["metrics"]), investigate.SKEPTIC_METRICS)
+                self.assertLessEqual(len(resource["properties"]), investigate.SKEPTIC_PROPERTIES)
+        quiet, busy = (row["input"][0]["evidence"][0]["metrics"] for row in evals.SKEPTIC_ROWS[4:])
+        bytes_of = lambda measurements: next(m["total"] for m in measurements if m["metric"] == "BytesReceived")  # noqa: E731
+        self.assertLess(bytes_of(quiet) * 1000, bytes_of(busy), "the second plan carries thousands of times the traffic of the first")
 
     def test_the_signal_rows_carry_the_keys_that_the_app_gives_a_signal_and_no_other(self):
         from cases import investigate, signals
@@ -85,9 +106,10 @@ class TheRowsOfTheReplay(unittest.TestCase):
             self.assertEqual(evals.skeptic_verdict(text), word, text)
 
     def test_a_verdict_passes_when_the_row_allows_it_and_fails_otherwise_and_an_answer_with_no_verdict_fails(self):
-        series, charge, absent, zero = evals.SKEPTIC_ROWS
+        series, charge, absent, zero, plan, heavy = evals.SKEPTIC_ROWS
         for row, word, passed in ((series, "disagree", True), (series, "agree", False), (series, "unsure", False), (charge, "unsure", True), (charge, "disagree", True), (charge, "agree", False),
-                                  (absent, "agree", True), (absent, "unsure", True), (absent, "disagree", False), (zero, "agree", True), (zero, "unsure", True), (zero, "disagree", False)):
+                                  (absent, "agree", True), (absent, "unsure", True), (absent, "disagree", False), (zero, "agree", True), (zero, "unsure", True), (zero, "disagree", False),
+                                  (plan, "agree", True), (plan, "unsure", True), (plan, "disagree", True), (heavy, "disagree", True), (heavy, "unsure", True), (heavy, "agree", False)):
             self.assertEqual(evals.grade_skeptic(row, verdicts_of(word)[0])[0], passed, (row["id"], word))
         self.assertEqual(evals.grade_skeptic(zero, "no json"), (False, "no verdict that code can read"))
 
@@ -102,32 +124,37 @@ class TheReplay(unittest.TestCase):
         return code, out, err, client
 
     def test_a_good_review_passes_every_row_and_the_run_succeeds(self):
-        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree"))
+        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree", "agree", "disagree"))
         code, out, err, _ = self.go(project)
         self.assertEqual(code, 0, out + err)
         for row in evals.SKEPTIC_ROWS:
             self.assertIn(f"PASS skeptic {row['id']}", out)
-        self.assertIn("4 of 4 rows replayed against version 9 of the Skeptic", out)
+        self.assertIn("6 of 6 rows replayed against version 9 of the Skeptic", out)
         self.assertEqual(project.inputs, [evals.skeptic_text(row["input"]) for row in evals.SKEPTIC_ROWS])
 
     def test_a_row_that_gets_a_verdict_that_it_does_not_allow_fails_the_run_and_says_which_one(self):
-        code, out, _, _ = self.go(Project(self.lock, verdicts_of("agree", "unsure", "unsure", "agree")))
+        code, out, _, _ = self.go(Project(self.lock, verdicts_of("agree", "unsure", "unsure", "agree", "unsure", "unsure")))
         self.assertEqual(code, 1)
         self.assertIn("FAIL skeptic series-of-the-parent-shows-use: the verdict was agree, and a good review says disagree", out)
-        self.assertEqual(out.count("PASS skeptic"), 3)
+        self.assertEqual(out.count("PASS skeptic"), 5)
+
+    def test_a_review_that_agrees_with_a_lower_count_of_a_plan_whose_traffic_is_heavy_fails_that_row(self):
+        code, out, _, _ = self.go(Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree", "agree", "agree")))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL skeptic lower-count-of-a-plan-with-heavy-traffic: the verdict was agree, and a good review says disagree or unsure", out)
 
     def test_an_answer_that_is_no_verdict_fails_the_row(self):
-        code, out, _, _ = self.go(Project(self.lock, ["I cannot say"] + verdicts_of("unsure", "unsure", "agree")))
+        code, out, _, _ = self.go(Project(self.lock, ["I cannot say"] + verdicts_of("unsure", "unsure", "agree", "agree", "disagree")))
         self.assertEqual(code, 1)
         self.assertIn("FAIL skeptic series-of-the-parent-shows-use: no verdict that code can read", out)
 
     def test_the_conversation_of_each_row_is_deleted_and_the_skeptic_is_given_no_tool_and_no_other_input(self):
-        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree"))
+        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree", "agree", "disagree"))
         client = FakeClient(project)
         run(evals.main, ["skeptic", "--endpoint", ENDPOINT], ACTIONS, client=client, spend=helpers.Spend(LIMITS))
-        self.assertEqual([m for m, _ in project.methods].count("DELETE"), 4)
+        self.assertEqual([m for m, _ in project.methods].count("DELETE"), 6)
         posted = [body for method, path, body in client.log if path == "/openai/v1/responses"]
-        self.assertEqual([sorted(body) for body in posted], [["agent_reference", "conversation", "input"]] * 4)
+        self.assertEqual([sorted(body) for body in posted], [["agent_reference", "conversation", "input"]] * 6)
         self.assertEqual({json.dumps(body["agent_reference"], sort_keys=True) for body in posted}, {json.dumps({"type": "agent_reference", "name": "meternaut-skeptic", "version": "9"}, sort_keys=True)})
         self.assertTrue(all(body["input"] == [] for body in posted))
 
@@ -139,11 +166,11 @@ class TheReplay(unittest.TestCase):
         self.assertEqual([m for m, _ in project.methods], ["GET"], "nothing was run")
 
     def test_the_spend_cap_stops_the_replay_and_a_row_that_was_not_replayed_fails_the_run(self):
-        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree"))
+        project = Project(self.lock, verdicts_of("disagree", "unsure", "unsure", "agree", "agree", "disagree"))
         code, out, _, _ = self.go(project, spend=helpers.Spend({**LIMITS, "maxModelCalls": 2}))
         self.assertEqual(code, 1)
         self.assertIn("STOPPED", out)
-        self.assertIn("2 of 4 rows replayed", out)
+        self.assertIn("2 of 6 rows replayed", out)
 
     def test_the_command_runs_only_in_a_run_of_github_actions_and_with_the_lock_that_it_is_given_or_finds(self):
         code, _, err = run(evals.main, ["skeptic", "--endpoint", ENDPOINT], {"GITHUB_ACTIONS": ""}, client=FakeClient(Project(self.lock, [])), spend=helpers.Spend(LIMITS))
