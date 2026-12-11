@@ -571,13 +571,14 @@ class Harness:
 
 def module_digest() -> str:
     """One digest for the code of the modules that run the tools of the agents, in a fixed order: the tools of the toolbox, the picture of a few resources and the references that two of them show,
-    the tool of the Scholar, the reads of the price list, the reads of the documented limits of the numbers of a type and the reads of what is around a resource (cases/toolbox.py, cases/dossier.py,
-    cases/neighbors.py, cases/library.py, cases/prices.py, cases/ranges.py, cases/surroundings.py: the words that a page says of what was read are in cases/surroundwords.py, which a tool does not run). A
+    the tool of the Scholar, the reads of the price list, the reads of the documented limits of the numbers of a type, the reads of what is around a resource and the signals of use (cases/toolbox.py,
+    cases/dossier.py, cases/neighbors.py, cases/library.py, cases/prices.py, cases/ranges.py, cases/surroundings.py, cases/signals.py: the words that a page says of what was read are in
+    cases/surroundwords.py, which a tool does not run). A
     change to any of them is a change of the code that the lock holds. cases/learning.py was one of them while two tools recalled what it counts;
     they were removed on 2026-12-07, and no tool runs it now."""
-    from . import dossier, library, neighbors, prices, ranges, surroundings, toolbox
+    from . import dossier, library, neighbors, prices, ranges, signals, surroundings, toolbox
 
-    parts = [lockfile.code_form(Path(module.__file__).read_text(encoding="utf-8")) for module in (toolbox, dossier, neighbors, library, prices, ranges, surroundings)]
+    parts = [lockfile.code_form(Path(module.__file__).read_text(encoding="utf-8")) for module in (toolbox, dossier, neighbors, library, prices, ranges, surroundings, signals)]
     return lockfile.sha256_text("\n".join(parts))
 
 

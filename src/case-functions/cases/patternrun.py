@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
-from . import playbook
+from . import playbook, signals
 from .agents import MAX_HANDLES
 from .models import PatternRecord
 from .replay import value_of
@@ -60,13 +60,14 @@ def apply(toolbox: object, pattern: PatternRecord) -> Applied | None:
     conditions = playbook.valid(pattern)
     if conditions is None:
         return None
+    guarded = playbook.guarded(conditions)
     rows = [(resource, properties, handle) for resource, properties, handle in toolbox.held(pattern.kind) if handle]  # type: ignore[attr-defined]
     seen = 0
     hits: list[tuple[float, str, dict]] = []
     for resource, properties, handle in rows:
         found = (toolbox.evidence.get(handle) or {}).get("metrics", {})  # type: ignore[attr-defined]
         metrics = found if isinstance(found, dict) else {}
-        fit = playbook.fits(conditions, lambda condition: value_of(condition, properties, metrics))
+        fit = playbook.fits(guarded, lambda condition: value_of(condition, properties, metrics))
         if fit is None:
             continue
         seen += 1
@@ -84,15 +85,22 @@ def apply(toolbox: object, pattern: PatternRecord) -> Applied | None:
     return Applied(pattern, len(rows), seen, len(hits), tuple(handle for _, handle, _ in kept), raw)
 
 
-def run(toolbox: object, patterns: Iterable[PatternRecord], facts: Callable[[str], object] | None = None) -> list[Applied]:
+def run(toolbox: object, patterns: Iterable[PatternRecord], facts: Callable[[str], object] | None = None, series: Callable[[str], object] | None = None) -> list[Applied]:
     """What the patterns that are in use found over what the run holds, one entry for each pattern that found something, in the order of `chosen`. `facts` reads the facts (cases/surroundings.py) of the
-    resources of a kind that a pattern compares one of, once for each kind and for at most FACT_KINDS kinds: a read that fails leaves those resources without a fact, and they are not counted."""
+    resources of a kind that a pattern compares one of, once for each kind and for at most FACT_KINDS kinds: a read that fails leaves those resources without a fact, and they are not counted. `series` reads, in
+    the same way, the signals (cases/signals.py) of the resources of a kind that a pattern compares a series of a parent's metrics of."""
     ready = chosen(patterns)
     if facts is not None:
         for kind in list(dict.fromkeys(pattern.kind for pattern in ready if any(condition["on"] == "fact" for condition in playbook.valid(pattern) or ())))[:FACT_KINDS]:
             try:
                 facts(kind)
             except Exception:  # noqa: BLE001 (a read for the patterns never stops the run)
+                pass
+    if series is not None:
+        for kind in list(dict.fromkeys(pattern.kind for pattern in ready if any(condition["on"] == "metric" and signals.is_series_name(condition["name"]) for condition in playbook.valid(pattern) or ())))[:FACT_KINDS]:
+            try:
+                series(kind)
+            except Exception:  # noqa: BLE001 (the same)
                 pass
     found = (apply(toolbox, pattern) for pattern in ready)
     return [applied for applied in found if applied is not None]

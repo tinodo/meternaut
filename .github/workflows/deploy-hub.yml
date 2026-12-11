@@ -82,13 +82,14 @@ on:
         required: false
         default: false
       evals_command:
-        description: "Only with foundry-evals: probe (reads which route of the evaluations API the project answers: no model call), run (replays the invented cases of evaluation/cases.jsonl through the Investigator and evaluates them: every model call goes through the AI Gateway and is held to evaluation/limits.json), rule (prints the continuous evaluation rule and makes nothing) or rule-apply (makes it: a rule that evaluates a sample of the Investigator's real responses). Every other action ignores it."
+        description: "Only with foundry-evals: probe (reads which route of the evaluations API the project answers: no model call), run (replays the invented cases of evaluation/cases.jsonl through the Investigator and evaluates them: every model call goes through the AI Gateway and is held to evaluation/limits.json), skeptic (replays the second review, the Skeptic, on four invented evidence rows and grades its verdicts by code: it makes no agent and takes four model calls, and a verdict that a good review does not give fails the run), rule (prints the continuous evaluation rule and makes nothing) or rule-apply (makes it: a rule that evaluates a sample of the Investigator's real responses). Every other action ignores it."
         type: choice
         required: false
         default: probe
         options:
           - probe
           - run
+          - skeptic
           - rule
           - rule-apply
       evals_judge:
@@ -2917,8 +2918,9 @@ jobs:
               ;;
             rule) args="rule --endpoint $FOUNDRY_ENDPOINT" ;;
             rule-apply) args="rule --endpoint $FOUNDRY_ENDPOINT --apply" ;;
+            skeptic) args="skeptic --endpoint $FOUNDRY_ENDPOINT" ;;
             *)
-              echo "::error::evals_command is probe, run, rule or rule-apply. Nothing was changed."
+              echo "::error::evals_command is probe, run, skeptic, rule or rule-apply. Nothing was changed."
               exit 1
               ;;
           esac

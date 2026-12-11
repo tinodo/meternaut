@@ -131,7 +131,7 @@ class TheActionsAreOfferedAndTheStepsFollowTheOrder(unittest.TestCase):
         self.assertIn("never the production agent", description)
 
     def test_the_three_inputs_are_choices_with_the_safe_default(self):
-        for name, default, options in (("evals_command", "probe", ["probe", "run", "rule", "rule-apply"]), ("evals_judge", "none", ["none", "connection", "auto"]),
+        for name, default, options in (("evals_command", "probe", ["probe", "run", "skeptic", "rule", "rule-apply"]), ("evals_judge", "none", ["none", "connection", "auto"]),
                                        ("redteam_mode", "auto", ["auto", "cloud", "dataset"])):
             block = re.search(rf"(?ms)^      {name}:\n(.*?)(?=^      \w|^\w)", WORKFLOW).group(1)
             self.assertIn("        type: choice\n", block, name)
@@ -212,7 +212,7 @@ class TheOperatorIsFoundAndTheToolsAreStartedInIt(unittest.TestCase):
 
     def cases(self):
         yield DRIFT, {}
-        for command in ("probe", "run", "rule", "rule-apply"):
+        for command in ("probe", "run", "skeptic", "rule", "rule-apply"):
             for judge in ("none", "connection", "auto"):
                 yield EVALS, {"EVALS_COMMAND": command, "EVALS_JUDGE": judge}
         yield EVALS, {"EVALS_COMMAND": "run", "EVALS_JUDGE": "none", "EVALS_ONLY": "idle-disk-1,idle-bastion-with-four-units"}
@@ -253,11 +253,12 @@ class TheOperatorIsFoundAndTheToolsAreStartedInIt(unittest.TestCase):
         text = next(a for a in self.started(EVALS, EVALS_COMMAND="run", EVALS_JUDGE="auto") if a.startswith("TOOL_ARGS="))
         self.assertEqual(text, f"TOOL_ARGS=run --endpoint {ENDPOINT} --judge auto --wait-seconds 900")
         self.assertIn(f"TOOL_ARGS=rule --endpoint {ENDPOINT} --apply", self.started(EVALS, EVALS_COMMAND="rule-apply"))
+        self.assertIn(f"TOOL_ARGS=skeptic --endpoint {ENDPOINT}", self.started(EVALS, EVALS_COMMAND="skeptic", EVALS_ONLY="ignored,by-this-command"), "the replay of the second review takes no option of the cases of the Investigator")
         self.assertIn(f"TOOL_ARGS=run --endpoint {ENDPOINT} --mode dataset --wait-seconds 900", self.started(REDTEAM, REDTEAM_MODE="dataset"))
         self.assertIn(f"TOOL_ARGS=run --endpoint {ENDPOINT} --gateway-host {GATEWAY_HOST}", self.started(DRIFT))
         done, _, _ = run_script(EVALS, {"python3": PYTHON}, {**ENV, "EVALS_COMMAND": "delete-everything"})
-        self.assertEqual(done.returncode, 1, "a command that is not one of the four is refused before anything is started")
-        self.assertIn("::error::evals_command is probe, run, rule or rule-apply. Nothing was changed.", done.stdout)
+        self.assertEqual(done.returncode, 1, "a command that is not one of the five is refused before anything is started")
+        self.assertIn("::error::evals_command is probe, run, skeptic, rule or rule-apply. Nothing was changed.", done.stdout)
 
     def test_the_ids_of_evals_only_reach_the_tool_as_words_of_its_arguments_and_no_comma_reaches_the_container(self):
         run_tool = (ROOT / "operator" / "run-tool.sh").read_text(encoding="utf-8")

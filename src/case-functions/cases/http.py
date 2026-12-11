@@ -153,7 +153,7 @@ def docs_calls() -> tuple[tuple[str, "re.Pattern[str]"], ...]:
 
 def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | None = None) -> tuple[tuple[str, "re.Pattern[str]"], ...]:
     """(method, address without its query) of every call that the app may make. `foundry_endpoint` adds the calls of foundry_calls for that one project and `ai_gateway_host` the one
-    call of ai_gateway_calls; without them the app makes none, and every call of the Watch to Azure is a read (two POSTs of Azure Resource Manager and one of the Logs query API ask a
+    call of ai_gateway_calls; without them the app makes none, and every call of the Watch to Azure is a read (two POSTs of Azure Resource Manager and two of the Logs query API ask a
     question: a query). The one GET of /subscriptions lists the subscriptions that the app's own identity can read (scope.py): the Reader role covers it (R1 of
     environment/access-requirements.json), and the address has no part after it. The GET of one subscription (/subscriptions/<id>, nothing after the id) gives its display name, with the same role. The reads of the investigation's deeper tools name their own addresses (a workspace, its tables, its saved
     searches, the deployments of an account, the activity log, the diagnostic settings of a resource, the DNS zone groups of a private endpoint and the address records of a private DNS zone) and never a resource as such: a GET of one resource would read any of its properties. The one GET of a provider (/subscriptions/<id>/providers/<namespace>, nothing after the namespace) gives the property paths that the platform lists for its resource types (Reader holds it, R1), which the toolbox shows a property by. The first entry is the one GET of the public price list (PRICE_CALL): it carries no token and needs no role."""
@@ -169,6 +169,7 @@ def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | No
         METRIC_DEFINITIONS_CALL,
         METRICS_CALL,
         ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Insights/diagnosticSettings", re.I)),
+        ("GET", re.compile(arm + rf"{SCOPE}/providers/Microsoft\.Insights/diagnosticSettingsCategories", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Insights/workbooks", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Insights/eventtypes/management/values", re.I)),
         ("GET", re.compile(arm + rf"/subscriptions/{GUID}/providers/Microsoft\.Security/pricings", re.I)),
@@ -183,6 +184,8 @@ def allowed_calls(foundry_endpoint: str | None = None, ai_gateway_host: str | No
         ("GET", re.compile(arm + ENDPOINT + "/privateDnsZoneGroups", re.I)),
         ("GET", re.compile(arm + DNS_ZONE + "/A", re.I)),
         ("POST", re.compile(re.escape(f"https://{LOG_ANALYTICS_HOST}/v1/workspaces/") + GUID + "/query", re.I)),
+        # The same query API on one Azure resource (Learn, "Querying logs for Azure resources"): the logs of the resource in the workspaces that the caller may read. A query, and no write.
+        ("POST", re.compile(re.escape(f"https://{LOG_ANALYTICS_HOST}/v1") + SCOPE + "/query", re.I)),
         # What the capability profile reads (cases/capability.py): the first page of the lists of billing accounts, reservation orders and savings plan orders that the identity may see, and
         # one line of the price sheet of a subscription. Each address is the list itself, never one account or one order.
         ("GET", re.compile(arm + r"/providers/Microsoft\.Billing/billingAccounts", re.I)),
