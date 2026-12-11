@@ -18,6 +18,7 @@ from typing import Callable, Collection, Mapping, Sequence
 from . import activity, playbook
 from .costs import scope_of
 from .detectors import Context
+from .dossier import PER_HANDLE
 from .toolbox import ERRORS, MAX_LISTED, MAX_RESULT_CHARS, METER_PATTERN, TOOLS, result_cap, seen_hash, type_of_id, type_word
 
 FLOOR_PERCENT = 95  # the dearest kinds that together make this share of the cost of the last 30 days have a beat of their own; the cheaper ones are left to the last beat
@@ -29,6 +30,9 @@ CATCH_ALL_KINDS = 8  # the kinds that the last beat names when it holds what the
 SEED_RESOURCES = 5  # the resources whose picture code reads for a beat before the Investigator starts (cases/dossier.py takes five at most)
 SEED_HOURLY = 3  # of those, the dearest few have their picture at the grain of the hour, which adds the peak and the 95th percentile of the finer buckets (what a thing must carry decides what it needs); the others, at the day
 SEED_CALLS = SEED_RESOURCES + 2 + 2  # the reads that this takes at most: a listing for each kind that is seeded, a picture at the hour and one at the day, and the list prices of the dearest meter of the dearest resource, which are read twice when the product of the meter shows none or only the line of the meter itself
+REFERRER_SEEDS = 2  # the dearest seeds whose referrers are read: the use of a resource that others refer to is in them, and a picture of the resource alone does not show it
+REFERRER_EACH = 2  # the resources of other types that refer to one seed and whose picture is read, at most
+REFERRER_PICTURES = 3  # and of all the seeds of a beat
 MIN_SECONDS = 90  # a beat does not start with less time than this (its reads and a step of the model), and not with fewer tokens than MIN_TOKENS
 SOFT_SHARE = 0.5  # the share of the seconds of a beat after which its tool calls are refused and the agent is told to write its answer (it was 0.7 for the whole run): the model and its tools have this much, and the rest is for the answer
 ANSWER_SECONDS = 60  # what the agent has after that to write its answer: the hard time of a beat is its soft time and this (never more than the seconds of the beat), so that the rounds of an answer always fit
@@ -43,7 +47,7 @@ CARRY_CHARS = 3000  # what a beat is told of the beats before it, at most
 CARRY_ITEMS = 6
 KNOWN_CHARS = 3000  # what a beat is told of the patterns of its kinds and of the follow-ups, at most: the patterns that do not fit are left out, the last first
 ALTERNATIVES_SOURCE = "Azure's public pay-as-you-go list prices for one meter of the dearest resource of this beat, read by code. They are not the prices that this customer pays, and a line of another size or tier is not shown to be equivalent."  # what the alternatives of an input say of themselves
-INPUT_CHARS = result_cap("profile") + result_cap("signals") + CARRY_CHARS + KNOWN_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures and the signals of their resources, what the beats before it concluded, what is known of its kinds and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
+INPUT_CHARS = result_cap("profile") + REFERRER_PICTURES * PER_HANDLE + result_cap("signals") + CARRY_CHARS + KNOWN_CHARS + MAX_RESULT_CHARS + 1000 + len(ALTERNATIVES_SOURCE) + 60  # the first input of a beat: its pictures (and those of what refers to them) and the signals of their resources, what the beats before it concluded, what is known of its kinds and one answer of the tool for alternatives, each at its cap, the source text and the frame of that block (60 is more than it takes), and a little for the rest; when it would be longer the alternatives are left out
 BILLING = "billing-only"  # stands in the ranking for the lines of the bill that no resource owns; it has no slash, so it is never a kind
 EMPTY = "empty"  # the end of a beat that code did not give to the Investigator, because no resource of its kinds was listed
 PRELOAD = "preload"  # the name that the line of the History gives to the read ahead that code makes of the resources of a beat's kinds (Toolbox.preload); it is no tool of the agent
@@ -208,6 +212,7 @@ class Seed:
     failed: int = 0
     alternatives: list[dict] = field(default_factory=list)
     seen: int = 0  # how many of the resources of the beat's kinds the runs of the last days looked at (Toolbox.seen_in): the input of the beat says so when it is not 0
+    referrers: dict[str, list[str]] = field(default_factory=dict)  # the handles of the resources of other types that refer to a seed, whose picture code read as well (`_referrers`), by the handle of the seed
 
 
 def _said(text: object) -> dict:
@@ -257,7 +262,52 @@ def _prices(call: Callable[[str, dict], str], meter: str) -> dict:
     return kept
 
 
-def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[str]], object] | None = None, prefer: Callable[[str], bool] | None = None) -> Seed:
+def _referrers(call: Callable[[str, dict], str], found: Seed, allow: Callable[[int], object] | None = None) -> None:
+    """Reads the picture of the resources of other types that refer to the first seeds, so that the Investigator judges a resource together with what it carries: the use of a resource that others refer
+    to is in them, and a picture of the resource alone does not show it. For each of the first REFERRER_SEEDS seeds whose picture shows a reference to it from another type, one look at what refers to it
+    (the tool `neighbors`), and then one picture, by the day, of at most REFERRER_EACH of those for a seed and REFERRER_PICTURES in all, which is added to the pictures; `found.referrers` names them by
+    the seed. `allow` is told before each of these reads, so that the calls that a beat has for its session are not spent on them. A read that fails leaves the seeds as they were and counts as a read
+    that gave no answer in full."""
+    parts = {part["handle"]: part for picture in found.pictures or [] for part in (picture.get("profiles") if isinstance(picture.get("profiles"), list) else []) if isinstance(part, dict) and isinstance(part.get("handle"), str)}
+    chosen: dict[str, list[str]] = {}
+    taken = set(found.handles)
+    for handle in found.handles[:REFERRER_SEEDS]:
+        part = parts.get(handle) or {}
+        links = part.get("links") if isinstance(part.get("links"), dict) else {}
+        side = links.get("referred_by") if isinstance(links.get("referred_by"), dict) else {}
+        shown = [row for row in side.get("rows", []) if isinstance(row, list) and len(row) > 1 and row[0] != part.get("type") and row[1] == "refers"] if isinstance(side.get("rows"), list) else []
+        if not shown or sum(len(each) for each in chosen.values()) >= REFERRER_PICTURES:
+            continue
+        if allow is not None:
+            allow(1)
+        answer = _said(call("neighbors", {"handle": handle, "direction": "referred_by", "offset": None}))
+        table = answer.get("referred_by") if isinstance(answer.get("referred_by"), dict) else {}
+        cols = table.get("cols") if isinstance(table.get("cols"), list) else []
+        if not {"handle", "type", "relation"} <= set(cols) or not isinstance(table.get("rows"), list):
+            found.failed += 1
+            continue
+        at = {name: cols.index(name) for name in ("handle", "type", "relation")}
+        rows = [row for row in table["rows"] if isinstance(row, list) and len(row) > max(at.values())]
+        names = [row[at["handle"]] for row in rows if row[at["relation"]] == "refers" and row[at["type"]] != part.get("type") and isinstance(row[at["handle"]], str) and row[at["handle"]] not in taken]
+        wanted = list(dict.fromkeys(names))[:min(REFERRER_EACH, REFERRER_PICTURES - sum(len(each) for each in chosen.values()))]
+        if wanted:
+            chosen[handle] = wanted
+            taken.update(wanted)
+    handles = [name for each in chosen.values() for name in each]
+    if not handles:
+        return
+    if allow is not None:
+        allow(1)
+    picture = _said(call("profile", {"handles": handles, "days": None, "grain": "day"}))
+    if picture:
+        found.pictures = [*(found.pictures or []), picture]
+        found.referrers = chosen
+    else:
+        found.failed += 1
+
+
+def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[str]], object] | None = None, prefer: Callable[[str], bool] | None = None,
+         allow: Callable[[int], object] | None = None) -> Seed:
     """Reads, with the tools that the Investigator has and through the same toolbox, the dearest resources of the beat's kinds that no run of the last days looked at (the dearest when all were looked at:
     cases/investigate.py asks the toolbox for that order for these reads, and for no other), one of each kind first, then the next of each, SEED_RESOURCES in all,
     and their pictures: the first SEED_HOURLY at the grain of the hour and the others at the day, so that two calls of `profile` with handles that the Investigator could pass itself. Then, for the
@@ -302,6 +352,7 @@ def seed(call: Callable[[str, dict], str], beat: Beat, warm: Callable[[Sequence[
             found.pictures = [*(found.pictures or []), picture]
         else:
             found.failed += 1
+    _referrers(call, found, allow)
     meter = _dearest_meter(found, max(firsts, key=lambda first: first[0])[1]) if firsts else None  # max keeps the first of equals: the first kind
     prices = _prices(call, meter) if meter else {}
     if prices.get("rows"):
@@ -335,6 +386,7 @@ class Result:
     salvaged: bool = False
     examined: list[str] = field(default_factory=list)
     lines: list[dict] = field(default_factory=list)
+    context: tuple[str, ...] = ()  # the handles of the resources that code pictured with a seed because they refer to it: read for context, and no resource that this beat was for
 
 
 def times(allowed: float) -> tuple[float, float]:
@@ -350,12 +402,13 @@ def looked(toolbox: object, beat: Beat, start: int) -> int:
     return len(activity.touched(part, set(beat.kinds)))
 
 
-def pictured(toolbox: object, start: int) -> frozenset[str]:
-    """The hashes (toolbox.seen_hash) of the resources of which a call of `profile` in the log from `start` on read some of the picture, as `Toolbox.looked_at` says it for the whole log. What the record
-    of the investigation keeps of the beats that went first for the places where a change may be made (`acted`)."""
+def pictured(toolbox: object, start: int, skip: Collection[str] = ()) -> frozenset[str]:
+    """The hashes (toolbox.seen_hash) of the resources of which a call of `profile` in the log from `start` on read some of the picture, as `Toolbox.looked_at` says it for the whole log, except the
+    handles in `skip` (the resources that code pictured with a seed because they refer to it: they are context, and no resource that the beat was for). What the record of the investigation keeps
+    of the beats that went first for the places where a change may be made (`acted`)."""
     shown = getattr(toolbox, "handles", {})
     return frozenset(seen_hash(shown[handle].resource_id.lower()) for call in list(getattr(toolbox, "log", []))[start:] if call.get("name") == "profile" for handle in call.get("read", ())
-                     if handle in shown)
+                     if handle in shown and handle not in skip)
 
 
 def carry(results: Sequence[Result]) -> list[dict]:
@@ -393,6 +446,8 @@ def beat_input(beat: Beat, calls: int, seeded: Seed | None, earlier: Sequence[di
         body["lookedAt"] = {"days": activity.LOOKED_DAYS, "resources": seeded.seen}
     if seeded is not None and seeded.pictures:
         body["pictures"] = seeded.pictures
+    if seeded is not None and seeded.referrers:
+        body["referrersOf"] = seeded.referrers  # the pictures of these resources are there to be read with the seed that they refer to: what a resource carries shows how much it is used
     if seeded is not None and seeded.signals:
         body["signals"] = seeded.signals
     if earlier:

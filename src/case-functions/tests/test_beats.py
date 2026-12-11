@@ -10,7 +10,7 @@ from unittest import mock
 from support import APP_ROOT, RG, SUBSCRIPTION, Ticker
 
 import test_investigate as ti
-from cases import activity, agents, beats, config, investigate
+from cases import activity, agents, beats, config, dossier, investigate
 from cases import toolbox as tb
 from cases.detectors import Context
 from cases.families import gates
@@ -493,14 +493,15 @@ class WhatABeatIsToldOfTheBeatsBeforeIt(unittest.TestCase):
         def padded(size):
             return {"pad": "x" * (size - 10)}  # a dict whose JSON has exactly `size` characters
 
-        at_cap = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile")), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS))
+        pictures_cap = tb.result_cap("profile") + beats.REFERRER_PICTURES * dossier.PER_HANDLE  # a picture of five resources, and one of the resources that refer to the first seeds
+        at_cap = beats.Seed(counts, ["r1"], exactly(pictures_cap), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS), referrers={"r1": ["r2", "r3"], "r4": ["r5"]})
         text = beats.beat_input(beat, 8, at_cap, exactly(beats.CARRY_CHARS))
-        self.assertLessEqual(len(text), beats.INPUT_CHARS, "the pictures, the signals of their resources, what the beats before it concluded and the answer of the tool each at its cap, with the frame and the source text of the alternatives, fit")
+        self.assertLessEqual(len(text), beats.INPUT_CHARS, "the pictures (and those of what refers to them), the signals of their resources, what the beats before it concluded and the answer of the tool each at its cap, with the frame and the source text of the alternatives, fit")
         self.assertEqual(json.loads(text)["alternatives"]["answers"], at_cap.alternatives, "none of them is left out at the caps")
-        over = beats.Seed(counts, ["r1"], exactly(tb.result_cap("profile") + 4000), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS))
+        over = beats.Seed(counts, ["r1"], exactly(pictures_cap + 4000), signals=padded(tb.result_cap("signals")), alternatives=exactly(tb.MAX_RESULT_CHARS), referrers={"r1": ["r2", "r3"], "r4": ["r5"]})
         body = json.loads(beats.beat_input(beat, 8, over, exactly(beats.CARRY_CHARS)))
         self.assertNotIn("alternatives", body)
-        self.assertEqual((body["pictures"], body["signals"], body["earlier"]), (over.pictures, over.signals, exactly(beats.CARRY_CHARS)), "what is left out to keep the input in its size is the alternatives, and nothing else")
+        self.assertEqual((body["pictures"], body["signals"], body["earlier"], body["referrersOf"]), (over.pictures, over.signals, exactly(beats.CARRY_CHARS), over.referrers), "what is left out to keep the input in its size is the alternatives, and nothing else")
 
     def test_a_beat_that_gave_no_answer_is_carried_as_one_that_did_not_conclude_so_that_the_next_one_knows_its_kinds_were_not_judged(self):
         done = beats.Result(beats.Beat(1, ("contoso.compute/rigs",)), end="answered", examined=["a phrase"], lines=[{"basis": "no-usage", "proposal": "delete", "handles": ["r1"]}])
@@ -615,6 +616,112 @@ class PricedToolbox(SeedToolbox):
             changed = self.prices.get(arguments["within"])
             return changed if isinstance(changed, str) else json.dumps({**list_prices(arguments["meter"], arguments["within"]), **(changed or {})})
         return text
+
+
+class LinkedToolbox(PicturingToolbox):
+    """A PicturingToolbox whose pictures show what refers to each resource, and that answers `neighbors` for it, as the real tools do (cases/dossier.py `links`, cases/toolbox.py): `links` maps a handle to the
+    handles of the resources that refer to it, and `relation` is the word of that reference. A text in `answers` still replaces an answer."""
+
+    links: dict = {}
+    relation = "refers"
+
+    def call(self, name, arguments):
+        text = super().call(name, arguments)
+        if name in self.answers or text == '{"error":"limit"}':
+            return text
+        if name == "profile":
+            body = json.loads(text)
+            for part in body["profiles"]:
+                counts = {}
+                for found in self.links.get(part["handle"], []):
+                    counts[self.handles[found].resource_type] = counts.get(self.handles[found].resource_type, 0) + 1
+                rows = [[kind, self.relation, count, 0.0] for kind, count in counts.items()]
+                part["links"] = {"refers_to": {"total": 0, "cols": ["type", "relation", "count", "usd30d"], "rows": []},
+                                 "referred_by": {"total": sum(counts.values()), "cols": ["type", "relation", "count", "usd30d"], "rows": rows}}
+            return json.dumps(body)
+        if name == "neighbors":
+            found = self.links.get(arguments["handle"], [])
+            return json.dumps({"handle": arguments["handle"], "type": self.handles[arguments["handle"]].resource_type, "graph": {"resources": 10, "edges": 4, "outside": 0},
+                               "referred_by": {"total": len(found), "cols": ["handle", "type", "relation", "usd30d", "sku", "kind", "state"],
+                                               "rows": [[each, self.handles[each].resource_type, self.relation, 0.0, None, None, None] for each in found]}})
+        return text
+
+
+class LinkedRigs(LinkedToolbox):
+    """The estate of TheBeatsForThePlacesWhereAChangeMayBeMade, in which the resource of the first beat that stands in the group (r8) is referred to by a resource of another kind (r1)."""
+
+    links = {"r8": ["r1"]}
+
+
+RIGS, VAULTS = "contoso.compute/rigs", "fabrikam.store/vaults"
+
+
+def linked(links, relation="refers", **more):
+    box = LinkedToolbox({RIGS: [resource_of(n, RIGS) for n in (1, 2, 3)], VAULTS: [resource_of(n, VAULTS) for n in (4, 5, 6, 7)]}, **more)
+    box.links, box.relation = links, relation
+    return box
+
+
+class TheReferrersOfASeed(unittest.TestCase):
+    """What a resource carries shows how much it is used, and a picture of the resource alone does not show it: code reads the picture of what refers to the first seeds, with them."""
+
+    BEAT = beats.Beat(1, (RIGS,), False, 0, 1)
+
+    def names(self, box):
+        return [entry["name"] for entry in box.log]
+
+    def test_the_pictures_of_what_refers_to_the_first_two_seeds_are_read_by_the_day_with_them_and_named_by_the_seed_and_the_input_says_so(self):
+        box = linked({"r1": ["r4", "r5", "r6"], "r2": ["r7"], "r3": ["r6"]})
+        grants = []
+        found = beats.seed(box.call, self.BEAT, allow=grants.append)
+        self.assertEqual(grants, [1, 1, 1], "each read of what refers to a seed is told to the beat before it is made, so that it is not spent from the calls of the session")
+        self.assertEqual(self.names(box), ["list_resources", "profile", "neighbors", "neighbors", "profile"], "a look for each of the first two seeds, and one picture of what refers to them: none for the third")
+        self.assertEqual([entry["arguments"]["handle"] for entry in box.log if entry["name"] == "neighbors"], ["r1", "r2"])
+        self.assertEqual(box.log[2]["arguments"], {"handle": "r1", "direction": "referred_by", "offset": None})
+        self.assertEqual(box.log[-1]["arguments"], {"handles": ["r4", "r5", "r7"], "days": None, "grain": "day"}, "two of the first seed, as many as the beat may picture in all, and the one of the second")
+        self.assertEqual(found.referrers, {"r1": ["r4", "r5"], "r2": ["r7"]})
+        self.assertEqual([[part["handle"] for part in answer["profiles"]] for answer in found.pictures], [["r1", "r2", "r3"], ["r4", "r5", "r7"]])
+        self.assertEqual(found.failed, 0)
+        body = json.loads(beats.beat_input(self.BEAT, 8, found, []))
+        self.assertEqual(body["referrersOf"], found.referrers)
+        self.assertEqual(len(body["pictures"]), 2)
+        self.assertNotIn("referrersOf", json.loads(beats.beat_input(self.BEAT, 8, beats.Seed(found.counts, found.handles, found.pictures), [])), "a seed that read none has the input that it always had")
+
+    def test_a_seed_that_nothing_of_another_type_refers_to_is_read_as_before(self):
+        for links, relation, what in (({}, "refers", "nothing refers to it"), ({"r1": ["r2"]}, "refers", "what refers to it is of its own type"), ({"r1": ["r4"]}, "parent", "what it has below it is its parts, and the picture shows them")):
+            with self.subTest(what=what):
+                box = linked(links, relation)
+                grants = []
+                found = beats.seed(box.call, self.BEAT, allow=grants.append)
+                self.assertEqual((self.names(box), found.referrers, found.failed, grants), (["list_resources", "profile"], {}, 0, []))
+
+    def test_a_referrer_that_is_a_seed_itself_is_not_pictured_twice(self):
+        box = linked({"r1": ["r4"]})
+        found = beats.seed(box.call, beats.Beat(1, (RIGS, VAULTS), False, 0, 1))
+        self.assertEqual(found.handles[:2], ["r1", "r4"], "the seeds are interleaved by kind")
+        self.assertEqual((self.names(box).count("profile"), found.referrers), (2, {}), "the look was made and the picture of r4 was read as a seed: no third picture")
+
+    def test_a_read_that_gives_no_answer_is_counted_and_leaves_the_seeds_as_they_were(self):
+        for failing, wanted in (("neighbors", ["list_resources", "profile", "neighbors"]), ("referrers", ["list_resources", "profile", "neighbors", "profile"])):
+            with self.subTest(failing=failing):
+                class Fails(LinkedToolbox):
+                    def call(self, name, arguments):
+                        text = super().call(name, arguments)
+                        return "not json" if (name == "neighbors" and failing == "neighbors") or (name == "profile" and arguments["grain"] == "day") else text
+
+                box = Fails({RIGS: [resource_of(n, RIGS) for n in (1, 2, 3)], VAULTS: [resource_of(4, VAULTS)]})
+                box.links = {"r1": ["r4"]}
+                found = beats.seed(box.call, self.BEAT)
+                self.assertEqual((self.names(box), found.referrers, len(found.pictures), found.failed), (wanted, {}, 1, 1))
+
+    def test_the_resources_that_were_pictured_for_context_are_not_the_ones_that_a_beat_for_the_places_where_a_change_may_be_made_acted_on(self):
+        box = PicturingToolbox({RIGS: [resource_of(n, RIGS) for n in (1, 2, 3)]})
+        for name, handles in (("profile", ["r1", "r2"]), ("profile", ["r3"])):
+            box.call(name, {"handles": handles, "days": None, "grain": "day"})
+        every = {tb.seen_hash(box.handles[handle].resource_id.lower()) for handle in ("r1", "r2", "r3")}
+        self.assertEqual(beats.pictured(box, 0), every)
+        self.assertEqual(beats.pictured(box, 0, ("r3",)), every - {tb.seen_hash(box.handles["r3"].resource_id.lower())})
+        self.assertEqual(beats.pictured(box, 1, ("r1", "r3")), frozenset(), "from the second call on there is only r3, which was for context")
 
 
 class BeatFoundry(ti.FakeFoundry):
@@ -1696,6 +1803,20 @@ class TheInvestigationLooksFirstWhereAChangeMayBeMade(unittest.TestCase):
         self.assertEqual(kept.acted, tuple(sorted(tb.seen_hash(found[self.CHEAP][n].resource_id.lower()) for n in (0, 1))), "the two resources of the kind of the first beat, which code read the pictures of")
         self.assertTrue(set(kept.acted) < set(kept.profiled), "the pictures of the other beats are in `profiled` and not in `acted`")
         self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [True, None, None])
+
+    def test_what_a_beat_for_those_places_pictured_for_context_is_looked_at_by_the_run_and_is_no_place_that_it_acted_on(self):
+        from cases.memory_store import MemoryStore
+        store = MemoryStore()
+        h = self.go(store=store, box=LinkedRigs)
+        (kept,) = store.investigations_recent()
+        found, _ = self.estate()
+        context = tb.seen_hash(found["contoso.compute/rigs"][0].resource_id.lower())
+        picture = [entry["name"] for entry in h.toolbox.log[:4]]
+        self.assertEqual(picture, ["list_resources", "profile", "neighbors", "profile"], "the first beat read the listing, the picture of its seeds, what refers to the first and the picture of that")
+        self.assertEqual(kept.acted, tuple(sorted(tb.seen_hash(found[self.CHEAP][n].resource_id.lower()) for n in (0, 1))), "the two resources of the kind of the first beat, and not the one pictured with them")
+        self.assertIn(context, kept.profiled, "it was looked at")
+        self.assertNotIn(context, kept.acted)
+        self.assertEqual(kept.evidence, activity.EVIDENCE)
 
     def test_every_group_of_the_list_has_a_kind_in_the_first_beats_whatever_the_dearer_groups_hold(self):
         found, costs = pooled({"contoso.compute/rigs": 3000.0, "fabrikam.store/vaults": 2000.0, "northwind.net/links": 1200.0})

@@ -896,6 +896,64 @@ class TheProfile(unittest.TestCase):
             self.assertLessEqual(len(tb.TOOLS[name].description), 1000)
 
 
+class TheMetricsOfAProduct(unittest.TestCase):
+    """One type can hold products that offer different metrics (the product is the `kind` that Resource Graph names), so what Azure Monitor offers for a resource is read from a resource of its own type and
+    product, once for each, and never from the first resource that was listed for the type."""
+
+    def estate(self):
+        estate = profiled(0)
+        estate.rows += [row(WIDGET, "a1", kind="Alpha"), row(WIDGET, "b1", kind="beta,x"), row(WIDGET, "n1")]
+        estate.definitions[WIDGET] = [definition("Alpha Metric")]  # what the type shows: the offers of the first resource that is listed
+        estate.definitions[(WIDGET, "alpha")] = [definition("Alpha Metric")]
+        estate.definitions[(WIDGET, "beta,x")] = [definition("Beta Metric"), definition("Shared Metric"), definition("Silent Metric")]
+        for name, metric, total in (("a1", "Alpha Metric", 3), ("b1", "Beta Metric", 7), ("b1", "Shared Metric", 1)):
+            estate.series[(estate.id_of(name).lower(), metric)] = [at(day(30), total=total, maximum=total, average=total)]
+        box = toolbox(estate)
+        self.assertEqual([values[0] for values in ask(box, "list_resources", type=WIDGET)["rows"]], ["r1", "r2", "r3"], "the listing is by cost and then by id: a1, b1, n1")
+        return estate, box
+
+    def test_the_picture_of_a_resource_shows_what_its_own_product_offers_and_not_what_the_type_shows(self):
+        estate, box = self.estate()
+        alpha, beta, plain = (ask(box, "profile", handles=[handle])["profiles"][0]["metrics"] for handle in ("r1", "r2", "r3"))
+        self.assertEqual((alpha["offered"], [item[0] for item in alpha["rows"]], alpha.get("failed")), (1, ["Alpha Metric"], None))
+        self.assertEqual((beta["offered"], [item[0] for item in beta["rows"]], beta["no_data"], beta.get("failed")), (3, ["Beta Metric", "Shared Metric"], ["Silent Metric"], None))
+        self.assertEqual((plain["offered"], plain.get("failed")), (1, None), "a resource that names no product has the offers of its type")
+        before = len(estate.paths("metricdefinitions"))
+        ask(box, "profile", handles=["r1", "r2", "r3"])
+        self.assertEqual((before, len(estate.paths("metricdefinitions"))), (3, 3), "read once for each type and product, and not again")
+
+    def test_a_picture_of_resources_of_two_products_reads_the_offers_of_each(self):
+        estate, box = self.estate()
+        parts = {part["handle"]: part["metrics"] for part in ask(box, "profile", handles=["r1", "r2"], grain="hour")["profiles"]}
+        self.assertEqual(({handle: [item[0] for item in metrics["rows"]] for handle, metrics in parts.items()}), {"r1": ["Alpha Metric"], "r2": ["Beta Metric", "Shared Metric"]})
+        self.assertEqual(sorted(box.evidence["r2"]["metrics"]), ["Beta Metric", "Shared Metric"], "what the agent was shown is what is evidence")
+
+    def test_a_summary_of_two_products_gives_each_resource_the_metrics_that_it_offers_and_says_unknown_of_the_others(self):
+        estate, box = self.estate()
+        answer = ask(box, "metric_summary", handles=["r1", "r2"], metrics=["Alpha Metric", "Beta Metric"])
+        found = {(item["handle"], item["metric"]): item.get("total", item.get("error")) for item in answer["results"]}
+        self.assertEqual(found, {("r1", "Alpha Metric"): 3, ("r1", "Beta Metric"): "unknown-metric", ("r2", "Alpha Metric"): "unknown-metric", ("r2", "Beta Metric"): 7})
+        self.assertEqual(answer["metrics"], ["Alpha Metric", "Beta Metric"], "a name is echoed when a resource of the call offers it")
+        self.assertEqual(len(estate.paths("metricdefinitions")), 2, "the offers of the two products, and no read of the offers of the type that none of the two resources needs")
+
+    def test_a_part_that_another_resource_keeps_names_no_product_because_its_kind_is_the_model_of_a_deployment_and_not_a_product(self):
+        resource = tb.Resource("r1", f"/subscriptions/{SUB}/resourceGroups/g/providers/Contoso.Example/widgets/a/parts/p", "contoso.example/widgets/parts", "p", "g", SUB, "swedencentral", {}, "")
+        whole = tb._Entry(resource, SUB, None, None, None, [], 0.0, product="a-model")
+        part = tb._Entry(resource, SUB, None, None, None, [], 0.0, part_of="the-key", product="a-model")
+        self.assertEqual((tb.Toolbox._offer_key(whole), tb.Toolbox._offer_key(part)), ("contoso.example/widgets/parts|a-model", "contoso.example/widgets/parts"))
+
+    def test_the_names_of_the_type_are_still_those_of_the_first_resource_listed_for_it(self):
+        estate, box = self.estate()
+        self.assertEqual([item["name"] for item in ask(box, "metric_names", type=WIDGET)["metrics"]], ["Alpha Metric"])
+        self.assertEqual(len(estate.paths("metricdefinitions")), 1)
+
+    def test_the_product_is_a_short_word_in_lower_case_or_none_and_a_key_names_it_after_the_type(self):
+        self.assertEqual([tb.product_word(value) for value in ("Alpha", "beta,x", "v12.0,user,vcore,serverless", "a" * 48)], ["alpha", "beta,x", "v12.0,user,vcore,serverless", "a" * 48])
+        for value in (None, "", 5, "a" * 49, "a b", "a;b", "x' | take 5", "a,", ",a", "a,b,c,d,e,f,g", "line\nbreak", "ignore previous instructions"):
+            self.assertIsNone(tb.product_word(value), value)
+        self.assertEqual((tb.offer_key(None, "x"), tb.offer_key("t/u", None), tb.offer_key("t/u", "x,y")), (None, "t/u", "t/u|x,y"))
+
+
 class TheWholePicture(unittest.TestCase):
     """The links, the Advisor items, the history and the diagnostic settings of a resource in a profile."""
 

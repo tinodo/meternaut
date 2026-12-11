@@ -30,6 +30,11 @@ def digest(resource_id: str) -> str:
     return hashlib.sha256(resource_id.lower().encode()).hexdigest()[:12]
 
 
+def current(**fields) -> InvestigationRecord:
+    """A record of the version of the evidence that is current: what earlier runs looked at counts only for those (activity.EVIDENCE)."""
+    return InvestigationRecord(**{"evidence": activity.EVIDENCE, **fields})
+
+
 def named(box, answer) -> list[str]:
     return [box.handles[row[0]].name for row in answer["rows"]]
 
@@ -274,7 +279,7 @@ class WhatTheEarlierRunsLookedAt(unittest.TestCase):
     NOW = FIRST_DAY + dt.timedelta(days=30)
 
     def record(self, n, days_ago, **more):
-        return InvestigationRecord(run_id=f"run{n:03d}", at=stamp(self.NOW - dt.timedelta(days=days_ago)), **more)
+        return current(run_id=f"run{n:03d}", at=stamp(self.NOW - dt.timedelta(days=days_ago)), **more)
 
     def store(self, *records):
         store = MemoryStore()
@@ -289,7 +294,7 @@ class WhatTheEarlierRunsLookedAt(unittest.TestCase):
 
     def test_a_run_of_exactly_the_window_is_inside_it_and_one_second_older_is_not(self):
         edge = self.NOW - dt.timedelta(days=activity.LOOKED_DAYS)
-        store = self.store(InvestigationRecord(run_id="a", at=stamp(edge), profiled=("aaaaaaaaaaaa",)), InvestigationRecord(run_id="b", at=stamp(edge - dt.timedelta(seconds=1)), profiled=("bbbbbbbbbbbb",)))
+        store = self.store(current(run_id="a", at=stamp(edge), profiled=("aaaaaaaaaaaa",)), current(run_id="b", at=stamp(edge - dt.timedelta(seconds=1)), profiled=("bbbbbbbbbbbb",)))
         self.assertEqual(activity.earlier(store, self.NOW)[0], {"aaaaaaaaaaaa"})
 
     def test_a_store_that_cannot_be_read_or_that_holds_nothing_remembers_nothing(self):
@@ -321,7 +326,7 @@ class WhatTheEarlierRunsLookedAt(unittest.TestCase):
                            self.record(3, 1, acted=("cccccccccccc", "dddddddddddd"), profiled=("eeeeeeeeeeee",)))
         self.assertEqual(activity.acted_earlier(store, self.NOW), {"bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"}, "a run of 22 days ago is outside the window, and a picture that was read in passing is no look at a place")
         edge = self.NOW - dt.timedelta(days=activity.LOOKED_DAYS)
-        store = self.store(InvestigationRecord(run_id="a", at=stamp(edge), acted=("aaaaaaaaaaaa",)), InvestigationRecord(run_id="b", at=stamp(edge - dt.timedelta(seconds=1)), acted=("bbbbbbbbbbbb",)))
+        store = self.store(current(run_id="a", at=stamp(edge), acted=("aaaaaaaaaaaa",)), current(run_id="b", at=stamp(edge - dt.timedelta(seconds=1)), acted=("bbbbbbbbbbbb",)))
         self.assertEqual(activity.acted_earlier(store, self.NOW), {"aaaaaaaaaaaa"}, "the window is the one of the memory of the pictures")
 
     def test_a_record_from_before_the_field_a_store_that_holds_nothing_and_one_that_cannot_be_read_remember_no_place_acted_on(self):
@@ -334,6 +339,16 @@ class WhatTheEarlierRunsLookedAt(unittest.TestCase):
         self.assertEqual(activity.acted_earlier(MemoryStore(), self.NOW), frozenset())
         self.assertEqual(activity.acted_earlier(Down(), self.NOW), frozenset(), "a memory that cannot be read changes the order of the first beats and nothing else")
 
+    def test_a_record_of_another_version_of_the_evidence_counts_for_nothing_so_that_what_was_shown_less_is_looked_at_again(self):
+        old, newer = self.record(1, 2, evidence=0, profiled=("aaaaaaaaaaaa",), acted=("aaaaaaaaaaaa",), kinds=(["contoso.a/x", "lmd"],)), self.record(2, 2, evidence=activity.EVIDENCE + 1, profiled=("bbbbbbbbbbbb",), acted=("bbbbbbbbbbbb",))
+        kept = self.record(3, 1, profiled=("cccccccccccc",), acted=("cccccccccccc",), kinds=(["contoso.c/z", "d"],))
+        self.assertEqual(activity.earlier(self.store(old, newer), self.NOW), (frozenset(), frozenset(), frozenset()), "the runs of a version of the evidence other than this one looked at nothing that this one shows")
+        self.assertEqual(activity.acted_earlier(self.store(old, newer), self.NOW), frozenset())
+        self.assertEqual(activity.earlier(self.store(old, newer, kept), self.NOW), ({"cccccccccccc"}, {"contoso.c/z"}, frozenset()), "and the runs of this one count beside them")
+        self.assertEqual(activity.acted_earlier(self.store(old, newer, kept), self.NOW), {"cccccccccccc"})
+        self.assertEqual(InvestigationRecord(run_id="a", at=stamp(self.NOW)).evidence, 0, "a record from before has the version 0, which is no version that a run has")
+        self.assertGreater(activity.EVIDENCE, 0)
+
 
 class WhatTheRecordKeepsOfWhatWasLookedAt(unittest.TestCase):
     def made(self, box, **more):
@@ -344,6 +359,7 @@ class WhatTheRecordKeepsOfWhatWasLookedAt(unittest.TestCase):
 
     def test_the_record_holds_the_sorted_hashes_of_the_pictures_that_the_beats_for_the_places_read_and_no_more_than_it_has_room_for(self):
         self.assertEqual(self.made(None, acted={"b" * 12, "a" * 12}).acted, ("a" * 12, "b" * 12))
+        self.assertEqual(self.made(None).evidence, activity.EVIDENCE, "and the version of the evidence that the run showed, which decides whether the next run counts them")
         self.assertEqual(self.made(None).acted, (), "a run whose beats went to no place that a change may be made in has none")
         record = self.made(None, acted={f"{n:012x}" for n in range(activity.MAX_ACTED + 20)})
         self.assertEqual(len(record.acted), activity.MAX_ACTED)
@@ -471,7 +487,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
 
     def test_a_kind_that_was_all_looked_at_still_gives_a_seed_and_the_beat_is_not_empty(self):
         everything = tuple(sorted(digest(f"{estate_id}") for estate_id in costs_of(profiled(12))))
-        self.store.investigation_put(InvestigationRecord(run_id="a" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), profiled=everything))
+        self.store.investigation_put(current(run_id="a" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), profiled=everything))
         h, _, box = self.go(2)
         names, body = self.seeded(h, box)
         self.assertEqual(names, ["w1", "w2", "w3", "w4", "w5"], "the dearest first, as when nothing was looked at")
@@ -528,7 +544,8 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
 
     def legacy(self, days_ago=2, run_id="old", kinds=((WIDGET, "lmd"),)):
         """A record as the runs before the hashes wrote it: it has no `profiled`, and the kinds that the run touched."""
-        self.store.investigation_put(InvestigationRecord.from_json(json.dumps({"run_id": run_id, "at": stamp(self.clock() - dt.timedelta(days=days_ago)), "end": "answered", "known": 3, "kinds": [list(kind) for kind in kinds]})))
+        self.store.investigation_put(InvestigationRecord.from_json(json.dumps({"run_id": run_id, "at": stamp(self.clock() - dt.timedelta(days=days_ago)), "end": "answered", "known": 3, "evidence": activity.EVIDENCE,
+                                                                               "kinds": [list(kind) for kind in kinds]})))
 
     def test_the_first_run_after_records_from_before_the_hashes_takes_the_dearest_five_of_the_kinds_that_they_touched_as_seen_and_seeds_the_next_five(self):
         self.legacy()
@@ -562,7 +579,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
     def test_a_record_with_hashes_beside_one_from_before_both_apply_and_the_beat_is_told_of_the_assumed_and_the_real_together_and_none_twice(self):
         self.legacy()
         estate = profiled(12)
-        self.store.investigation_put(InvestigationRecord(run_id="b" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), profiled=tuple(sorted(digest(estate.id_of(f"w{n}")) for n in (4, 6, 7)))))
+        self.store.investigation_put(current(run_id="b" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), profiled=tuple(sorted(digest(estate.id_of(f"w{n}")) for n in (4, 6, 7)))))
         h, _, box = self.go(1)
         names, body = self.seeded(h, box)
         self.assertEqual((names, body["lookedAt"], box.backfill), (["w8", "w9", "w10", "w11", "w12"], {"days": 21, "resources": 7}, {WIDGET: beats.SEED_RESOURCES}), "w1 to w5 are assumed and w6 and w7 are in a hash (w4 is both): seven, and the five that nobody saw")
@@ -571,7 +588,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
     def test_a_record_that_touched_no_kind_assumes_nothing_beside_real_hashes_and_the_seeds_are_the_dearest_that_nobody_saw(self):
         self.legacy(kinds=())  # a run that failed early: no hash and no kind
         estate = profiled(12)
-        self.store.investigation_put(InvestigationRecord(run_id="b" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), kinds=([WIDGET, "lmd"],), profiled=tuple(sorted(digest(estate.id_of(f"w{n}")) for n in range(6, 11)))))
+        self.store.investigation_put(current(run_id="b" * 32, at=stamp(self.clock() - dt.timedelta(days=1)), kinds=([WIDGET, "lmd"],), profiled=tuple(sorted(digest(estate.id_of(f"w{n}")) for n in range(6, 11)))))
         h, _, box = self.go(1)
         names, body = self.seeded(h, box)
         self.assertEqual((names, body["lookedAt"], box.backfill), (["w1", "w2", "w3", "w4", "w5"], {"days": 21, "resources": 5}, {}), "w1 to w5 are not in a hash, and nothing says that an older run looked at them")
@@ -633,7 +650,7 @@ class ARunInTheLastDaysOfARun(unittest.TestCase):
         self.assertTrue(empty.of("investigation.finished") and not {"profiled", "firstTime", "inWindow"} & set(empty.of("investigation.finished")[0]))
 
     def test_a_run_that_looked_at_nothing_in_a_window_that_holds_some_says_so(self):
-        self.store.investigation_put(InvestigationRecord(run_id="a" * 32, at=stamp(self.clock() - dt.timedelta(days=2)), profiled=("aaaaaaaaaaaa", "bbbbbbbbbbbb")))
+        self.store.investigation_put(current(run_id="a" * 32, at=stamp(self.clock() - dt.timedelta(days=2)), profiled=("aaaaaaaaaaaa", "bbbbbbbbbbbb")))
         quiet = ti.Harness(tbeats.BeatFoundry([tbeats.script()]), tbeats.SeedToolbox({}), ti.make_settings(), extras=ti.loop_for(self.clock, self.store), clock=self.clock)
         quiet.go()
         self.assertEqual([n for n in quiet.notes if n.startswith("This run")], ["This run looked at no resources. In 21 days the runs looked at 2 resources."])
@@ -673,7 +690,7 @@ class TheLastBeatOfARunNamesTheKindsThatNoRunTouched(unittest.TestCase):
         found, costs = tbeats.pooled(kinds, per_kind=1)
         touched = list(kinds)[:3]
         store = MemoryStore(clock=clock)
-        store.investigation_put(InvestigationRecord(run_id="a" * 32, at=stamp(clock() - dt.timedelta(days=2)), kinds=tuple([kind, "l"] for kind in touched)))
+        store.investigation_put(current(run_id="a" * 32, at=stamp(clock() - dt.timedelta(days=2)), kinds=tuple([kind, "l"] for kind in touched)))
         h = ti.Harness(tbeats.BeatFoundry([tbeats.script(), tbeats.script()]), tbeats.SeedToolbox(found), ti.make_settings(investigate_beats=2, investigate_max_seconds=1080, investigate_beat_calls=8,
                                                                                                                          investigate_beat_seconds=100), clock=clock, extras=ti.loop_for(clock, store))
         h.contexts = {SUB: Context(locks=[], recent=set(), managed_groups=set(), costs=costs, currency="USD")}

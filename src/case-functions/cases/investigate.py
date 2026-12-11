@@ -1323,7 +1323,7 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         result.seconds = result.seconds or int(s.monotonic() - at)
         result.looked = beats.looked(toolbox, result.beat, log_before)
         if result.beat.acting:
-            out.acted |= beats.pictured(toolbox, log_before)
+            out.acted |= beats.pictured(toolbox, log_before, result.context)
         out.beats.append(result)
         if focused:
             h.emit("investigation.beat", beat=result.beat.number, of=result.beat.of, kinds=len(result.beat.kinds), billing=result.beat.billing, seeded=result.seeded, looked=result.looked,
@@ -1426,7 +1426,13 @@ def _investigate(s: "Services", contexts: Mapping[str, Context], notes: list[str
         if focused:
             # Each beat has an allowance of calls of its own on the shared toolbox, whatever the beats before it used: the reads that code makes for it and the calls of its session (the toolbox allows MAX_CALLS and what is added).
             toolbox.extra_calls = max(toolbox.extra_calls, log_before + beats.SEED_CALLS + calls - MAX_CALLS)
-        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), followed if beat.followup else stands) if focused else None
+
+        def more_calls(count: int) -> None:
+            toolbox.extra_calls += count  # a read of what refers to a seed is no call of the session of the beat: it is added to what the beat may make
+
+        seeded = beats.seed(recorded(beat, "code", number), beat, warmed(beat, number), followed if beat.followup else stands, more_calls) if focused else None
+        if seeded is not None:
+            result.context = tuple(name for each in seeded.referrers.values() for name in each)  # pictured with a seed that they refer to: no resource that the beat was for (`acted` leaves them out)
         calls_from = len(toolbox.log) if focused or out.beats else 0  # the calls of the beat's own session are the ones after the reads that code made for it
         if seeded is not None and seeded.handles and hasattr(toolbox, "signals_for"):
             # The signals of the resources of the pictures (cases/signals.py) are read for the beat as its pictures are, in a time of their own, and are in its first input: the Investigator may cite them as

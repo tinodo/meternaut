@@ -696,6 +696,9 @@ class InvestigationRecord(Record):
     # The same hashes, of the resources whose picture a beat that went first for the places where a change may be made read (cases/beats.py `acting`): the memory of those beats alone, because a picture that a
     # beat for the rest of the estate read in passing is no look at a place where a change may be made. A record from before has none: nothing is known to have been acted on.
     acted: tuple[str, ...] = ()
+    # The version of what an investigation shows of a resource (cases/activity.py EVIDENCE) when it was kept: the memory above counts only for runs of the version that is current, so that the places where a
+    # change may be made are pictured again when what the Investigator is shown of their resources has improved. A record from before has 0.
+    evidence: int = 0
 
 
 @dataclass(frozen=True)

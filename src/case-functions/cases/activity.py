@@ -33,6 +33,7 @@ LOOKED_DAYS = 21  # a resource whose picture a run of these days read, and a kin
 UNREADABLE = "The earlier investigations could not be read, so this run took the dearest resources first."  # the note of a run whose memory (the records of the last days) could not be read
 MAX_PROFILED = 300  # the hashes of the pictures that a record keeps: a run at the budgets of today reads about 160, and 300 are about 4,500 characters of a row of 30,000
 MAX_ACTED = 100  # the hashes of the pictures that the beats for the places where a change may be made read: a beat reads five at most, and a plan has three of them
+EVIDENCE = 1  # the version of what an investigation shows of a resource (the pictures that code reads for a beat and the answers of the tools): `acted` counts only for records of this version, so that the places where a change may be made are pictured again when it improved; raise it then (1: the metrics that Azure Monitor offers are those of the resource's own product, and the resources that refer to a seed are pictured with it)
 BEAT_PHRASES = 3  # what a beat said that it examined, at most as many phrases as this
 NAME = re.compile(r"\w+(?:[.-]\w+)*")  # a word that may be a resource's name: a full stop or a dash ends it unless a letter follows
 MAX_DOUBTS, DOUBT, NOTE = 2, 120, 160  # objections of the second AI that a record keeps, and the longest of one of them and of a note of code
@@ -130,11 +131,12 @@ def stop_of(harness: object) -> str:
 def earlier(store: object, now: dt.datetime) -> tuple[frozenset[str], frozenset[str], frozenset[str]] | None:
     """What the runs of the last LOOKED_DAYS days looked at, from their records: the hashes of the resources whose picture was read, the kinds that their tools touched, and the kinds that the records
     without a hash touched. A record without a hash is one from before the hashes, which seeded the dearest resources of the kinds of its beats, or one of a run that read no picture, which cannot be
-    told from it: the toolbox takes the dearest of those kinds as looked at, beside the hashes. A record that touched no kind (a run that failed early) assumes nothing. None when the store cannot be
+    told from it: the toolbox takes the dearest of those kinds as looked at, beside the hashes. A record that touched no kind (a run that failed early) assumes nothing. Only records of the version of the
+    evidence that is current count (EVIDENCE): a resource that a run looked at when its picture showed less is one that no run looked at. None when the store cannot be
     read: the seeds are then the dearest first, as they always were, and the run says so (cases/investigate.py)."""
     since = stamp(now - dt.timedelta(days=LOOKED_DAYS))
     try:
-        found = [record for record in store.investigations_recent(KEPT_INVESTIGATIONS) if record.at >= since]  # type: ignore[attr-defined]
+        found = [record for record in store.investigations_recent(KEPT_INVESTIGATIONS) if record.at >= since and record.evidence == EVIDENCE]  # type: ignore[attr-defined]
         return (frozenset(word for record in found for word in record.profiled), frozenset(kind for record in found for kind, _ in record.kinds),
                 frozenset(kind for record in found if not record.profiled for kind, _ in record.kinds))
     except Exception as error:  # noqa: BLE001 (a store that cannot be read changes the order of the seeds and nothing else)
@@ -144,11 +146,12 @@ def earlier(store: object, now: dt.datetime) -> tuple[frozenset[str], frozenset[
 
 def acted_earlier(store: object, now: dt.datetime) -> frozenset[str]:
     """The hashes of the resources whose picture a beat for the places where a change may be made read in the runs of the last LOOKED_DAYS days (`InvestigationRecord.acted`): the memory that
-    `beats.acting` rests on. A picture that a beat for the rest of the estate read, in passing, does not count here: it was no look at a place where a change may be made. Empty when there is no record
-    with the hashes and when the store cannot be read, so that every resource in those places is then one that no run acted on."""
+    `beats.acting` rests on. A picture that a beat for the rest of the estate read, in passing, does not count here: it was no look at a place where a change may be made. Nor does one that a run
+    of another version of the evidence read (EVIDENCE): what was shown of the resource has improved since, so the resource is one that no run acted on. Empty when there is no record with the hashes
+    and when the store cannot be read, so that every resource in those places is then one that no run acted on."""
     since = stamp(now - dt.timedelta(days=LOOKED_DAYS))
     try:
-        return frozenset(word for record in store.investigations_recent(KEPT_INVESTIGATIONS) if record.at >= since for word in record.acted)  # type: ignore[attr-defined]
+        return frozenset(word for record in store.investigations_recent(KEPT_INVESTIGATIONS) if record.at >= since and record.evidence == EVIDENCE for word in record.acted)  # type: ignore[attr-defined]
     except Exception as error:  # noqa: BLE001 (a store that cannot be read changes the order of the first beats and nothing else)
         LOG.warning("the earlier investigations could not be read (%s)", type(error).__name__)
         return frozenset()
@@ -219,7 +222,7 @@ def record_of(s: object, out: "Investigation", contexts: Mapping[str, "Context"]
         findings=tuple(entry_of(f, names) | ({"beat": f.beat} if parts else {}) for f in out.findings[:MAX_FINDINGS]), known=len(exist), looked=len(done),
         kinds=tuple([kind, done[kind]] for kind in order if kind in done)[:MAX_KINDS], unread=tuple(kind for kind in order if kind not in done)[:MAX_KINDS], subs=len(st.subscriptions),
         subs_costed=costed, beats=tuple(parts), more=max(0, len(out.findings) - MAX_FINDINGS), profiled=tuple(sorted(getattr(out.toolbox, "looked_at", frozenset)()))[:MAX_PROFILED],
-        acted=tuple(sorted(getattr(out, "acted", ())))[:MAX_ACTED]))
+        acted=tuple(sorted(getattr(out, "acted", ())))[:MAX_ACTED], evidence=EVIDENCE))
 
 
 def keep(s: object, out: "Investigation", contexts: Mapping[str, "Context"], *, trigger: str, opened: object) -> None:
