@@ -113,24 +113,36 @@ class TheFocusThatCodeChooses(unittest.TestCase):
 
     def test_the_kinds_of_the_places_where_a_change_may_be_made_have_the_first_beats_whatever_they_cost_and_the_others_follow_in_their_own_order(self):
         plan = beats.plan(ESTATE, UNOWNED, 6, first=["litware.b/y", "tailspin.misc/bits"])
-        self.assertEqual(kinds_of(plan), [["litware.b/y"], ["tailspin.misc/bits"], ["contoso.compute/rigs", "contoso.compute/racks"], ["fabrikam.store/vaults", "fabrikam.store/lockers"],
-                                          ["northwind.net/links", "northwind.net/hubs"], ["adatum.data/lakes", "tailspin.misc/things", "woodgrove.tiny/dots", "litware.a/x"]])
-        self.assertEqual([beat.acting for beat in plan], [True, True, False, False, False, False])
-        self.assertEqual([beat.billing for beat in plan], [False] * 5 + [True], "the lines that no resource owns wait in the last beat, as what did not fit")
+        self.assertEqual(kinds_of(plan), [["litware.b/y", "tailspin.misc/bits"], ["contoso.compute/rigs", "contoso.compute/racks"], ["fabrikam.store/vaults", "fabrikam.store/lockers"],
+                                          ["northwind.net/links", "northwind.net/hubs"], [], ["adatum.data/lakes", "tailspin.misc/things", "woodgrove.tiny/dots", "litware.a/x"]])
+        self.assertEqual([beat.acting for beat in plan], [True, False, False, False, False, False])
+        self.assertEqual([beat.billing for beat in plan], [False] * 4 + [True, False], "the lines that no resource owns are ranked like a kind, and wait their turn")
         self.assertEqual([(beat.number, beat.of) for beat in plan], [(n, 6) for n in range(1, 7)])
-        self.assertEqual(beats.ACTING_BEATS, 2)
+        self.assertEqual((beats.ACTING_BEATS, beats.ACTING_KINDS), (3, 2))
 
-    def test_the_kinds_that_go_first_share_a_beat_when_they_are_of_one_service_and_every_kind_is_in_one_beat_only(self):
+    def test_the_kinds_that_go_first_share_a_beat_two_by_two_whatever_their_services_and_every_kind_is_in_one_beat_only(self):
         plan = beats.plan(ESTATE, UNOWNED, 8, first=["contoso.compute/racks", "fabrikam.store/lockers", "contoso.compute/rigs"])
-        self.assertEqual(kinds_of(plan)[:2], [["contoso.compute/racks", "contoso.compute/rigs"], ["fabrikam.store/lockers"]])
+        self.assertEqual(kinds_of(plan)[:2], [["contoso.compute/racks", "fabrikam.store/lockers"], ["contoso.compute/rigs"]])
         self.assertEqual([beat.acting for beat in plan], [True, True] + [False] * 6)
         self.assertEqual(len(plan), 8)
         placed = [kind for beat in plan for kind in beat.kinds]
         self.assertEqual((len(placed), set(placed)), (len(ESTATE), set(ESTATE)), "every kind is looked at, and none twice")
 
+    def test_the_kinds_of_six_places_go_first_in_three_beats_of_two_and_the_others_keep_the_beats_that_are_left(self):
+        six = [f"place{n}.misc/kind{n}" for n in range(1, 7)]
+        costs = {**{kind: 1.0 for kind in six}, **{f"contoso.compute/k{n}": 1000.0 - n for n in range(5)}}
+        plan = beats.plan(costs, 0.0, 8, first=six)
+        self.assertEqual(kinds_of(plan)[:3], [six[:2], six[2:4], six[4:]])
+        self.assertEqual([beat.acting for beat in plan], [True, True, True] + [False] * (len(plan) - 3))
+        self.assertEqual(len(kinds_of(plan)), 6, "three for the places, and the dearest kinds that are left")
+        self.assertEqual(sum(1 for beat in plan if beat.acting), beats.ACTING_BEATS, "a seventh place waits for the next run: its turn comes when these have been acted on")
+        seven = beats.plan({**costs, "place7.misc/kind7": 1.0}, 0.0, 8, first=[*six, "place7.misc/kind7"])
+        self.assertEqual(sum(1 for beat in seven if beat.acting), beats.ACTING_BEATS)
+        self.assertEqual(sum(len(beat.kinds) for beat in seven if beat.acting), beats.ACTING_BEATS * beats.ACTING_KINDS)
+
     def test_a_kind_that_is_not_on_the_bill_twice_in_the_list_or_the_lines_of_no_resource_is_not_a_beat_that_goes_first(self):
         plan = beats.plan(ESTATE, UNOWNED, 6, first=["nobody.none/x", "contoso.compute/rigs", "contoso.compute/rigs", beats.BILLING, "litware.a/x"])
-        self.assertEqual((kinds_of(plan)[:2], [beat.acting for beat in plan][:3]), ([["contoso.compute/rigs"], ["litware.a/x"]], [True, True, False]))
+        self.assertEqual((kinds_of(plan)[:2], [beat.acting for beat in plan][:3]), ([["contoso.compute/rigs", "litware.a/x"], ["fabrikam.store/vaults", "fabrikam.store/lockers"]], [True, False, False]))
         placed = [kind for beat in plan for kind in beat.kinds]
         self.assertEqual(len(placed), len(set(placed)))
 
@@ -142,8 +154,8 @@ class TheFocusThatCodeChooses(unittest.TestCase):
 
     def test_a_plan_with_room_for_two_beats_puts_the_first_one_for_those_places_and_a_plan_with_room_for_one_leaves_them_out(self):
         two = beats.plan(ESTATE, UNOWNED, 2, first=["litware.b/y", "tailspin.misc/bits"])
-        self.assertEqual((len(two), kinds_of(two)[0], [beat.acting for beat in two]), (2, ["litware.b/y"], [True, False]))
-        self.assertEqual((two[1].kinds[:2], two[1].rest, two[1].billing), (("contoso.compute/rigs", "fabrikam.store/vaults"), 3, True), "the others are in the last beat, which names 8 and counts the rest")
+        self.assertEqual((len(two), kinds_of(two)[0], [beat.acting for beat in two]), (2, ["litware.b/y", "tailspin.misc/bits"], [True, False]))
+        self.assertEqual((two[1].kinds[:2], two[1].rest, two[1].billing), (("contoso.compute/rigs", "fabrikam.store/vaults"), 2, True), "the others are in the last beat, which names 8 and counts the rest")
         self.assertEqual(beats.plan(ESTATE, UNOWNED, 1, first=["litware.b/y"]), beats.plan(ESTATE, UNOWNED, 1))
 
     def test_without_kinds_that_go_first_the_plan_is_what_it_was_at_every_size(self):
@@ -192,6 +204,16 @@ class TheTypedWordsOfABeat(unittest.TestCase):
         self.assertTrue(beats.Beat().open)
         self.assertFalse(beats.Beat(1, ("contoso.compute/rigs",)).open)
         self.assertFalse(beats.Beat(1, (), True).open)
+
+    def test_the_pictures_that_a_part_of_the_log_read_are_the_resources_of_its_profile_calls_that_the_toolbox_has_shown_and_no_other_call(self):
+        resources = [ti.resource(n) for n in (1, 2, 3)]
+        box = ti.FakeToolbox(resources)
+        box.log.extend([{"name": "profile", "read": {"r1": "m"}}, {"name": "describe", "read": {"r2": "d"}}, {"name": "profile", "read": {"r2": "m", "r9": "m"}}, {"name": "profile"}])
+        first, second = (tb.seen_hash(resources[n].resource_id.lower()) for n in (0, 1))
+        self.assertEqual(beats.pictured(box, 0), {first, second}, "a describe is no picture, a handle that was never shown is no resource, and a call that read nothing adds none")
+        self.assertEqual(beats.pictured(box, 2), {second}, "only the calls of the beat: the log from its start on")
+        self.assertEqual(beats.pictured(box, 4), frozenset())
+        self.assertEqual(beats.pictured(object(), 0), frozenset(), "a toolbox that keeps no log read no picture")
 
 
 class WhatCodeReadsForABeatBeforeTheInvestigatorStarts(unittest.TestCase):
@@ -535,6 +557,19 @@ class SeedToolbox(ti.FakeToolbox):
         if name == "profile":
             return json.dumps({"days": 30, "profiles": [{"handle": h, "type": self.handles[h].resource_type} for h in arguments["handles"]]})
         return "{}"
+
+
+class PicturingToolbox(SeedToolbox):
+    """A SeedToolbox whose log says which resources of a picture were read, as the real toolbox's does, and that says which pictures it read (`Toolbox.looked_at`)."""
+
+    def call(self, name, arguments):
+        text = super().call(name, arguments)
+        if name == "profile" and self.log:
+            self.log[-1]["read"] = {handle: "m" for handle in arguments["handles"]}
+        return text
+
+    def looked_at(self, start=0):
+        return frozenset(tb.seen_hash(self.handles[handle].resource_id.lower()) for call in self.log[start:] if call["name"] == "profile" for handle in call.get("read", ()))
 
 
 def part_of(handle, *meters):
@@ -1493,11 +1528,34 @@ class WhereAChangeMayBeMade(unittest.TestCase):
     def test_a_group_in_which_no_run_looked_at_any_resource_goes_first_even_when_its_resources_cost_less(self):
         costs = {**self.COSTS, placed("rg-new", "tailspin.misc/bits", "z"): 2.0}
         groups = [OPEN, (SUBSCRIPTION, "rg-new")]
-        self.assertEqual(self.kinds(costs=costs, groups=groups), ["fabrikam.store/vaults", "contoso.compute/rigs", "contoso.compute/racks", "tailspin.misc/bits"], "nothing was looked at: by cost")
+        self.assertEqual(self.kinds(costs=costs, groups=groups), ["fabrikam.store/vaults", "tailspin.misc/bits", "contoso.compute/rigs", "contoso.compute/racks"],
+                         "nothing was looked at: the dearest kind of each group in turn, the dearer group first, then the next kind of each")
         looked = frozenset({tb.seen_hash(placed("rg-open", "fabrikam.store/vaults", "b"))})
         self.assertEqual(self.kinds(costs=costs, groups=groups, looked=looked), ["tailspin.misc/bits", "contoso.compute/rigs", "contoso.compute/racks"],
-                         "a run looked into the first group and into the second none: what nobody has seen comes first, and the rest follows by cost")
+                         "a run looked into the first group and into the second none: what nobody has seen takes its turn first")
         self.assertEqual(self.kinds(costs=costs, groups=[OPEN], looked=looked), ["contoso.compute/rigs", "contoso.compute/racks"], "a group that is not on the list is not looked into first")
+
+    def test_every_group_has_its_turn_so_that_a_group_of_cheap_kinds_is_not_behind_the_dearest_kinds_of_another(self):
+        hub = {placed("rg-hub", f"contoso.net/k{n}", f"h{n}"): 500.0 - n for n in range(6)}
+        lab = {placed("rg-lab", "tailspin.misc/bits", "lab"): 31.0, placed("rg-lab", "tailspin.misc/dots", "dot"): 0.2}
+        small = {placed("rg-small", "woodgrove.tiny/dots", "s"): 3.0}
+        order = self.kinds(costs={**hub, **lab, **small}, groups=[(SUBSCRIPTION, "rg-hub"), (SUBSCRIPTION, "rg-lab"), (SUBSCRIPTION, "rg-small")])
+        self.assertEqual(order[:3], ["contoso.net/k0", "tailspin.misc/bits", "woodgrove.tiny/dots"], "the first kind of each group, the dearer group first")
+        self.assertEqual(order[3:5], ["contoso.net/k1", "tailspin.misc/dots"], "then the second kind of each group that has one")
+        self.assertEqual(order[5:], [f"contoso.net/k{n}" for n in range(2, 6)], "and the group with many kinds goes on alone")
+        self.assertEqual(len(order), len(set(order)), "a kind is placed once")
+
+    def test_a_kind_that_another_group_took_its_turn_with_is_not_placed_again_and_the_group_takes_its_next_kind(self):
+        both = {placed("rg-a", "contoso.compute/rigs", "a1"): 90.0, placed("rg-a", "fabrikam.store/vaults", "a2"): 20.0, placed("rg-b", "contoso.compute/rigs", "b1"): 80.0,
+                placed("rg-b", "northwind.net/links", "b2"): 10.0}
+        self.assertEqual(self.kinds(costs=both, groups=[(SUBSCRIPTION, "rg-a"), (SUBSCRIPTION, "rg-b")]), ["contoso.compute/rigs", "northwind.net/links", "fabrikam.store/vaults"],
+                         "rg-b has the dearest kind of rg-a as its first, so its turn is the next one")
+
+    def test_the_groups_that_have_the_same_cost_take_their_turns_by_name_and_the_order_does_not_depend_on_the_order_of_the_lines(self):
+        costs = {placed("rg-b", "contoso.compute/rigs", "b"): 10.0, placed("rg-a", "fabrikam.store/vaults", "a"): 10.0}
+        groups = [(SUBSCRIPTION, "rg-a"), (SUBSCRIPTION, "rg-b")]
+        self.assertEqual(self.kinds(costs=costs, groups=groups), ["fabrikam.store/vaults", "contoso.compute/rigs"])
+        self.assertEqual(self.kinds(costs=dict(reversed(list(costs.items()))), groups=groups), ["fabrikam.store/vaults", "contoso.compute/rigs"])
 
     def test_a_group_of_the_same_name_in_another_subscription_is_not_the_group_and_the_case_of_the_id_does_not_matter(self):
         other = placed("rg-open", "northwind.net/links", "z", "99999999-2222-3333-4444-555555555555")
@@ -1583,15 +1641,15 @@ class TheInvestigationLooksFirstWhereAChangeMayBeMade(unittest.TestCase):
         found[self.CHEAP] = resources
         return found, costs
 
-    def go(self, *, scopes=(ChangeScope(SUBSCRIPTION, "rg-open"),), looked=frozenset(), with_loop=True):
+    def go(self, *, scopes=(ChangeScope(SUBSCRIPTION, "rg-open"),), looked=frozenset(), acted=frozenset(), with_loop=True, store=None, box=SeedToolbox):
         found, costs = self.estate()
-        extras = ti.loop_for(ti.fixed_clock) if with_loop else None
+        extras = ti.loop_for(ti.fixed_clock, store) if with_loop else None
         if extras is not None:
             extras.settings = replace(extras.settings, real_change_scopes=tuple(scopes))
         values = dict(investigate_beats=3, investigate_max_seconds=1080, investigate_beat_calls=8, investigate_beat_seconds=100)
-        h = ti.Harness(BeatFoundry([script(), script(), script()]), SeedToolbox(found), ti.make_settings(**values), extras=extras)
+        h = ti.Harness(BeatFoundry([script(), script(), script()]), box(found), ti.make_settings(**values), extras=extras)
         h.contexts = {SUBSCRIPTION: Context(locks=[], recent=set(), managed_groups=set(), costs=costs, currency="USD")}
-        with mock.patch.object(activity, "earlier", return_value=(looked, frozenset(), frozenset())):
+        with mock.patch.object(activity, "earlier", return_value=(looked, frozenset(), frozenset())), mock.patch.object(activity, "acted_earlier", return_value=acted):
             h.go()
         return h
 
@@ -1615,12 +1673,49 @@ class TheInvestigationLooksFirstWhereAChangeMayBeMade(unittest.TestCase):
             self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [None, None, None])
             self.assertEqual(self.listings(h), [beats.SEED_RESOURCES] * 4)
 
-    def test_a_resource_that_a_run_looked_at_does_not_bring_its_kind_first_again(self):
+    def test_a_resource_that_a_beat_for_those_places_acted_on_does_not_bring_its_kind_first_again(self):
+        found, _ = self.estate()
+        acted = frozenset({tb.seen_hash(found[self.CHEAP][1].resource_id.lower())})
+        h = self.go(acted=acted)
+        self.assertEqual(self.focus(h), [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]])
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [None, None, None])
+
+    def test_a_picture_that_a_run_read_in_passing_does_not_take_a_resource_out_of_the_places_that_go_first(self):
         found, _ = self.estate()
         looked = frozenset({tb.seen_hash(found[self.CHEAP][1].resource_id.lower())})
         h = self.go(looked=looked)
-        self.assertEqual(self.focus(h), [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]])
-        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [None, None, None])
+        self.assertEqual(self.focus(h)[0], [self.CHEAP], "the picture was read in the last beat of a run: nobody acted on the place, so its kind has the first beat")
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [True, None, None])
+
+    def test_the_record_keeps_the_hashes_of_the_pictures_of_the_beats_that_went_first_and_of_no_other_beat(self):
+        from cases.memory_store import MemoryStore
+        store = MemoryStore()
+        h = self.go(store=store, box=PicturingToolbox)
+        (kept,) = store.investigations_recent()
+        found, _ = self.estate()
+        self.assertEqual(kept.acted, tuple(sorted(tb.seen_hash(found[self.CHEAP][n].resource_id.lower()) for n in (0, 1))), "the two resources of the kind of the first beat, which code read the pictures of")
+        self.assertTrue(set(kept.acted) < set(kept.profiled), "the pictures of the other beats are in `profiled` and not in `acted`")
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")], [True, None, None])
+
+    def test_every_group_of_the_list_has_a_kind_in_the_first_beats_whatever_the_dearer_groups_hold(self):
+        found, costs = pooled({"contoso.compute/rigs": 3000.0, "fabrikam.store/vaults": 2000.0, "northwind.net/links": 1200.0})
+        hub, lab, small = "rg-hub", "rg-lab", "rg-open"
+        for number, group, kind, usd in ((7, hub, "tailspin.misc/bits", 900.0), (8, hub, "tailspin.misc/gears", 800.0), (9, hub, "tailspin.misc/cogs", 700.0), (10, lab, "woodgrove.tiny/dots", 4.0),
+                                         (11, small, "litware.a/x", 3.0)):
+            provider, _, type_name = kind.partition("/")
+            made = ti.resource(number, resource_id=f"{RG}/{group}/providers/{provider}/{type_name}/item-{number}", resource_type=kind, name=f"item-{number}", resource_group=group, cost_usd_30d=usd)
+            found[kind] = [made]
+            costs[made.resource_id.lower()] = usd
+        values = dict(investigate_beats=5, investigate_max_seconds=1080, investigate_beat_calls=8, investigate_beat_seconds=100)
+        extras = ti.loop_for(ti.fixed_clock)
+        extras.settings = replace(extras.settings, real_change_scopes=tuple(ChangeScope(SUBSCRIPTION, group) for group in (hub, lab, small)))
+        h = ti.Harness(BeatFoundry([script() for _ in range(5)]), SeedToolbox(found), ti.make_settings(**values), extras=extras)
+        h.contexts = {SUBSCRIPTION: Context(locks=[], recent=set(), managed_groups=set(), costs=costs, currency="USD")}
+        h.go()
+        focus = self.focus(h)
+        self.assertEqual(focus[:3], [["tailspin.misc/bits", "woodgrove.tiny/dots"], ["litware.a/x", "tailspin.misc/gears"], ["tailspin.misc/cogs"]],
+                         "the dearest kind of each group in turn, and then the next of the group that has more: the groups of a few dollars are not behind the three dear kinds of the first")
+        self.assertEqual([e.get("acting") for e in h.of("investigation.beat")][:4], [True, True, True, None])
 
     def test_the_groups_count_while_one_of_the_two_lines_of_the_owner_is_on_and_stop_counting_when_both_are_off(self):
         by_cost = [["contoso.compute/rigs"], ["fabrikam.store/vaults"], ["northwind.net/links", self.CHEAP]]

@@ -22,7 +22,8 @@ from .toolbox import ERRORS, MAX_LISTED, MAX_RESULT_CHARS, METER_PATTERN, TOOLS,
 
 FLOOR_PERCENT = 95  # the dearest kinds that together make this share of the cost of the last 30 days have a beat of their own; the cheaper ones are left to the last beat
 BEAT_KINDS = 2  # the most kinds of one beat: the dearest one that no beat has, and at most one more of the same service (it was three: the dearest things then had a third of a session)
-ACTING_BEATS = 2  # the beats that go first, to the kinds of the resources that stand in a group where a change may be made and that no run of the last days looked at: the cost of a kind alone may never bring a run there
+ACTING_BEATS = 3  # the beats that go first, to the kinds of the resources that stand in a group where a change may be made and that no run of the last days acted on, a turn for each group (`acting`): the cost of a kind alone may never bring a run there
+ACTING_KINDS = 2  # the most kinds of such a beat, whatever their services: it is made for the groups, and the kinds of two groups share it
 FOLLOWUP_BEATS = playbook.FOLLOWUP_BEATS  # the beats that go next, to the kinds of the resources that a second review was not sure of and said what it was missing
 CATCH_ALL_KINDS = 8  # the kinds that the last beat names when it holds what the others did not
 SEED_RESOURCES = 5  # the resources whose picture code reads for a beat before the Investigator starts (cases/dossier.py takes five at most)
@@ -82,11 +83,13 @@ def _service(kind: str) -> str:
 
 
 def acting(contexts: Mapping[str, Context], groups: Collection[tuple[str, str]], looked: frozenset[str] = frozenset()) -> list[str]:
-    """The kinds of the resources that stand in the groups where a change may be made and that no run of the last days looked at (`looked`: the hashes that the records of the runs keep), each kind
-    once. `groups` are the places that the owner allows a change in, each as the subscription id and the name of the group in lower case. A group in which no run of the last days looked at any
-    resource goes first, because nothing of it has been seen; in each of the two parts the order is the one of the dearest unseen resource, which a kind takes for itself. Only a resource that the
-    cost lines show to cost something counts, in a subscription whose cost was read in dollars, as in `spend`; a kind comes in as the word that the cost lines gave and goes out as the same word.
-    Nothing here says what a kind is or what is worth a look: it is where a change is allowed, and what no run has seen. With no group, or nothing unseen in them, there is none."""
+    """The kinds of the resources that stand in the groups where a change may be made and that no run of the last days acted on (`looked`: the hashes that the records of the runs keep of the resources whose
+    picture a beat for these groups read), each kind once. `groups` are the places that the owner allows a change in, each as the subscription id and the name of the group in lower case.
+    Each group has its turn, so that no group waits behind the dearest kinds of another: the first kind of each group in turn (its dearest unseen resource names it), then the next kind of each that is
+    not placed yet, and so on. A group in which no run of the last days acted on any resource takes its turn first, because nothing of it has been seen, and then the groups follow by the cost of their
+    dearest unseen resource. Only a resource that the cost lines show to cost something counts, in a subscription whose cost was read in dollars, as in `spend`; a kind comes in as the word that the cost
+    lines gave and goes out as the same word. Nothing here says what a kind is or what is worth a look: it is where a change is allowed, and what no run has seen. With no group, or nothing unseen in
+    them, there is none."""
     if not groups:
         return []
     found: list[tuple[tuple[str, str], float, str, str]] = []
@@ -105,22 +108,37 @@ def acting(contexts: Mapping[str, Context], groups: Collection[tuple[str, str]],
             kind = type_of_id(resource_id)
             if kind and len(kind) <= activity.MAX_KIND and amount > 0:
                 found.append((group, amount, resource_id.lower(), kind))
+    kinds_of: dict[tuple[str, str], dict[str, None]] = {}
+    dearest: dict[tuple[str, str], float] = {}
+    for group, amount, _, kind in sorted(found, key=lambda item: (-item[1], item[2])):
+        kinds_of.setdefault(group, {}).setdefault(kind)
+        dearest.setdefault(group, amount)
+    turns = [iter(kinds_of[group]) for group in sorted(kinds_of, key=lambda group: (group in seen, -dearest[group], group))]
     order: dict[str, None] = {}
-    for _, _, _, kind in sorted(found, key=lambda item: (item[0] in seen, -item[1], item[2])):
-        order.setdefault(kind)
+    while turns:
+        for turn in list(turns):
+            for kind in turn:
+                if kind not in order:
+                    order[kind] = None
+                    break
+            else:
+                turns.remove(turn)
     return list(order)
 
 
-def _lead(first: Sequence[str], costs: Mapping[str, float], count: int = ACTING_BEATS, taken: Collection[str] = ()) -> list[list[str]]:
-    """The beats that go first: the kinds of `first`, in its order, that the cost lines show a cost for and that no earlier beat has (`taken`), grouped as the other beats are (a kind and at most one more of
-    its service), `count` at most."""
+def _lead(first: Sequence[str], costs: Mapping[str, float], count: int = ACTING_BEATS, taken: Collection[str] = (), unrelated: bool = False) -> list[list[str]]:
+    """The beats that go first: the kinds of `first`, in its order, that the cost lines show a cost for and that no earlier beat has (`taken`), `count` at most. A beat takes a kind and at most one more
+    of its service, as the other beats do; with `unrelated` it takes the next ACTING_KINDS kinds of the list, whatever their services."""
     kinds = [kind for kind in dict.fromkeys(first) if kind != BILLING and costs.get(kind, 0.0) > 0 and kind not in taken]
     leading: list[list[str]] = []
     while kinds and len(leading) < count:
         group = [kinds.pop(0)]
-        for kind in [k for k in kinds if _service(k) == _service(group[0])][: BEAT_KINDS - 1]:
-            group.append(kind)
-            kinds.remove(kind)
+        if unrelated:
+            group += [kinds.pop(0) for _ in range(min(ACTING_KINDS - 1, len(kinds)))]
+        else:
+            for kind in [k for k in kinds if _service(k) == _service(group[0])][: BEAT_KINDS - 1]:
+                group.append(kind)
+                kinds.remove(kind)
         leading.append(group)
     return leading
 
@@ -131,8 +149,8 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
     service after it, BEAT_KINDS at most; the lines that no resource owns are ranked like a kind and make a beat of their own. What is left, the kinds below the floor and those that do not
     fit in `limit` beats, is the last beat, which names CATCH_ALL_KINDS of them, the kinds that no run of the last days touched (`touched`) first and then the dearest, so that over the runs every
     kind gets its turn. Nothing is known to cost anything: no beat, and the caller makes one open beat.
-    The kinds of `first` (`acting`: the places where a change may be made) have the first beats, ACTING_BEATS at most, whatever they cost, so that the places where a finding can lead to a change are
-    looked at before the cost of a kind decides; then the kinds of `follow` (the kinds of the resources that a second review was not sure of and said what it was missing), FOLLOWUP_BEATS at most;
+    The kinds of `first` (`acting`: the places where a change may be made) have the first beats, ACTING_BEATS at most, ACTING_KINDS kinds each whatever their services, and whatever they cost, so that the
+    places where a finding can lead to a change are looked at before the cost of a kind decides; then the kinds of `follow` (the kinds of the resources that a second review was not sure of and said what it was missing), FOLLOWUP_BEATS at most;
     the other kinds follow in their own order, and a kind is in one beat only. A plan that has room for no more than one beat leaves them out, and one that has room for two keeps no follow-up beat.
     The order of the other named kinds is the one of what a read is expected to be worth (`found`: for each kind how many of the resources that earlier investigations assessed led to something that a person
     looks at, and how many were assessed): its cost times how often something was found (playbook.worth). With no record for any kind it is the order of cost, as it always was; which kinds are
@@ -149,7 +167,7 @@ def plan(costs: Mapping[str, float], unowned: float, limit: int, touched: frozen
         running += usd
     order = [kind for _, kind in ranked]
     named, left = order[:cut], order[cut:]
-    leading = _lead(first, costs) if limit > 1 else []
+    leading = _lead(first, costs, ACTING_BEATS, unrelated=True) if limit > 1 else []
     following = _lead(follow, costs, FOLLOWUP_BEATS, {kind for group in leading for kind in group}) if limit > 2 else []
     following = following[: max(0, limit - 1 - len(leading))]  # a beat is always left for the rest of the kinds
     taken = {kind for group in leading + following for kind in group}
@@ -330,6 +348,14 @@ def looked(toolbox: object, beat: Beat, start: int) -> int:
     """How many of the beat's kinds the tools touched in the calls of the log from `start` on."""
     part = SimpleNamespace(handles=getattr(toolbox, "handles", {}), log=list(getattr(toolbox, "log", []))[start:])
     return len(activity.touched(part, set(beat.kinds)))
+
+
+def pictured(toolbox: object, start: int) -> frozenset[str]:
+    """The hashes (toolbox.seen_hash) of the resources of which a call of `profile` in the log from `start` on read some of the picture, as `Toolbox.looked_at` says it for the whole log. What the record
+    of the investigation keeps of the beats that went first for the places where a change may be made (`acted`)."""
+    shown = getattr(toolbox, "handles", {})
+    return frozenset(seen_hash(shown[handle].resource_id.lower()) for call in list(getattr(toolbox, "log", []))[start:] if call.get("name") == "profile" for handle in call.get("read", ())
+                     if handle in shown)
 
 
 def carry(results: Sequence[Result]) -> list[dict]:

@@ -693,6 +693,9 @@ class InvestigationRecord(Record):
     # The hashes (the first 12 hex characters of the SHA-256 of the lower-cased resource id, cases/toolbox.py seen_hash) of the resources whose picture the tools read in this run, so that the next runs
     # look at others first. Never an id. A record from before has none: nothing is known to have been looked at.
     profiled: tuple[str, ...] = ()
+    # The same hashes, of the resources whose picture a beat that went first for the places where a change may be made read (cases/beats.py `acting`): the memory of those beats alone, because a picture that a
+    # beat for the rest of the estate read in passing is no look at a place where a change may be made. A record from before has none: nothing is known to have been acted on.
+    acted: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

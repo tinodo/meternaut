@@ -316,13 +316,38 @@ class WhatTheEarlierRunsLookedAt(unittest.TestCase):
         from cases import config
         self.assertGreaterEqual(KEPT_INVESTIGATIONS * config.DEFAULT_INVESTIGATE_EVERY_DAYS, activity.LOOKED_DAYS, "twenty runs, a week apart, are 140 days: the window is in the records")
 
+    def test_the_hashes_that_the_beats_for_the_places_acted_on_in_the_last_days_and_no_others(self):
+        store = self.store(self.record(1, 22, acted=("aaaaaaaaaaaa",)), self.record(2, 20, acted=("bbbbbbbbbbbb", "cccccccccccc")),
+                           self.record(3, 1, acted=("cccccccccccc", "dddddddddddd"), profiled=("eeeeeeeeeeee",)))
+        self.assertEqual(activity.acted_earlier(store, self.NOW), {"bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"}, "a run of 22 days ago is outside the window, and a picture that was read in passing is no look at a place")
+        edge = self.NOW - dt.timedelta(days=activity.LOOKED_DAYS)
+        store = self.store(InvestigationRecord(run_id="a", at=stamp(edge), acted=("aaaaaaaaaaaa",)), InvestigationRecord(run_id="b", at=stamp(edge - dt.timedelta(seconds=1)), acted=("bbbbbbbbbbbb",)))
+        self.assertEqual(activity.acted_earlier(store, self.NOW), {"aaaaaaaaaaaa"}, "the window is the one of the memory of the pictures")
+
+    def test_a_record_from_before_the_field_a_store_that_holds_nothing_and_one_that_cannot_be_read_remember_no_place_acted_on(self):
+        class Down(MemoryStore):
+            def investigations_recent(self, limit=KEPT_INVESTIGATIONS):
+                raise StoreError("the table service is down")
+
+        self.assertEqual(activity.acted_earlier(self.store(self.record(1, 1, profiled=("aaaaaaaaaaaa",), kinds=(["contoso.a/x", "l"],))), self.NOW), frozenset(),
+                         "a run from before the field looked at no place that anyone can tell: every resource in those places is one that no run acted on")
+        self.assertEqual(activity.acted_earlier(MemoryStore(), self.NOW), frozenset())
+        self.assertEqual(activity.acted_earlier(Down(), self.NOW), frozenset(), "a memory that cannot be read changes the order of the first beats and nothing else")
+
 
 class WhatTheRecordKeepsOfWhatWasLookedAt(unittest.TestCase):
-    def made(self, box):
+    def made(self, box, **more):
         s = type("S", (), {})()
         s.settings, s.history, s.harness = ti.make_settings(), type("H", (), {"run_id": "r" * 32})(), None
-        out = ti.investigate.Investigation(ran=True, toolbox=box)
+        out = ti.investigate.Investigation(ran=True, toolbox=box, **more)
         return activity.record_of(s, out, {}, trigger="timer", at="2026-11-04T12:00:00Z", seconds=10)
+
+    def test_the_record_holds_the_sorted_hashes_of_the_pictures_that_the_beats_for_the_places_read_and_no_more_than_it_has_room_for(self):
+        self.assertEqual(self.made(None, acted={"b" * 12, "a" * 12}).acted, ("a" * 12, "b" * 12))
+        self.assertEqual(self.made(None).acted, (), "a run whose beats went to no place that a change may be made in has none")
+        record = self.made(None, acted={f"{n:012x}" for n in range(activity.MAX_ACTED + 20)})
+        self.assertEqual(len(record.acted), activity.MAX_ACTED)
+        self.assertLess(len(record.to_json()), 30000 // 4)
 
     def test_the_record_holds_the_sorted_hashes_of_the_pictures_and_no_id_and_no_name(self):
         estate = profiled(3)
@@ -356,7 +381,7 @@ class WhatTheRecordKeepsOfWhatWasLookedAt(unittest.TestCase):
 
     def test_a_record_from_before_the_field_reads_as_nothing_looked_at(self):
         old = InvestigationRecord.from_json(json.dumps({"run_id": "r", "at": "2026-11-05T05:30:00Z", "known": 3}))
-        self.assertEqual((old.profiled, old.known), ((), 3))
+        self.assertEqual((old.profiled, old.acted, old.known), ((), (), 3))
 
 
 def costs_of(estate, count=12):
