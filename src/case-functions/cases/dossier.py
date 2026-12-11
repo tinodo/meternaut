@@ -200,9 +200,9 @@ def build_dossier(box: "Toolbox", handles: list[str], days: int = 30, grain: str
     hourly = grain == "hour"
     box._prefetch_costs(dict.fromkeys(entry.sub for entry in entries))
     kinds = {entry.resource.handle: tb.type_word(entry.resource.resource_type) for entry in entries}
-    offers = {kind: box._offers(kind) for kind in dict.fromkeys(kinds.values())}
-    plans = {handle: ({name: both[hourly] for name, both in offers[kind].items()} if isinstance(offers[kind], dict) else offers[kind]) for handle, kind in kinds.items()}
-    wide = {handle: {name: both[False] for name, both in offers[kind].items()} for handle, kind in kinds.items() if hourly and isinstance(offers[kind], dict) and len(offers[kind]) > HOURLY_METRICS}
+    offers = box._offers_of(entries)  # by handle: what Azure Monitor offers for the type and the product of each resource, which one type can hold in several
+    plans = {handle: ({name: both[hourly] for name, both in offered.items()} if isinstance(offered, dict) else offered) for handle, offered in offers.items()}
+    wide = {handle: {name: both[False] for name, both in offered.items()} for handle, offered in offers.items() if hourly and isinstance(offered, dict) and len(offered) > HOURLY_METRICS}
     tasks = _tasks(tb, box, entries, plans, days, wide)
     done, left = box._run(tasks)
     unread = _unread(left, entries)

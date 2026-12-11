@@ -154,8 +154,10 @@ class Estate:
             if failed:
                 return self._refused(failed)
             resource_id = lower[:-len("/providers/microsoft.insights/metricdefinitions")]
-            kind = next((r["type"] for r in self.rows if r["id"].lower() == resource_id), None)
-            return self._json({"value": self.definitions.get(kind, [])})
+            found = next((r for r in self.rows if r["id"].lower() == resource_id), None)
+            kind = found["type"] if found else None
+            product = str((found or {}).get("kindName") or "").lower()  # a test may give the definitions of a type and a product: the key (type, product)
+            return self._json({"value": self.definitions.get((kind, product), self.definitions.get(kind, []))})
         if lower.endswith("/providers/microsoft.insights/metrics"):
             return self._metrics(lower[:-len("/providers/microsoft.insights/metrics")], parse_qs(parts.query)["metricnames"][0])
         provider = re.fullmatch(r"/subscriptions/[^/]+/providers/([a-z0-9]+(?:\.[a-z0-9]+)+)", lower)

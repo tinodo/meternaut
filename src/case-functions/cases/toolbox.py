@@ -209,6 +209,9 @@ TYPE, SERVICE, METRIC, HANDLE, METER, TABLE, DIMENSION = (re.compile(pattern) fo
 SERVICE_FORM = re.compile(r"[A-Za-z0-9.&()-]+(?: [A-Za-z0-9.&()-]+){0,4}")  # one to five words, one space between them
 METER_FORM = re.compile(r"[A-Za-z0-9.&()/:+-]+(?: [A-Za-z0-9.&()/:+-]+){0,9}")  # one to ten words, one space between them
 SKU_FORM = re.compile(r"[A-Za-z0-9_.-]+(?:,[A-Za-z0-9_.-]+){0,2}")  # a SKU or a kind: one to three parts, separated by commas
+PRODUCT_FORM = re.compile(r"[a-z0-9_.-]+(?:,[a-z0-9_.-]+){0,5}")  # the product of a resource as its `kind` names it: one to six parts, separated by commas, in lower case
+MAX_PRODUCT = 48
+PRODUCT_SEPARATOR = "|"  # between a type and a product in the key that what Azure Monitor offers is kept under; no type or product has it
 TOKEN = re.compile(r"[A-Za-z0-9]+")  # a word of the platform that has no separator: an impact, a unit, a plan, a tier
 VERSIONED = re.compile(r"[a-z][0-9]{1,3}")  # a word such as v2, which a name may have in lower case
 VALUE = re.compile(r"[A-Za-z0-9_.-]{1,24}(?:/[A-Za-z0-9_.-]{1,24})?")  # the value of a property: a word, or two words with a slash between them
@@ -294,6 +297,18 @@ def type_word(value: object) -> str | None:
 def sku_word(value: object) -> str | None:
     """A SKU or a kind as the platform names it: at most 24 characters, of the letters, digits and _ . -, in at most three parts that are separated by commas."""
     return value if isinstance(value, str) and len(value) <= 24 and SKU_FORM.fullmatch(value) else None
+
+
+def product_word(value: object) -> str | None:
+    """The product of a resource as its `kind` names it, in lower case, or None when it names none or has not the shape of one. What Azure Monitor offers follows the product, because one type can hold
+    several; like every word that the tools keep, it has a bound alphabet and length."""
+    text = value.lower() if isinstance(value, str) else ""
+    return text if text and len(text) <= MAX_PRODUCT and PRODUCT_FORM.fullmatch(text) else None
+
+
+def offer_key(kind: str | None, product: str | None) -> str | None:
+    """The key that what Azure Monitor offers is kept under: the type, or the type and the product when the resource names one."""
+    return None if kind is None else f"{kind}{PRODUCT_SEPARATOR}{product}" if product else kind
 
 
 def region_word(value: object) -> str | None:
@@ -595,6 +610,7 @@ class _Entry:
     part_of: str | None = None  # the key of the resource that keeps it inside itself, for a part that Resource Graph does not list: it has no cost of its own
     property_list: str = ""  # why its properties are the few of KNOWN_PATHS: `unavailable` (the platform's list for its namespace could not be read) or `not-offered` (the platform lists none for its type)
     raw: "tuple[object, object] | None" = None  # the properties and the sku as they were read, kept while the entry waits for a list that its call had no time to read (Toolbox._settle)
+    product: str | None = None  # the product that its `kind` names (product_word), which what Azure Monitor offers for it follows
 
     @property
     def key(self) -> str:
@@ -1391,7 +1407,8 @@ class Toolbox:
                             location=str(row.get("location") or ""), tags={str(k): str(v) for k, v in tags.items()} if isinstance(tags, dict) else {},
                             managed_by=str(row.get("managedByText") or ""))
         properties, size, said = self._typed(resource.resource_type, sub, row.get("properties"), sku)
-        entry = _Entry(resource, sub, _shown(sku_word, sku.get("name")), _shown(sku_word, row.get("kindName")), _shown(region_word, resource.location.lower()), properties, size, property_list=said)
+        entry = _Entry(resource, sub, _shown(sku_word, sku.get("name")), _shown(sku_word, row.get("kindName")), _shown(region_word, resource.location.lower()), properties, size, property_list=said,
+                       product=product_word(row.get("kindName")))
         if resource.resource_type.partition("/")[0] in self._late_lists and self._pending_count < MAX_PENDING:
             entry.raw = (row.get("properties"), sku)
             self._pending.setdefault(resource.resource_type.partition("/")[0], []).append(entry)
@@ -1828,36 +1845,43 @@ class Toolbox:
             row[0] = self._show(entry, shown)
         return answer
 
-    def _one_of_type(self, kind: str) -> tuple[str | None, bool]:
+    def _one_of_type(self, key: str) -> tuple[str | None, bool]:
         """The id of one resource of the type, from a list that was read before or else from one read of Resource Graph for every subscription (`_graph`), and whether the search was complete:
         it is not when none was found and a subscription could not be read, so that nothing is remembered about the type and a later call looks again."""
         for sub in self.subscriptions:
-            if self._by_type.get((sub, kind)):
-                return self._entries[self._by_type[(sub, kind)][0]].resource.resource_id, True
-        if kind in self._without or all((sub, kind) in self._by_type for sub in self.subscriptions):
+            if self._by_type.get((sub, key)):
+                return self._entries[self._by_type[(sub, key)][0]].resource.resource_id, True
+        if key in self._without or all((sub, key) in self._by_type for sub in self.subscriptions):
             return None, True
-        rows, failed = self._graph(ONE_OF_TYPE.format(type=kind))
+        rows, failed = self._graph(ONE_OF_TYPE.format(type=key))
         self._unlisted.update(failed)
         for row in rows:
             if str(row.get("id") or "").lower().startswith("/subscriptions/") and self._owner_of(row) is not None:
                 return str(row["id"]), True
         if self._unlisted:
             return None, False
-        self._without.add(kind)
+        self._without.add(key)
         return None, True
 
-    def _names_of(self, kind: str) -> list[dict]:
-        if kind not in self._metric_names:
+    @staticmethod
+    def _offer_key(entry: _Entry) -> str | None:
+        """The key that what Azure Monitor offers for a resource is kept under (offer_key): its type and its product, because one type can hold products that offer different metrics. A part that another
+        resource keeps inside itself names no product (its `kind` is the model of a deployment, say): it is kept under its type, as it always was."""
+        return offer_key(type_word(entry.resource.resource_type), None if entry.part_of is not None else entry.product)
+
+    def _names_of(self, key: str, example: str | None = None) -> list[dict]:
+        """The metrics that Azure Monitor offers under a key: those of one resource of the type (`_one_of_type`), or, for a key with a product, of `example`, a resource that has it."""
+        if key not in self._metric_names:
             found: dict[str, dict] = {}
             plans: dict[str, tuple[mx.Plan, mx.Plan]] = {}
-            resource_id, complete = self._one_of_type(kind)
+            resource_id, complete = (example, True) if example and PRODUCT_SEPARATOR in key else self._one_of_type(key.partition(PRODUCT_SEPARATOR)[0])
             definitions: list[dict] = []
             try:
                 definitions = self.arm.metric_definitions(resource_id) if resource_id else []
             except HttpError as error:
                 if error.status != 400 or NO_METRICS_TEXT not in str(error).lower():
                     raise
-                self._no_metrics.add(kind)
+                self._no_metrics.add(key)
             for definition in definitions:
                 name = definition.get("name")
                 word = metric_word(name.get("value") if isinstance(name, dict) else None)
@@ -1870,21 +1894,32 @@ class Toolbox:
                     plans.setdefault(word, (plan, mx.plan_of(definition, True)))
             if not complete:
                 return []  # no resource was found in the subscriptions that were looked at, and the others were not: nothing is remembered, a later call looks again
-            self._metric_names[kind], self._plans[kind] = sorted(found.values(), key=lambda item: item["name"].lower()), plans
-        return self._metric_names[kind]
+            self._metric_names[key], self._plans[key] = sorted(found.values(), key=lambda item: item["name"].lower()), plans
+        return self._metric_names[key]
 
-    def _offers(self, kind: str | None) -> "dict[str, tuple[mx.Plan, mx.Plan]] | str":
-        """What Azure Monitor offers for a resource type (the metric_names of the type): for each metric its plan by the day and by the hour, NO_METRICS for a type that has no platform
+    def _offers(self, key: str | None, example: str | None = None) -> "dict[str, tuple[mx.Plan, mx.Plan]] | str":
+        """What Azure Monitor offers under a key (the metric_names of a type, or of a type and a product): for each metric its plan by the day and by the hour, NO_METRICS for one that has no platform
         metrics, or `unavailable` when that could not be read. A metric that the tools did not list is never measured, so no text of an argument or of an answer reaches Azure Monitor or the
         agent through it."""
-        if kind is None:
+        if key is None:
             return {}
         try:
-            self._names_of(kind)
+            self._names_of(key, example)
         except READ_ERRORS as error:
             self.notes.append(f"the metrics that Azure Monitor offers for a type could not be read ({str(error)[:200]})")
             return "unavailable"
-        return NO_METRICS if kind in self._no_metrics else self._plans.get(kind, {})
+        return NO_METRICS if key in self._no_metrics else self._plans.get(key, {})
+
+    def _offers_of(self, entries: Iterable[_Entry]) -> "dict[str, dict[str, tuple[mx.Plan, mx.Plan]] | str]":
+        """What Azure Monitor offers for each resource of `entries`, by its handle: the offers of its type and product, read once for each (`_offers`), from the resource itself when it names a product."""
+        kept: dict[str | None, "dict[str, tuple[mx.Plan, mx.Plan]] | str"] = {}
+        found: dict[str, "dict[str, tuple[mx.Plan, mx.Plan]] | str"] = {}
+        for entry in entries:
+            key = self._offer_key(entry)
+            if key not in kept:
+                kept[key] = self._offers(key, entry.resource.resource_id)
+            found[entry.resource.handle] = kept[key]
+        return found
 
     @staticmethod
     def _plan(offer: "dict[str, tuple[mx.Plan, mx.Plan]] | str", name: str, hourly: bool) -> "mx.Plan | str":
@@ -1993,8 +2028,11 @@ class Toolbox:
         start, end = self._window(days)
         known = [handle for handle in handles if handle in self.handles]
         kinds = {handle: type_word(self.handles[handle].resource_type) for handle in known}
-        offers = {kind: self._offers(kind) for kind in set(kinds.values())}
-        plans = {handle: {name: self._plan(offers[kinds[handle]], name, hourly) for name in names} for handle in known}
+        offers = self._offers_of([self._by_handle[handle] for handle in known if handle in self._by_handle])  # by handle: what Azure Monitor offers for the type and product of each resource
+        for handle in known:
+            if handle not in offers:
+                offers[handle] = self._offers(kinds[handle])
+        plans = {handle: {name: self._plan(offers[handle], name, hourly) for name in names} for handle in known}
         refusals = {plan for each in plans.values() for plan in each.values()}
         if known and len(refusals) == 1 and refusals <= {"unknown-metric", NO_METRICS}:
             return {"error": refusals.pop()}  # no type of a handle offers a metric that was asked for, or none has platform metrics
@@ -2635,8 +2673,9 @@ class Toolbox:
         handle, metric, dimension, days, limit = args["handle"], args["metric"], args["dimension"], args["days"] or MAX_DAYS, args["limit"] or DEFAULT_SPLIT
         entry = self._entry(handle)
         kind = type_word(entry.resource.resource_type)
-        offered = next((item for item in self._names_of(kind) if item["name"] == metric), None) if kind else None
-        if kind in self._no_metrics:
+        key = self._offer_key(entry)
+        offered = next((item for item in self._names_of(key, entry.resource.resource_id) if item["name"] == metric), None) if key else None
+        if key in self._no_metrics:
             return {"error": NO_METRICS}
         if offered is None:
             return {"error": "unknown-metric"}
@@ -2648,7 +2687,7 @@ class Toolbox:
             if not isinstance(known, Failed):
                 parts = {child.resource.name.lower(): child for child, _ in known}
         start, end = self._window(days)
-        plan = self._plans[kind][metric][0]
+        plan = self._plans[key][metric][0]
         unit, series = self.arm.metrics_split(entry.resource.resource_id, metric, dimension, start, end, top=limit, plan=plan)
         labels: dict[str, str] = {}
         found: list[tuple[object, dict, _Entry | None]] = []
@@ -3503,8 +3542,8 @@ class Toolbox:
         if parts:
             said.append("a part that another resource keeps inside itself has no signal of its own")
         kinds = {entry.key: type_word(entry.resource.resource_type) for entry in wanted}
-        offers = {kind: self._offers(kind) for kind in dict.fromkeys(kinds.values())}
-        cohorts = {kind: self._cohort_of(kind) for kind in offers}
+        offers = self._offers_of(wanted)  # by handle: what Azure Monitor offers for the type and the product of each resource
+        cohorts = {kind: self._cohort_of(kind) for kind in dict.fromkeys(kinds.values())}
         tasks: dict = {}
 
         def want(key: tuple, read: "Callable[[Callable[[], bool]], object]") -> None:
@@ -3514,7 +3553,7 @@ class Toolbox:
         if any(entry.key not in self._aged for entry in wanted):
             tasks[("signals-ages",)] = lambda late: self._ages_of(wanted)
         for entry in wanted:
-            parent = signals.parent_of(entry.resource.resource_id) if offers[kinds[entry.key]] == NO_METRICS else None
+            parent = signals.parent_of(entry.resource.resource_id) if offers[entry.resource.handle] == NO_METRICS else None
             want(("signals-bill", entry.key), lambda late, entry=entry: self._once(("signals-bill", entry.key), lambda: self.arm.signal_lines(entry.sub, bill_start, bill_end, entry.resource.resource_id)))
             want(("signals-logs", entry.key), lambda late, entry=entry: self._once(("signals-logs", entry.key), lambda: self._read_logs(entry, first, last, late)))
             if parent is not None:
@@ -3554,7 +3593,7 @@ class Toolbox:
         not_made: dict[str, int] = {}
         for entry in wanted:
             handle, kind = entry.resource.handle, kinds[entry.key]
-            offer = offers[kind]
+            offer = offers[handle]
             read = _Signaled(metrics=len(offer) if isinstance(offer, dict) else 0 if offer == NO_METRICS else None)
             known = peers.get(kind)
             read.peers = None if cohorts[kind] is None else "read" if known else "unknown"
@@ -3611,7 +3650,7 @@ class Toolbox:
             said.append("a read of the metrics of a resource that keeps others returned as many values as it asks for, so that the series of a resource may be left out")
         if any(kind not in peers and cohorts[kind] is not None for kind in cohorts):
             said.append("the peers of a bill could not be read for a type")
-        if any(isinstance(offers[kind], str) and offers[kind] != NO_METRICS for kind in offers):
+        if any(isinstance(offer, str) and offer != NO_METRICS for offer in offers.values()):
             said.append("the metrics that Azure Monitor offers for a type could not be read, so the metrics of the resource that keeps its resources were not")
         return found, unread, said
 
