@@ -20,7 +20,7 @@ from test_families_briefs import console_of
 
 from cases import approvals as approvals_module
 from cases import brief as brief_mod
-from cases import cardcheck, cards, letters, loop_config, proposals
+from cases import cardcheck, cards, follow, letters, loop_config, proposals
 from cases.approvals import ApprovalSettings, Approvals, SETTING, why_not
 from cases.delegated import Delegation, SigninSettings, Tokens
 from cases.detectors import Lead
@@ -29,12 +29,12 @@ from cases.families import digest as plan_digest
 from cases.families import gates as gates_module
 from cases.families import setting as setting_module
 from cases.families.azure import Azure
-from cases.families.base import Env, Stop
+from cases.families.base import Env, Stop, evidence_text
 from cases.families.gates import ChangeScope, Gates, parse_scopes
 from cases.families.setting import ChangeSetting, differences, kept_of, provisioning_of, put_body
 from cases.http import Client, HttpError, Refused
 from cases.memory_store import MemoryStore, stamp
-from cases.models import AUTOMATED, HELD, CaseRecord, DecisionRecord, NoteRecord, SwitchRecord
+from cases.models import AUTOMATED, HELD, PROPOSES, CaseRecord, DecisionRecord, NoteRecord, PatternRecord, SwitchRecord
 from cases.people import Person
 from cases.runner import RunnerServices, execute, read_calls, tick
 from test_runner import challenge
@@ -1991,6 +1991,178 @@ class TheObjectionOfTheSecondReviewIsSaidForTheChangeOfThisFamilyToo(unittest.Te
         none = brief_mod.build_brief(quiet, plan, None, [], now=NOW, may_answer=True)
         self.assertNotIn("Objection", by_id(card_of(none))["risk"]["text"])
         self.assertNotIn("Objection", letters.approval_letter(plan, quiet, PERSON, BASE, NOW, CONTACTS).text)
+
+
+class WhenAPersonAnsweredWorthActingOnForAFindingThatTheSecondReviewDoubted(unittest.TestCase):
+    """The second review was not sure of a finding that proposes a number to lower, so a person decides first whether it is worth a change. "Worth acting on" says "show me what to do": the request to
+    approve the exact change follows (Approvals.reoffer), once, with the doubt on it. The gate of the AIs stays where it is: a finding that nobody answered gets no request of a change."""
+
+    DOUBT = "A monthly batch job may still need the larger size."
+
+    def answered(self, world, verdict="unsure", facts=None, learned=None, models=None, **more):
+        lead = lead_of(world.resource, facts)
+        case = world.case(lead, status="needs_human", learned={"skeptic": verdict, **(learned or {})}, objections=(self.DOUBT,), models={"skeptic": "second-model"} if models is None else models, **more)
+        asked = world.approvals.plan_for(case, lead, (OID,))
+        self.assertEqual(asked.family, "advise")
+        result = world.approvals.decide(APPROVER, asked.plan_id, "approve", asked.code, world.store.nonce_new(OID, asked.plan_id))
+        self.assertEqual(result.kind, "acknowledged", result.message)
+        return case, asked
+
+    def judged_again(self, world, case):
+        """The weekly search judged the finding again: a doubt again, and the case is what the judgment makes of it (no link to the advice that was answered)."""
+        world.store.case_put(replace(world.store.case_get(case.case_id), status="needs_human", plan_id="", learned={"skeptic": "disagree"}))
+
+    def without_number(self, world, advice):
+        """The advice as it was made before it kept the number that it asked about."""
+        kept = {key: value for key, value in world.store.plan_get(advice.plan_id).preconditions.items() if key != PROPOSES}
+        world.store.plan_put(replace(world.store.plan_get(advice.plan_id), preconditions=kept))
+
+    def test_the_answer_gets_the_request_of_the_change_once_and_the_change_can_be_made(self):
+        for verdict in ("unsure", "disagree"):
+            with self.subTest(verdict):
+                world = Real()
+                case, asked = self.answered(world, verdict)
+                self.assertEqual((asked.preconditions[proposals.CANNOT_KEY], asked.preconditions[PROPOSES]), ("unsettled", [SET]), "the advice keeps the number that it asked about")
+                self.assertEqual(world.approvals.upgrade((OID,)), [], "nothing but the person's answer turns the advice into a change")
+                [(old, change, _)] = world.approvals.reoffer((OID,))
+                self.assertEqual((old.plan_id, change.family, change.state, change.approvers), (asked.plan_id, SETTING, "open", (OID,)))
+                self.assertEqual([(s["from"], s["to"]) for s in change.target["set"]], [(4, 2)])
+                stored = world.store.case_get(case.case_id)
+                self.assertEqual((stored.status, stored.plan_id, stored.recommendation, stored.learned["skeptic"]), ("awaiting_ok", change.plan_id, "change", verdict))
+                kept = world.store.plan_get(asked.plan_id)
+                self.assertEqual((kept.state, kept.preconditions["reoffered"]), ("consumed", change.plan_id), "the answer stands and says that the request was made")
+                self.assertEqual(world.approvals.reoffer((OID,)), [], "it is made once")
+                self.assertEqual(world.approvals.upgrade((OID,)), [], "a request that still holds is left alone")
+                outcome = brief_mod.build_brief(stored, kept, None, world.store.decisions_of_plan(asked.plan_id), now=NOW).outcome
+                self.assertIn(brief_mod.REOFFER_WORDS, outcome.lines)
+                done = world.run(change)
+                self.assertEqual(done.kind, "ran", done.action.result)
+                self.assertEqual(world.live(), 2)
+
+    def test_nothing_is_made_while_the_change_cannot_be_made_and_nothing_is_kept_so_the_next_try_works(self):
+        world = Real()
+        case, asked = self.answered(world)
+        with mock.patch("cases.families.gates.REAL_CHANGES_ALLOWED", False):
+            self.assertEqual(world.approvals.reoffer((OID,)), [], "the owner's line is off")
+        world.regroup(())
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "the group is not listed")
+        world.regroup((REAL,))
+        world.arm.provider_status = 503
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "Azure cannot be read")
+        world.arm.provider_status = 200
+        world.arm.get(RID)["properties"]["capacityUnits"] = 5
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "the number is not the one that the finding names")
+        world.arm.get(RID)["properties"]["capacityUnits"] = 4
+        world.arm.locks[RID.lower()] = [{"name": "keep"}]
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "a lock stops changes")
+        world.arm.locks.clear()
+        self.assertEqual(world.approvals.reoffer(()), [], "nobody can approve")
+        self.assertNotIn("reoffered", world.store.plan_get(asked.plan_id).preconditions)
+        self.assertEqual(world.store.case_get(case.case_id).status, "acknowledged", "nothing was kept: the case is as the answer left it")
+        self.assertEqual(len(world.approvals.reoffer((OID,))), 1, "when it holds, the next try makes it")
+
+    def test_a_resource_that_a_person_marked_do_not_touch_gets_no_request(self):
+        world = Real()
+        self.answered(world)
+        world.store.note_put(NoteRecord(**DO_NOT_TOUCH))
+        self.assertEqual(world.approvals.reoffer((OID,)), [])
+
+    def test_an_answer_that_is_not_worth_acting_on_or_is_old_or_is_not_about_a_number_is_not_asked_again(self):
+        world = Real()
+        lead = lead_of(world.resource)
+        asked = world.approvals.plan_for(world.case(lead, status="needs_human", learned={"skeptic": "unsure"}, objections=(self.DOUBT,)), lead, (OID,))
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "nobody answered it")
+        self.assertEqual(world.approvals.upgrade((OID,)), [], "a finding that the AIs did not settle is for a person to decide first")
+        self.assertEqual(world.approvals.decide(APPROVER, asked.plan_id, "decline", asked.code, world.store.nonce_new(OID, asked.plan_id), reason="still-needed").kind, "declined")
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "not worth it")
+        later = Real()
+        self.answered(later)
+        later.clock.advance(days=follow.FOLLOW_DAYS + 1)
+        self.assertEqual(later.approvals.reoffer((OID,)), [], "answered too long ago")
+        for name, change in (("a look closer", {"recommendation": "investigate"}), ("a delete", {"recommendation": "delete"}), ("no number", {"facts": {"metrics": {"ActiveSessions": 0}}})):
+            with self.subTest(name):
+                other = Real()
+                case, _ = self.answered(other)
+                other.store.case_put(replace(other.store.case_get(case.case_id), **change))
+                self.assertEqual(other.approvals.reoffer((OID,)), [], f"the AI asked for {name}: it did not propose a number to lower")
+
+    def test_an_answer_is_about_the_number_that_the_person_was_asked_about(self):
+        world = Real()
+        case, asked = self.answered(world)
+        other = {proposals.KEY: {"set": [{**SET, "to": 1}]}, "metrics": {"ActiveSessions": 0}, "metricDays": {"ActiveSessions": 30}}
+        world.store.case_put(replace(world.store.case_get(case.case_id), facts=other))
+        self.assertEqual(world.approvals.reoffer((OID,)), [], "the finding proposes 1 now, and the person was asked about 2")
+        world.store.case_put(replace(world.store.case_get(case.case_id), facts=dict(FACTS)))
+        self.assertEqual(len(world.approvals.reoffer((OID,))), 1, "the same number again")
+
+    def test_an_answer_survives_a_judgment_that_comes_before_the_next_watch_when_the_finding_still_proposes_the_same_number(self):
+        world = Real()
+        case, asked = self.answered(world)
+        self.judged_again(world, case)
+        [(old, change, _)] = world.approvals.reoffer((OID,))
+        self.assertEqual((old.plan_id, change.family, [(s["from"], s["to"]) for s in change.target["set"]]), (asked.plan_id, SETTING, [(4, 2)]))
+        self.assertEqual((world.store.case_get(case.case_id).status, world.store.case_get(case.case_id).learned["skeptic"]), ("awaiting_ok", "disagree"))
+        old_advice = Real()
+        case, asked = self.answered(old_advice)
+        self.without_number(old_advice, asked)
+        self.judged_again(old_advice, case)
+        self.assertEqual(old_advice.approvals.reoffer((OID,)), [], "advice that kept no number cannot say that the finding is the same: the case must be as the answer left it")
+        as_left = Real()
+        case, asked = self.answered(as_left)
+        self.without_number(as_left, asked)
+        self.assertEqual(len(as_left.approvals.reoffer((OID,))), 1, "and when it is, advice of before the number was kept gets its request too")
+
+    def test_the_request_says_that_the_second_review_did_not_agree_on_the_page_the_card_and_in_the_stored_judgment(self):
+        for verdict, said, line in (("unsure", "was not sure", "A second review doubted it."), ("disagree", "did not agree", "A second review doubted it."),
+                                    ("none", "was not asked", "Only one review looked at it.")):
+            with self.subTest(verdict):
+                world = Real()
+                self.answered(world, verdict, models={} if verdict == "none" else None)
+                [(_, change, case)] = world.approvals.reoffer((OID,))
+                b = shown(world, change)
+                self.assertEqual((b.family, b.confidence.level), (SETTING, "Low"))
+                self.assertIn(line, b.confidence.because)
+                self.assertNotIn("agreed", b.confidence.because)
+                self.assertNotIn("agreed", by_id(card_of(b))["confidence"]["text"])
+                page = console_of(world, change, world.store.case_get(case.case_id)).get(f"/ok/{change.plan_id}").main.text()
+                self.assertIn(line, page)
+                self.assertNotIn("A second review agreed", page)
+                self.assertIn(f"the Skeptic {said}", change.evidence_level)
+                self.assertNotIn("the Skeptic agreed", change.evidence_level)
+
+    def test_the_words_of_the_stored_judgment_follow_what_the_second_review_said(self):
+        world = Real()
+        lead = lead_of(world.resource)
+        case = world.case(lead)
+        self.assertIn("the Skeptic agreed", evidence_text(lead, "seen."), "no case, as before")
+        for verdict, said in (("agree", "the Skeptic agreed"), ("unsure", "the Skeptic was not sure"), ("disagree", "the Skeptic did not agree"), ("none", "the Skeptic was not asked")):
+            with self.subTest(verdict):
+                self.assertIn(said, evidence_text(lead, "seen.", replace(case, learned={"skeptic": verdict})))
+        planted = replace(lead, detector="idle-machines")
+        self.assertIn("two AI roles running on different models agree", evidence_text(planted, "seen.", replace(case, learned={"skeptic": "agree"})))
+        self.assertIn("the second one was not sure", evidence_text(planted, "seen.", replace(case, learned={"skeptic": "unsure"})))
+
+    def test_a_request_that_is_taken_back_leaves_the_case_as_the_reviews_left_it_and_one_that_the_second_review_agreed_to_leaves_it_proposed(self):
+        world = Real()
+        case, _ = self.answered(world)
+        [(_, change, _)] = world.approvals.reoffer((OID,))
+        world.arm.get(RID)["properties"]["capacityUnits"] = 5
+        [(back, new, _)] = world.approvals.upgrade((OID,))
+        self.assertEqual((back.plan_id, back.preconditions["takenBack"], new), (change.plan_id, "changed", None), "the quiet days after the answer make no other request")
+        self.assertEqual(world.store.case_get(case.case_id).status, "needs_human", "the second review did not agree: the status never says that it did")
+        agreed = Real()
+        plan = agreed.plan()
+        agreed.arm.get(RID)["properties"]["capacityUnits"] = 5
+        agreed.approvals.upgrade((OID,))
+        self.assertEqual(agreed.store.case_get(plan.case_id).status, "proposed")
+
+    def test_a_pattern_that_found_the_finding_counts_the_second_request_as_it_counted_the_first(self):
+        world = Real()
+        world.store.pattern_put(PatternRecord(pattern_id="abcdef012345", kind=TYPE, basis="no-usage", proposal="delete", when=({"on": "property", "name": "state", "op": "eq", "value": "Stopped"},),
+                                              proposed_at="2026-11-01T00:00:00Z", updated_at="2026-11-01T00:00:00Z", proposed_run="run1", requests=1))
+        self.answered(world, learned={"skeptic": "unsure", "found": "pattern", "pattern": "abcdef012345"})
+        self.assertEqual(len(world.approvals.reoffer((OID,))), 1)
+        self.assertEqual(world.store.pattern_get("abcdef012345").requests, 2)
 
 
 if __name__ == "__main__":

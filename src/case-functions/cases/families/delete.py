@@ -63,7 +63,7 @@ class DeleteFamily(Family):
             what_changes=(f"Deletes the {w.noun} named {name} in resource group {group} (subscription {subscription_words(lead)}). "
                           f"The resource is read again before the delete, and the delete goes on only if {w.recheck}."),
             could_go_wrong=(f"{w.gone_wrong} Azure refuses if your account may not delete the resource. {skeptic_sentence(case)}"),
-            undo=w.undo, evidence=evidence_text(lead, w.observed), saving_usd_month=self.saving(case, lead, facts), target={},
+            undo=w.undo, evidence=evidence_text(lead, w.observed, case), saving_usd_month=self.saving(case, lead, facts), target={},
             preconditions={"family": self.name, "resourceType": getattr(lead, "resource_type"), "tag": gates.planted_tag, "resourceGroup": getattr(lead, "resource_group").lower()})
 
     def call(self) -> calls.Call:

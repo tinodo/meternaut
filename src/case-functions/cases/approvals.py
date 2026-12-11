@@ -25,7 +25,7 @@ from .families.setting import Cannot, ChangeSetting
 from .follow import FOLLOW_DAYS, answered_at
 from .memory_store import parse, stamp, utc_now
 from .models import (ADVICE_OPEN_HARD, ADVICE_OPEN_MAX, ADVICE_QUIET_DAYS, ADVISE, AUTOMATED, AUTOMATED_EVERY, COST_AT_ASK, COST_OF, COST_SEEN, COST_SPREAD, DECLINE_REASONS, FLAG_OPEN_HARD, FLAG_OPEN_MAX, FOLLOWED,
-                     GROUP_FACT, HELD, INVESTIGATION, REOFFERED, STAKE,
+                     GROUP_FACT, HELD, INVESTIGATION, PROPOSES, REOFFERED, STAKE,
                      ActionRecord, CaseRecord, DecideResult, DecisionRecord, EscalationRecord, PlanRecord, Principal, Store, StoreError, TwoPeopleRule, escalated_to, may_answer, started)
 from .roles import clean_text
 
@@ -80,7 +80,8 @@ SETTING = ChangeSetting.name  # the family that lowers a number of a resource in
 UNUSED = DeleteUnusedResource.name  # the family that deletes what nothing uses in a group that the owner listed (cases/families/real_delete.py)
 REOFFER_LOOK = 400  # the latest plans that `reoffer` looks through for advice that a person answered "worth acting on"
 REOFFER_MAX = 10  # the most requests of a change that one Watch makes for advice that was answered (Approvals.reoffer): the rest wait for the next one
-REOFFER_RECOMMENDATIONS = ("delete", "investigate")  # what the finding asked: a delete, or a look closer (which a finding of a kind that others share is held to, and which a doubt of the second AI leads to)
+REOFFER_RECOMMENDATIONS = ("delete", "investigate")  # what the finding asked, for the request of a delete: a delete, or a look closer (which a finding of a kind that others share is held to, and which a doubt of the second AI leads to)
+LOWER = "change"  # what a finding asked that carries a number to lower: the request of that change follows the answer too, whatever the second AI said (Approvals.reoffer)
 PAUSED_MESSAGE = brief.PAUSED_CHANGES
 PAUSED_ADVICE = brief.PAUSED_ADVICE
 
@@ -190,6 +191,7 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
     the change that the finding proposes: the request keeps it, and the pages say it in words (proposals.cannot)."""
     saving = _saving(case)
     flag = brief.is_flag(case)  # asked about although no saving was priced (cases/brief.py): its stake is what it costs, and the request says that no saving was priced
+    proposed = _proposed(case)  # the number that the finding proposes: the answer is about it (reoffer)
     by_advisor = case.detector == ADVISOR  # Azure Advisor's own recommendation, made by code: no AI looked at it
     automated = "" if held or own_group(case, settings) else brief.automation_since(case, now)
     every = brief.automation_every(case) if automated else 0
@@ -208,6 +210,7 @@ def build_advice(case: CaseRecord, approvers: tuple[str, ...], now: dt.datetime,
                                                                            **({AUTOMATED: automated} if automated else {}), **({AUTOMATED_EVERY: every} if every else {}),
                                                                            **({proposals.CANNOT_KEY: cannot} if cannot in proposals.CANNOT else {}),
                                                                            **({ASKED_UNDER: ASKING_RULES} if case.detector == INVESTIGATION and not held else {}),
+                                                                           **({PROPOSES: proposed} if proposed else {}),
                                                                            **({STAKE: round(_figure(case), 2)} if flag else {})}))
 
 
@@ -953,7 +956,8 @@ class Approvals:
         resource, no reader). A request that asks only keeps the reason why Meternaut cannot make the
         change, brought up to date. A request that a person answered is never touched. A request that only asks, about a private endpoint that the check of what depends on it found to point at a service that
         is gone (brief.service_gone: no connection is approved or pending), becomes the request of the delete in the same way, whether the AIs settled the finding or not: code settled what the second AI
-        doubted, and the page shows both. Returns (the plan that was taken back, the plan that took its place or None, its case) for each."""
+        doubted, and the page shows both. A request that a person's answer led to (reoffer) is kept or taken back in the same way, and when no request takes its place its case is what the AIs left it
+        (`needs_human`: the second AI did not agree), never `proposed`. Returns (the plan that was taken back, the plan that took its place or None, its case) for each."""
         done: list[tuple[PlanRecord, PlanRecord | None, CaseRecord]] = []
         try:
             for plan in [p for p in self.store.plans_open() if p.state == "open" and p.family in (ADVISE, SETTING, UNUSED)]:
@@ -988,9 +992,10 @@ class Approvals:
                     self.store.plan_put(made)
                     self.store.case_put(_with(case, status="awaiting_ok", plan_id=made.plan_id, updated_at=stamp(self.clock())))
                 else:
-                    new = self.advise(view, approvers, cannot or self._reason(view, approvers))  # the old request is closed: the rules of asking decide whether another is made
+                    settled = _with(view, status="needs_human") if brief.not_agreed(case) else view  # a request that a person's answer led to is about a finding that the AIs did not settle: a new advice, and the case, say so
+                    new = self.advise(settled, approvers, cannot or self._reason(settled, approvers))  # the old request is closed: the rules of asking decide whether another is made
                     if new is None and case.status == "awaiting_ok":
-                        self.store.case_put(_with(case, status="proposed", updated_at=stamp(self.clock())))
+                        self.store.case_put(_with(case, status=settled.status, updated_at=stamp(self.clock())))
                 if new is not None:
                     self._carry(taken, new)
                 done.append((taken, new, case))
@@ -1000,12 +1005,17 @@ class Approvals:
 
     def reoffer(self, approvers: tuple[str, ...]) -> list[tuple[PlanRecord, PlanRecord, CaseRecord]]:
         """Asks for the change that a person already called worth making. A request of advice that a person answered "worth acting on" (state `consumed`, its case `acknowledged`) is their word that the
-        finding is worth acting on, and the button said "show me what to do". When the finding asked to delete a kind of resource that a family deletes in a real group, or to look closer at one (a finding of a
-        kind that others share is held to that, and so is one that the second AI doubted: the person's word is the human's answer to the doubt), and the plan of the delete can be made now (the owner's line is on,
-        the group is listed, the resource is there and nothing uses it by what its reader finds in Azure, no lock, no do-not-touch note), a request to approve the delete is made for the case, new, with a start of
-        its own (this is the next question: the exact change). The case keeps what the AI recommended. It is made once: the advice keeps `REOFFERED` with the id of the new request. Nothing is made while a gate
-        is closed, Azure cannot be read, the resource is in use or another request is open for it, and nothing is kept, so the next Watch tries again. It never touches the answer. The rules of asking do not
-        hold it back (the person asked already), the advice has to be of the last FOLLOW_DAYS days, and at most REOFFER_MAX are made in a Watch. Returns (the advice, the new request, its case) for each."""
+        finding is worth acting on, and the button said "show me what to do": the next question is the exact change. A request to approve it is made, new, with a start of its own, for a finding that asked
+        to delete a kind of resource that a family deletes in a real group, or to look closer at one (a finding of a kind that others share is held to that, and so is one that the second AI doubted: the
+        person's word is the human's answer to the doubt), and for a finding that asked to change a resource and carries a number to lower that code checked (`LOWER`), whatever the second AI said of
+        it. For a number the answer is about the number that the advice asked about (`_still_about`): a finding that was judged again since keeps the answer only while it proposes the same. The request
+        is made when the family of that change can make the plan now: the owner's line is on, the group is listed, the resource is there as the finding says (a delete: nothing uses it by what its reader
+        finds in Azure), no lock, no do-not-touch note, and, for a number, the measurements that the finding cites not above what they were. The case keeps what the AI recommended and what the
+        second AI said, and the request says both: the status `proposed`, which only a second AI that agreed gives (decide.py), is given to nothing here (the plan is made for a view of the case, and the case
+        goes to `awaiting_ok`), and no page says "agreed" of a finding that the second AI did not agree on (brief._agreed). It is made once: the advice keeps `REOFFERED` with the id of the new request,
+        and a pattern that found the finding counts the request (playbook.request_made). Nothing is made while a gate is closed, Azure cannot be read, the resource is in use or another request is open for
+        it, and nothing is kept, so the next Watch tries again. It never touches the answer. The rules of asking do not hold it back (the person asked already), the advice has to be of the last
+        FOLLOW_DAYS days, and at most REOFFER_MAX are made in a Watch. Returns (the advice, the new request, its case) for each."""
         done: list[tuple[PlanRecord, PlanRecord, CaseRecord]] = []
         if not approvers:
             return done
@@ -1017,12 +1027,21 @@ class Approvals:
                 if advice.family != ADVISE or advice.state != "consumed" or REOFFERED in (advice.preconditions or {}):
                     continue
                 case = self.store.case_get(advice.case_id)
-                if case is None or case.status != "acknowledged" or case.plan_id != advice.plan_id or case.recommendation not in REOFFER_RECOMMENDATIONS or proposals.settings(case.facts):
+                if case is None:
+                    continue
+                lowering = case.recommendation == LOWER and bool(proposals.settings(case.facts))  # a number to lower: the request of that change
+                if lowering:
+                    if not _still_about(advice, case):
+                        continue
+                elif case.status != "acknowledged" or case.plan_id != advice.plan_id or case.recommendation not in REOFFER_RECOMMENDATIONS or proposals.settings(case.facts):
                     continue
                 answered = answered_at(self.store.decisions_of_plan(advice.plan_id))
-                if answered is None or answered < oldest or not any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, "delete")):
+                if answered is None or answered < oldest:
                     continue
-                made, _ = self._make(_with(case, status="proposed", recommendation="delete"), _lead_of(case), approvers, asked=True)  # the plan is made as for a finding that asks to delete
+                if not lowering and not any(f.real and f.deletes for f in registry.candidates(case.detector, case.resource_type, "delete")):
+                    continue
+                view = _with(case, status="proposed") if lowering else _with(case, status="proposed", recommendation="delete")  # the plan is made as for a finding that asks for that change
+                made, _ = self._make(view, _lead_of(case), approvers, asked=True)
                 fresh = self.store.plan_get(advice.plan_id)  # read again: nothing else keeps this answer
                 if made is None or fresh is None or fresh.state != "consumed" or REOFFERED in (fresh.preconditions or {}):
                     continue
@@ -1030,6 +1049,10 @@ class Approvals:
                 self.store.case_put(_with(case, status="awaiting_ok", plan_id=made.plan_id, updated_at=stamp(self.clock())))
                 self.store.plan_put(_resealed(fresh, {REOFFERED: made.plan_id}))
                 done.append((fresh, made, case))
+                named = playbook.pattern_of(case.learned)  # found by a pattern that the app kept: this is a second request that it led to, counted as the first was (cases/investigate.py)
+                counted = self.store.pattern_get(named) if named else None
+                if counted is not None:
+                    self.store.pattern_put(playbook.request_made(counted))
         except StoreError:
             pass
         return done
@@ -1125,6 +1148,21 @@ _saving = stated_saving  # the saving of a finding as its request states it: the
 def _figure(case: CaseRecord) -> float:
     """What is at stake in a finding, for the order of a list: its saving, else what it costs in 30 days."""
     return _saving(case) or case.cost_usd_30d or 0.0
+
+
+def _proposed(case: CaseRecord) -> list[dict]:
+    """The settings that a finding proposes, as the advice about it keeps them (PROPOSES), or none."""
+    return [{"path": s.path, "from": s.now, "to": s.to} for s in proposals.settings(case.facts)]
+
+
+def _still_about(advice: PlanRecord, case: CaseRecord) -> bool:
+    """Whether a person's answer "worth acting on" is still about the number that the finding proposes. The advice keeps the settings that it asked about (PROPOSES): a finding that proposes
+    others now (it was judged again) is another question, which the rules of asking put to a person after the quiet days. The case is as the answer left it (`acknowledged`, linked to the
+    advice), or was judged again since (a doubt again, or an agreement) and proposes the same: only advice that kept its settings can say that. Advice made before has none, and the case must be as it was."""
+    asked = (advice.preconditions or {}).get(PROPOSES)
+    if asked is not None and asked != _proposed(case):
+        return False
+    return case.status == "acknowledged" and case.plan_id == advice.plan_id or asked is not None and case.status in ("needs_human", "proposed")
 
 
 def _was_managed(plan: PlanRecord) -> bool:

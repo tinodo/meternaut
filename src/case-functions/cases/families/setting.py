@@ -361,7 +361,7 @@ class ChangeSetting(Family):
         reading = words.measured_text(pre)
         return Planned(
             title=said.headline, what_changes=f"{said.change} {said.rechecked}", could_go_wrong=f"{said.risk} {skeptic_sentence(case)}", undo=said.undo,
-            evidence=evidence_text(lead, f"the {kind} shows {words.changes_text(target, 'now')} as Azure returns it now (read by code)." + (f" {reading}, which the AI's tools read and code checked." if reading else "")),
+            evidence=evidence_text(lead, f"the {kind} shows {words.changes_text(target, 'now')} as Azure returns it now (read by code)." + (f" {reading}, which the AI's tools read and code checked." if reading else ""), case),
             target=target, preconditions=pre, saving_usd_month=case.saving_usd_month if (case.saving_usd_month or 0) > 0 else None)
 
     # -- the re-check -------------------------------------------------------------------------------------------------------------------------------------------
