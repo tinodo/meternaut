@@ -126,6 +126,9 @@ def subscription_words(lead: object) -> str:
 NOT_MEASURED = "Not measured yet: the saving, which cost lines confirm after the change."
 JUDGED_ROLES = "Judged: two AI roles running on different models agree."
 JUDGED_AGENTS = "Judged: the Investigator proposed it, the Skeptic agreed, and code checked again the numbers that the Investigator cited."
+JUDGED_ROLES_DOUBTED = "Judged: two AI roles running on different models, and the second one {said}."
+JUDGED_AGENTS_DOUBTED = "Judged: the Investigator proposed it, the Skeptic {said}, and code checked again the numbers that the Investigator cited."
+DOUBTS = {"unsure": "was not sure", "disagree": "did not agree", "none": "was not asked"}  # what the second AI said when it did not agree, or that it was not asked (CaseRecord.learned["skeptic"])
 
 
 def per_day_check(before_30d: float | None, after_total: float, days_after: int, what: str) -> tuple[bool, str, float | None]:
@@ -143,9 +146,16 @@ def per_day_check(before_30d: float | None, after_total: float, days_after: int,
     return False, f"Not confirmed: the cost lines of {what} after the day of the change are {money(after_day)} a day against {money(before_day)} before.", None
 
 
-def evidence_text(lead: object, observed: str) -> str:
-    """What the plan rests on, in three parts: what code read (`observed`), who judged it, and what is not measured yet. The judges differ by where the finding came from."""
-    judged = JUDGED_AGENTS if getattr(lead, "detector", "") == "investigation" else JUDGED_ROLES
+def evidence_text(lead: object, observed: str, case: CaseRecord | None = None) -> str:
+    """What the plan rests on, in three parts: what code read (`observed`), who judged it, and what is not measured yet. The judges differ by where the finding came from. A finding that the
+    second AI did not agree with, and that a person asked to act on (cases/approvals.py reoffer), says so: its words are never "agreed" then."""
+    learned = case.learned if case is not None and isinstance(case.learned, dict) else {}
+    skeptic = learned.get("skeptic")
+    said = DOUBTS.get(skeptic) if isinstance(skeptic, str) else None
+    if getattr(lead, "detector", "") == "investigation":
+        judged = JUDGED_AGENTS_DOUBTED.format(said=said) if said else JUDGED_AGENTS
+    else:
+        judged = JUDGED_ROLES_DOUBTED.format(said=said) if said else JUDGED_ROLES
     return f"Observed now: {observed} {judged} {NOT_MEASURED}"
 
 

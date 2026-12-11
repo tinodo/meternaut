@@ -64,6 +64,9 @@ FOLLOWED_THERE, FOLLOWED_GONE, FOLLOWED_BACK = FOLLOWED_STATES = ("there", "gone
 # The key, in the preconditions of an advice request that a person answered "worth acting on" and that Meternaut then made the request of the change for (cases/approvals.py reoffer), of the id of that new
 # request: it is made once, and the page of the answer says that it exists.
 REOFFERED = "reoffered"
+# The key, in the preconditions of an advice request about a finding that proposes a number to lower, of the settings that it proposed when it was asked: [{path, from, to}] (cases/approvals.py build_advice).
+# A person's answer "worth acting on" is about that number: the request of the change that follows it (reoffer) is made only for a finding that still proposes it. Advice made before has none.
+PROPOSES = "proposes"
 # `later` is a person's "not now": it records nothing but that the person has seen the request, leaves the plan open, and a later answer replaces it (like `ask`).
 DECISIONS = ("approve", "decline", "ask", "not_mine", "later", "confirm")
 # `confirm` is the first of two people on a request that needs two (cases/twopeople.py): it records that the person read the plan and agrees with it, bound to the plan's digest. It

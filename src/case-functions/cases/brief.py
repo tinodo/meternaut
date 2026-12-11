@@ -1419,18 +1419,24 @@ def _verdict(case: CaseRecord | None) -> str:
     return found if isinstance(found, str) and found in ("agree", "disagree", "unsure", "none") else ""
 
 
+def not_agreed(case: CaseRecord | None) -> bool:
+    """Whether the second AI did not agree with the finding, or was not asked, as the case kept it. A request of a change that a person asked for after that is about a finding that the AIs did not settle."""
+    return _verdict(case) in ("disagree", "unsure", "none")
+
+
 def _agreed(case: CaseRecord | None, plan: PlanRecord | None) -> bool | None:
-    """Whether the second AI agreed, as far as the records show: True, False, or None when the status moved on and no longer says. What it said (`_verdict`) outranks the status: a case that a check
-    holds back for a person has the verdict of the second AI as well."""
+    """Whether the second AI agreed, as far as the records show: True, False, or None when the status moved on and no longer says. What it said (`_verdict`) outranks the status and the family of the
+    plan: a case that a check holds back for a person has the verdict of the second AI as well, and a request for a change that a person asked for after the second AI doubted it is a request of
+    a change family all the same."""
+    verdict = _verdict(case)
+    if verdict == "agree":
+        return True
+    if not_agreed(case):
+        return False
     if plan is not None and shown(plan.family) is not None:
         return True
     if case is None:
         return None
-    verdict = _verdict(case)
-    if verdict == "agree":
-        return True
-    if verdict in ("disagree", "unsure"):
-        return False
     then = (plan.preconditions.get("caseStatus") if plan is not None and isinstance(plan.preconditions, dict) else None) or case.status
     if then in AGREED:
         return True
