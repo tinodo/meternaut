@@ -220,6 +220,19 @@ class TheLettersThatNothingElseOffersAgain(unittest.TestCase):
         self.assertEqual(len(self.digests()), 1, "once")
         self.assertEqual([m.status for m in self.f.store.mails if m.kind == "digest"], ["held", "sent"])
 
+    def test_a_summary_that_is_held_by_a_switch_after_the_hours_writes_no_record_in_each_minute_and_goes_when_it_is_released(self):
+        self.f.store.settings_put(settings("08:00", "12:00"))
+        self.f.go(at(3, 10))
+        self.f.on_run(None)
+        self.f.store.switch_put(SwitchRecord(name="messages", paused=True, by="Tino", at="2026-11-03T11:00:00Z"))
+        for minute in range(30):
+            self.f.go(at(3, 12) + dt.timedelta(minutes=minute))
+            self.f.waiting()
+        self.assertEqual([(m.kind, m.status) for m in self.f.store.mails], [("digest", "held")])
+        self.f.store.switch_put(SwitchRecord(name="messages"))
+        self.f.waiting()
+        self.assertEqual(len(self.digests()), 1)
+
     def test_a_summary_for_which_nothing_waits_any_more_is_not_sent(self):
         self.f.store.settings_put(settings("08:00", "12:00"))
         self.f.go(at(3, 10))

@@ -272,7 +272,10 @@ def _asked(ladder: Ladder, plan: PlanRecord, steps: list[EscalationRecord]) -> s
 
 
 def _first_contact(ladder: Ladder, oid: str) -> bool:
-    return not any(m.status == "sent" for m in ladder.store.mails_since(oid, EPOCH))
+    try:
+        return not any(m.status == "sent" for m in ladder.store.mails_since(oid, EPOCH))
+    except StoreError:
+        return False  # a record of messages that long is no first contact: the letter says who writes a little differently, and that is all
 
 
 def _mark(ladder: Ladder, record: EscalationRecord, **changes: object) -> EscalationRecord:
@@ -329,7 +332,10 @@ def deliver(ladder: Ladder, plans: Mapping[str, PlanRecord] | None = None, recor
     for oid, items in by_person.items():
         items.sort(key=lambda item: (item[1].at, item[1].number))
         reason = ladder.mailer.hold_reason(oid, "escalation")
-        today = [m for m in store.mails_since(oid, stamp(now - dt.timedelta(days=1))) if m.kind in ESCALATION_KINDS and m.status == "sent"]
+        try:
+            today = [m for m in store.mails_since(oid, stamp(now - dt.timedelta(days=1)), ESCALATION_KINDS) if m.status == "sent"]
+        except StoreError:
+            continue  # the record of this person's messages cannot be read in full: nothing goes to them on a part of it, and their steps stay due
         if reason or today:
             for plan, record in items:
                 mark(record, lambda r: {"outcome": "held", "detail": reason or "One message a day: this goes tomorrow."})
@@ -367,7 +373,9 @@ def deliver(ladder: Ladder, plans: Mapping[str, PlanRecord] | None = None, recor
 def weekly(ladder: Ladder, plans: Iterable[PlanRecord] | None = None, records: Mapping[str, list[EscalationRecord]] | None = None) -> int:
     """The weekly letter, while a request has waited more than a week: to every escalation contact (the owners when none is set), every request that waits with its own figure and how long, and, to
     the owners as well, what stops the ladder (a permission that is missing, a message that could not be delivered, as far as the records of this round show). Not more than once in six days for a
-    person, not on a day that another escalation letter went to them. A weekly letter that fails is tried again every 15 minutes, 12 times, and then once a day, like the other letters."""
+    person, not on a day that another escalation letter went to them. A weekly letter that fails is tried again every 15 minutes, 12 times, and then once a day, like the other letters. The record of the
+    last six days is read for the escalation kinds only and is never taken whole when the store could give a part of it (the person is skipped), and a letter is claimed before it leaves, once for each
+    stretch of 15 minutes and once for each ISO week that it went in (`_weekly_may_go`): the weekly letter went every minute for two hours, on a count of the oldest thousand rows (docs/proposals/30-escalation.md)."""
     now, store = ladder.clock(), ladder.store
     waiting = [p for p in (store.plans_open() if plans is None else plans) if p.state == "open"]
     due = any(waited(p, now) > 7 for p in waiting)
@@ -383,7 +391,10 @@ def weekly(ladder: Ladder, plans: Iterable[PlanRecord] | None = None, records: M
     for target in dict.fromkeys(contacts + (owners if problems else ())):
         if not (due or problems):
             break
-        tried = [m for m in store.mails_since(target.oid, stamp(now - dt.timedelta(days=6))) if m.kind in ESCALATION_KINDS]
+        try:
+            tried = store.mails_since(target.oid, stamp(now - dt.timedelta(days=6)), ESCALATION_KINDS)
+        except StoreError:
+            continue  # the record of this person's messages cannot be read in full: nothing goes to them on a part of it (it was the oldest thousand rows that let this letter go every minute)
         week = [m for m in tried if m.status == "sent"]
         failed = sum(1 for m in tried if m.kind == "escalation-weekly" and m.status == "failed")
         again = stamp(now - (dt.timedelta(minutes=RETRY_MINUTES) if failed < FAST_TRIES else dt.timedelta(days=1)))
@@ -393,9 +404,32 @@ def weekly(ladder: Ladder, plans: Iterable[PlanRecord] | None = None, records: M
         person = ladder.people.by_oid(target.oid) or Person(target.oid, target.name, (), target.mail)
         mine = waiting if due and target in contacts else []
         letter = letters.escalation_weekly_letter(person, ladder.base, now, [(p, store.case_get(p.case_id)) for p in sorted(mine, key=started)], ladder.contacts, problems, first=_first_contact(ladder, target.oid))
-        if (mine or problems) and ladder.mailer.send_escalation(target, letter, "escalation-weekly", None, 0, "weekly").status == "sent":
+        if (mine or problems) and _weekly_may_go(store, target.oid, now) and ladder.mailer.send_escalation(target, letter, "escalation-weekly", None, 0, "weekly").status == "sent":
             sent += 1
+            _weekly_went(store, target.oid, now)
     return sent
+
+
+def _weekly_may_go(store: Store, oid: str, now: dt.datetime) -> bool:
+    """The rule of the weekly letter that holds whatever the record of messages says (Store.once_put, a name that is kept once): a letter that went in this ISO week is not sent again, and one try is made for
+    each stretch of RETRY_MINUTES minutes, claimed before the letter leaves, so that two rounds at once send one letter and a letter whose record could not be written does not go again at once. A store
+    that cannot say, or cannot keep the claim, sends nothing."""
+    try:
+        return not store.once_has(_weekly_name(oid, now)) and store.once_put(f"weekly-try-{oid.lower()}-{int(now.timestamp() // (RETRY_MINUTES * 60))}")
+    except StoreError:
+        return False
+
+
+def _weekly_went(store: Store, oid: str, now: dt.datetime) -> None:
+    try:
+        store.once_put(_weekly_name(oid, now))
+    except StoreError:
+        pass  # the record of the letter says so too, and a try is made once in RETRY_MINUTES minutes in any case
+
+
+def _weekly_name(oid: str, now: dt.datetime) -> str:
+    year, week, _ = now.isocalendar()
+    return f"weekly-sent-{oid.lower()}-{year}{week:02d}"
 
 
 def _round(ladder: Ladder, plans: list[PlanRecord]) -> list[PlanRecord]:

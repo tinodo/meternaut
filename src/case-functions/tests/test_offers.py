@@ -4,6 +4,7 @@ The Queue service is a fake and the stores are in memory. A card is for a person
 same store of mail records, so that the letter and the card count the same things and never go twice for one request.
 """
 import dataclasses
+import datetime as dt
 import json
 import logging
 import re
@@ -12,10 +13,13 @@ from unittest import mock
 
 import support  # noqa: F401  (puts the app on the path)
 import cardsupport as cs
-from cases import cardcheck, cardlinks, cards, offers, teamsqueue
+from cases import cardcheck, cardlinks, cards, http, mail, offers, store as store_module, teamsqueue
 from cases.identity import IdentityError
+from cases.memory_store import stamp
 from cases.models import ActionRecord, MailRecord, SwitchRecord
+from cases.store import TableStore, table_calls
 from test_cards import make_case
+from test_store import ACCOUNT, FakeTables
 
 
 def advice(world: cs.World, plan_id: str = cs.PLAN_ID, case_id: str = "c1", **changes):
@@ -285,6 +289,67 @@ class TheLinkTokensOfACard(unittest.TestCase):
             found = self.answers(self.cards_by_person()[address])
             self.assertEqual(sorted(found), ["confirm", "decline"], "nobody has confirmed yet: each is the first")
             self.assertEqual(json.loads(self.world.store.nonce_peek(found["confirm"]["token"], oid, "p3change"))[0], "confirm")
+
+
+class TheCardsAndTheLimitOfAnHour(unittest.TestCase):
+    def test_the_card_that_introduces_meternaut_and_the_card_of_the_request_each_count_as_a_message(self):
+        world = cs.World()
+        advice(world)
+        world.channel(cs.MAYA)  # nobody introduced Meternaut to her: the first card says who writes, and the card of the request follows it in the same round
+        for n in range(mail.MAX_AN_HOUR - 1):
+            world.store.mail_put(MailRecord(f"n{n}", cs.MAYA, "notice", "x", stamp(cs.START - dt.timedelta(minutes=5)), "sent", None, ""))
+        world.run()
+        self.assertEqual([(m.kind, m.status) for m in world.tries() if m.kind.endswith("-card")], [("first-contact-card", "sent"), ("advice-card", "held")])
+        self.assertEqual(len(world.queue_fake.calls), 1)
+        self.assertEqual(world.store.switch_get("messages").paused, True)
+
+    def test_a_card_is_held_when_twelve_messages_went_to_the_person_in_the_last_hour_and_the_switch_is_pulled(self):
+        world = cs.World()
+        advice(world)
+        world.channel(cs.MAYA)
+        world.introduce(cs.MAYA)
+        for n in range(mail.MAX_AN_HOUR):
+            world.store.mail_put(MailRecord(f"n{n}", cs.MAYA, "notice", "x", stamp(cs.START - dt.timedelta(minutes=5)), "sent", None, ""))
+        world.run()
+        (record,) = world.tries(kind="advice-card")
+        self.assertEqual((record.status, record.detail), ("held", mail.LIMIT_HELD))
+        self.assertEqual(world.queue_fake.calls, [])
+        switch = world.store.switch_get("messages")
+        self.assertEqual((switch.paused, switch.by, switch.reason), (True, mail.LIMIT_BY, mail.LIMIT_REASON))
+
+
+class WhenARecordHoldsMoreThanAThousandRows(unittest.TestCase):
+    """The second loop of the 16th of December: a card that a hold kept back was written about, and tried again, every minute, because the tries that its person's record held were read from the oldest
+    thousand rows, never the ones written last."""
+
+    def world(self):
+        service = FakeTables()  # it answers as the table service does: the first rows in the order of their keys
+        client = http.Client(table_calls(ACCOUNT), str, transport=service.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        world = cs.World()
+        world.store = world.offers.store = TableStore(client, lambda resource: "token", ACCOUNT, clock=world.clock)
+        advice(world)
+        world.channel(cs.MAYA, weekly_budget=0)  # a budget of nothing holds the card of advice
+        world.introduce(cs.MAYA)
+        for n in range(1010):  # held cards of other requests, whose keys come before the ones that are written now (the service gives a thousand rows at once)
+            world.store.mail_put(MailRecord(f"j{n:05d}", cs.MAYA, "advice-card", "x", stamp(cs.START - dt.timedelta(hours=2) + dt.timedelta(seconds=n)), "held", f"old{n % 7}", "old"))
+        return world
+
+    def tries(self, world):
+        return [m.status for m in world.store.mails_since(cs.MAYA, "2000-01-01T00:00:00Z", ("advice-card",)) if m.plan_id == cs.PLAN_ID]
+
+    def test_a_card_that_is_held_is_tried_again_after_fifteen_minutes_and_not_every_minute(self):
+        world = self.world()
+        for _ in range(17):
+            world.run()
+            world.clock.advance(minutes=1)
+        self.assertEqual(self.tries(world), ["held", "held"], "at minute 0 and at minute 15")
+
+    def test_a_record_that_cannot_be_read_whole_writes_nothing_and_sends_nothing(self):
+        world = self.world()
+        with mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+            with self.assertLogs("meternaut.teams.offers", level=logging.ERROR):
+                world.run()
+        self.assertEqual((self.tries(world), world.queue_fake.calls), ([], []))
 
 
 class TheChecksBeforeACard(unittest.TestCase):

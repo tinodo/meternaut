@@ -29,6 +29,7 @@ The Playbook (docs/proposals/34-playbook.md) added PatternRecord, PolicyRecord a
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import re
 import typing
@@ -160,17 +161,21 @@ INVESTIGATION = "investigation"
 GROUP_FACT = "group"
 
 
+@functools.lru_cache(maxsize=None)
+def _shape(cls: type) -> tuple[tuple[str, bool], ...]:
+    """The fields of a record class and whether each is a tuple, worked out once for each class: a read of ten thousand rows worked them out ten thousand times, at three quarters of a millisecond each."""
+    hints = typing.get_type_hints(cls)
+    return tuple((item.name, str(hints[item.name]).startswith(("tuple", "typing.Tuple"))) for item in dataclasses.fields(cls))
+
+
 def _thaw(cls: type, data: dict) -> dict:
     """The constructor arguments of a record from its JSON object: unknown keys are dropped, a list becomes a tuple where the field is a tuple."""
-    hints = typing.get_type_hints(cls)
     out: dict = {}
-    for item in dataclasses.fields(cls):
-        if item.name not in data:
+    for name, is_tuple in _shape(cls):
+        if name not in data:
             continue
-        value = data[item.name]
-        if isinstance(value, list) and str(hints[item.name]).startswith(("tuple", "typing.Tuple")):
-            value = tuple(value)
-        out[item.name] = value
+        value = data[name]
+        out[name] = tuple(value) if is_tuple and isinstance(value, list) else value
     return out
 
 
@@ -827,8 +832,15 @@ class Store(Protocol):
         """True once, for the person and the purpose that the token was made for; False for anything else, and for a second use."""
         ...
     def mail_put(self, mail: MailRecord) -> None: ...
-    def mails_since(self, oid: str, since: str) -> list[MailRecord]:
-        """The messages to one person that were sent at or after `since` (a time in the TIME_FORMAT)."""
+    def mails_since(self, oid: str, since: str, kinds: typing.Sequence[str] = ()) -> list[MailRecord]:
+        """The records of the messages to one person from `since` on (a time in the TIME_FORMAT), of the given kinds only when any are given. It raises StoreError when the store cannot give all of them:
+        a check that decides whether to send must never read a part of the record and take it for the whole (the weekly letter went out every minute for two hours on the first thousand rows)."""
+        ...
+    def once_put(self, name: str) -> bool:
+        """Keeps `name` and says whether this call did: True for the one call that made it, False for every other (an insert that can be made once). It keeps nothing but the name and the time."""
+        ...
+    def once_has(self, name: str) -> bool:
+        """Whether `name` was kept by `once_put`."""
         ...
     def escalation_claim(self, record: EscalationRecord) -> bool:
         """Keeps a step or a put-off only when none with that number is kept yet, and says whether it did: a step is made once, whoever asks."""

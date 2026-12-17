@@ -360,6 +360,7 @@ class Holds(unittest.TestCase):
             self.assertEqual(fixture.send(kind=kind).status, "sent", kind)
         self.assertEqual(fixture.send(kind="reminder").status, "sent")
         self.assertEqual(fixture.send(kind="reminder").status, "held", "the one reminder used the budget of one")
+        fixture.now += dt.timedelta(hours=2)  # the second group is more than an hour after the first: a person is sent twelve messages in an hour at most
         for kind in BUDGET_FREE_KINDS:
             self.assertEqual(fixture.send(kind=kind).status, "sent", f"{kind} goes although the budget is used up")
         free = len(BUDGET_FREE_KINDS)
@@ -445,7 +446,7 @@ class Holds(unittest.TestCase):
                 raise StoreError("down")
 
         class NoRecords(MemoryStore):
-            def mails_since(self, oid, since):
+            def mails_since(self, oid, since, kinds=()):
                 raise StoreError("down")
 
         for kind in ("reminder", *BUDGET_FREE_KINDS):
@@ -455,9 +456,65 @@ class Holds(unittest.TestCase):
         fixture = Fixture(store=NoRecords())
         self.held(fixture, fixture.send(kind="reminder"), "could not be read, so no message was sent")
         for kind in BUDGET_FREE_KINDS:
-            with self.subTest(kind=kind, unreadable="the record of the week"):
+            with self.subTest(kind=kind, unreadable="the record of the hour"):
                 fixture = Fixture(store=NoRecords())
-                self.assertEqual(fixture.send(kind=kind).status, "sent", f"a {kind} letter needs no record of the week")
+                self.held(fixture, fixture.send(kind=kind), "could not be read, so no message was sent")
+
+
+class TheLimitOfAnHour(unittest.TestCase):
+    """A person is sent twelve messages in an hour at most, whatever asks: a loop that no check saw is stopped by this count of the last hour, which is a few rows."""
+
+    def full(self):
+        fixture = Fixture()
+        fixture.sent_before(mail.MAX_AN_HOUR, "notice", "2026-11-05T10:00:00Z")  # eighteen minutes before NOW
+        return fixture
+
+    def test_the_thirteenth_message_in_an_hour_is_held_and_the_switch_messages_is_pulled_by_the_limit(self):
+        fixture = Fixture()
+        for n in range(mail.MAX_AN_HOUR):
+            self.assertEqual(fixture.send(kind="approval", plan_id=f"p{n}").status, "sent")
+        result = fixture.send(kind="approval", plan_id="p13")
+        self.assertEqual((result.status, result.detail), ("held", mail.LIMIT_HELD))
+        record = fixture.store.switch_get("messages")
+        self.assertEqual((record.paused, record.by, record.reason, record.at), (True, mail.LIMIT_BY, mail.LIMIT_REASON, "2026-11-05T10:18:00Z"))
+        self.assertEqual(len(fixture.graph.calls), mail.MAX_AN_HOUR)
+        self.assertEqual(fixture.send(kind="approval").detail, 'The switch "messages" is pulled.', "the next is held by the switch itself, which a person releases")
+        for kind in ("digest", "alert", "first_contact", "reminder"):
+            with self.subTest(kind=kind):
+                self.assertEqual(Fixture(store=fixture.store).send(kind=kind).status, "held")
+
+    def test_every_kind_counts_and_every_kind_is_held_the_escalation_kinds_too(self):
+        for kind in (*BUDGET_FREE_KINDS, "reminder", "escalation", "escalation-weekly"):
+            with self.subTest(kind=kind):
+                fixture = self.full()
+                self.assertEqual(fixture.mailer.hold_reason(MAYA, kind), mail.LIMIT_HELD)
+
+    def test_only_a_message_that_went_counts_and_a_card_that_closes_itself_is_no_message(self):
+        fixture = Fixture()
+        fixture.sent_before(mail.MAX_AN_HOUR, "notice", "2026-11-05T10:00:00Z", status="held")
+        fixture.sent_before(mail.MAX_AN_HOUR, "notice", "2026-11-05T10:00:00Z", status="failed")
+        fixture.sent_before(mail.MAX_AN_HOUR, "card-closed", "2026-11-05T10:00:00Z")
+        self.assertEqual(fixture.send(kind="approval").status, "sent")
+        self.assertEqual(fixture.store.switch_get("messages").paused, False)
+
+    def test_the_hour_moves_on_and_the_limit_is_for_one_person(self):
+        fixture = Fixture()
+        fixture.sent_before(mail.MAX_AN_HOUR, "notice", "2026-11-05T09:17:00Z")  # an hour and a minute before NOW
+        self.assertEqual(fixture.send(kind="approval").status, "sent")
+        other = self.full()
+        self.assertEqual(other.send(person=PEOPLE.persons[1], kind="approval").status, "sent", "Noor was sent nothing")
+        self.assertEqual(other.send(kind="approval").status, "held")
+
+    def test_the_limit_holds_the_other_checks_first_and_a_person_who_pulled_the_switch_is_not_overwritten(self):
+        fixture = self.full()
+        fixture.store.switch_put(SwitchRecord(name="messages", paused=True, by="Maya", at="2026-11-05T10:10:00Z", reason="a person's reason"))
+        self.assertEqual(fixture.send(kind="approval").detail, 'The switch "messages" is pulled.')
+        self.assertEqual(mail.hour_hold(fixture.store, MAYA, NOW), mail.LIMIT_HELD, "the count is the same when it is asked for directly")
+        self.assertEqual((fixture.store.switch_get("messages").by, fixture.store.switch_get("messages").reason), ("Maya", "a person's reason"))
+        quiet = self.full()
+        quiet.settings(paused_until="2026-11-06T00:00:00Z")
+        self.assertIn("paused messages until", quiet.send(kind="approval").detail)
+        self.assertEqual(quiet.store.switch_get("messages").paused, False, "a message that was held for another reason is no reason to pull the switch")
 
 
 class Failures(unittest.TestCase):

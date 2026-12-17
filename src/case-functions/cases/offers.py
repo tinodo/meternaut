@@ -47,7 +47,7 @@ from .events import History
 from .http import Client, default_transport
 from .identity import Identity
 from .loop_config import LoopSettings
-from .mail import BUDGET_FREE_KINDS, ESCALATION_KINDS, NOT_MESSAGES
+from .mail import BUDGET_FREE_KINDS, ESCALATION_KINDS, NOT_MESSAGES, hour_hold
 from .memory_store import parse, stamp, utc_now
 from .models import ADVISE, TIME_FORMAT, ActionRecord, CaseRecord, MailRecord, PlanRecord, Store
 from .people import People, Person
@@ -152,8 +152,10 @@ class Offers:
     # -- what is due ---------------------------------------------------------------------------------------------------------------------------
 
     def _tries(self, person: Person, kind: str, plan_id: str | None) -> list[MailRecord]:
-        """The tries of this kind for this request. A closed card is no sent card when the request is open again: a card counts from its last closing on, a closing from the last card on."""
-        mails = [m for m in self.store.mails_since(person.oid, EPOCH) if plan_id is None or m.plan_id == plan_id]
+        """The tries of this kind for this request. A closed card is no sent card when the request is open again: a card counts from its last closing on, a closing from the last card on. All of the
+        records of these kinds are read, or the read raises: the tries that a person's records could not show are what let a card be tried again every minute."""
+        kinds = tuple(dict.fromkeys((kind, CLOSED, APPROVAL, ADVICE))) if kind in (APPROVAL, ADVICE, CLOSED) else (kind,)
+        mails = [m for m in self.store.mails_since(person.oid, EPOCH, kinds) if plan_id is None or m.plan_id == plan_id]
         tries = [m for m in mails if m.kind == kind]
         if kind == CLOSED:
             return [m for m in tries if m.sent_at >= _last_sent(mails, APPROVAL, ADVICE)]
@@ -161,7 +163,7 @@ class Offers:
 
     def _letter_sent(self, person: Person, kind: str, plan_id: str) -> bool:
         letter = LETTER_OF.get(kind)
-        return letter is not None and any(m.kind == letter and m.status == "sent" and m.plan_id == plan_id for m in self.store.mails_since(person.oid, EPOCH))
+        return letter is not None and any(m.kind == letter and m.status == "sent" and m.plan_id == plan_id for m in self.store.mails_since(person.oid, EPOCH, (letter,)))
 
     def _due(self, person: Person, kind: str, plan_id: str | None) -> bool:
         """True when a card of this kind is to be tried now: none was sent, the last try is old enough, the tries are not used up, and no letter went for the same request."""
@@ -191,12 +193,12 @@ class Offers:
             sent = [m for m in self.store.mails_since(person.oid, _week_start(now).strftime(TIME_FORMAT)) if m.status == "sent" and m.kind not in FREE_KINDS + BUDGET_FREE_KINDS + ESCALATION_KINDS + NOT_MESSAGES]
             if len(sent) >= settings.weekly_budget:
                 return f"The weekly budget of {settings.weekly_budget} messages is reached ({len(sent)} sent since Monday)."
-        return None
+        return hour_hold(self.store, person.oid, now)
 
     def _introduce(self, person: Person, now: dt.datetime) -> tuple[int, bool]:
         """The card that says who writes, before the first card of a request goes to a person who chose Teams. Returns (the tries made, whether the card of the request may go now): it may when the person
         was told already (by this card or by the letter) or when the tries of this card are used up (the card of the request tells them itself), and not before the next try."""
-        told = any(m.status == "sent" and m.kind in (FIRST_CONTACT, "first_contact") for m in self.store.mails_since(person.oid, EPOCH))
+        told = any(m.status == "sent" and m.kind in (FIRST_CONTACT, "first_contact") for m in self.store.mails_since(person.oid, EPOCH, (FIRST_CONTACT, "first_contact")))
         if told or _spent(self._tries(person, FIRST_CONTACT, None)):
             return 0, True
         if not self._due(person, FIRST_CONTACT, None):
@@ -290,7 +292,11 @@ class Offers:
         """Replaces the card of each ended request, for each posted message that no closing replaced yet (cards.closed_card). Returns how many tries it made."""
         tries = 0
         for person in self.people.persons:
-            mails = self.store.mails_since(person.oid, EPOCH)
+            try:
+                mails = self.store.mails_since(person.oid, EPOCH, (POSTED, CLOSED))
+            except Exception as error:  # noqa: BLE001 (the cards of the other people still close)
+                LOG.error(self.redact(f"the posted cards of a person could not be read: {type(error).__name__}"))
+                continue
             for plan_id in {m.plan_id for m in mails if m.kind == POSTED}:
                 closed = _last_sent([m for m in mails if m.plan_id == plan_id], CLOSED)
                 posted = [m for m in mails if m.kind == POSTED and m.plan_id == plan_id and m.sent_at > closed]
@@ -331,8 +337,14 @@ class Offers:
 
     def _deliver(self, person: Person, kind: str, plan_id: str | None, now: dt.datetime, make_card: Callable[[], dict], make_short: Callable[[], dict] | None = None,
                  update: str | None = None, conversation: str = "") -> str:
-        """Makes the message, puts it on the queue and writes what came of it. Returns `sent` or `failed`. The card of a request that waits carries the request, so that the flow can say which message it
+        """Makes the message, puts it on the queue and writes what came of it. Returns `sent`, `failed` or `held` (the limit of an hour, looked at again here: the card that introduces Meternaut and the
+        card of the request go one after the other in a round, and each is a message). The card of a request that waits carries the request, so that the flow can say which message it
         posted; `update` (a Teams message id) makes it a card that replaces that message. With the bot way (`conversation` is the one that holds the message) the card goes straight to Teams instead."""
+        if kind not in NOT_MESSAGES:
+            capped = hour_hold(self.store, person.oid, now)
+            if capped is not None:
+                self._record(person, kind, plan_id, now, "held", capped)
+                return "held"
         if self.bot is not None:
             return self._deliver_bot(person, kind, plan_id, now, make_card, make_short, update, conversation)
         delivery_id = self.ids()
@@ -474,7 +486,7 @@ def teams_status(settings: LoopSettings, store: Store, people: People, now: dt.d
         way.way, "The cards go on a queue that a flow of Power Automate reads and posts." if settings.cards_queue else "The Teams cards are off: no queue is set.")
     try:
         since = stamp(now - dt.timedelta(days=RESULT_DAYS))
-        latest = [max(tries, key=lambda m: m.sent_at) for tries in ([m for m in store.mails_since(p.oid, since) if m.kind in CARD_KINDS and m.status in ("sent", "failed")]
+        latest = [max(tries, key=lambda m: m.sent_at) for tries in ([m for m in store.mails_since(p.oid, since, CARD_KINDS) if m.kind in CARD_KINDS and m.status in ("sent", "failed")]
                                                                       for p in people.persons) if tries]
     except Exception as error:  # noqa: BLE001 (the page says that it cannot tell)
         LOG.error(f"the last result of the Teams cards could not be read: {type(error).__name__}")
