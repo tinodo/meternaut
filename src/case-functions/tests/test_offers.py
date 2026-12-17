@@ -346,7 +346,7 @@ class WhenARecordHoldsMoreThanAThousandRows(unittest.TestCase):
 
     def test_a_record_that_cannot_be_read_whole_writes_nothing_and_sends_nothing(self):
         world = self.world()
-        with mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+        with mock.patch.object(store_module, "MAIL_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
             with self.assertLogs("meternaut.teams.offers", level=logging.ERROR):
                 world.run()
         self.assertEqual((self.tries(world), world.queue_fake.calls), ([], []))

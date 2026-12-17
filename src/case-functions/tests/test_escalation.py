@@ -118,7 +118,7 @@ class TheLadder(unittest.TestCase):
         self.assertEqual(len(world.steps()), 1)
         self.assertEqual(len(world.mail.sent_to("ada@example.com")), 1)
         self.assertFalse(world.store.escalation_claim(EscalationRecord("p1", "step", 1, stamp(world.clock()))), "a step is claimed once, whoever asks")
-        self.assertEqual([kind for kind, _ in world.events], ["escalation.step"])
+        self.assertEqual([kind for kind, _ in world.events if kind != "mail.record"], ["escalation.step"])
 
     def test_a_request_that_waited_a_hundred_days_is_open_counted_and_still_escalated_and_the_catch_up_is_one_step_a_day(self):
         world = World()
@@ -422,7 +422,7 @@ class ARequestThatNoSavingBacksIsNotChased(unittest.TestCase):
         self.assertEqual((world.store.plan_get("p1").state, brief_mod.taken_back(world.store.plan_get("p1"))), ("open", "") if steps else ("expired", "rules"))
         world.clock.advance(days=100)
         world.tick(3)
-        self.assertEqual((len(world.steps()), bool(world.mail.calls), [kind for kind, _ in world.events]), (steps, bool(steps), ["escalation.step"] * steps))
+        self.assertEqual((len(world.steps()), bool(world.mail.calls), [kind for kind, _ in world.events if kind != "mail.record"]), (steps, bool(steps), ["escalation.step"] * steps))
 
     def test_no_step_is_made_after_the_take_back_and_one_is_made_for_a_request_that_a_saving_backs(self):
         for label, asked, changes, steps in (("no saving anywhere", None, {}, 0), ("a saving of the case", None, dict(saving_usd_month=120.0), 1),
@@ -555,7 +555,7 @@ class TheTableStore(unittest.TestCase):
         world = self.table_world(managers=False)
         world.clock.advance(days=8)
         self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5))  # rows of another kind: the letter does not read them, only "has anything been sent to this person" does
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):
             world.tick()
         self.assertEqual(len(self.weekly_letters(world)), 1)
 
@@ -563,10 +563,11 @@ class TheTableStore(unittest.TestCase):
         world = self.table_world(managers=False)
         world.clock.advance(days=8)
         self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5), kind="escalation", status="failed")
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):  # a cap of a thousand rows: the real one is thirty pages
             world.tick(3)
         self.assertEqual(self.weekly_letters(world), [], "nothing goes on a part of the record")
         self.assertEqual([r.number for r in world.steps()], [1], "the rest of the round went on")
+        self.assertIn(escalation.TOO_LONG, [fields["note"] for kind, fields in world.events if kind == "run.note"], "and the History says why nothing went, without a name or an id")
         world.tick()
         self.assertEqual(len(self.weekly_letters(world)), 1, "and the letter goes when the record can be read")
 
@@ -575,11 +576,50 @@ class TheTableStore(unittest.TestCase):
         world.add("p2", "c2", approvers=(OWNER,))
         world.clock.advance(days=3)
         self.crowd(world, A, 1100, world.clock.now - dt.timedelta(hours=20), kind="escalation", status="failed")
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):
             world.tick()
         self.assertEqual((len(world.mail.sent_to("olga@example.com")), world.mail.sent_to("ada@example.com")), (1, []))
+        self.assertIn(escalation.TOO_LONG, [fields["note"] for kind, fields in world.events if kind == "run.note"])
         world.tick()
         self.assertEqual(len(world.mail.sent_to("ada@example.com")), 1, "Ada is told when her record can be read, and the step was not lost")
+
+    def test_the_hourly_count_says_for_how_many_people_the_record_is_too_long_to_read(self):
+        world = self.table_world(managers=False)
+        world.clock.advance(minutes=7)
+        self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5))
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):
+            world.tick()
+        (line,) = [fields for kind, fields in world.events if kind == "mail.record"]
+        self.assertEqual(line["unreadable"], 1)
+
+
+class TheCountOfTheRecords(unittest.TestCase):
+    def mail(self, world, mail_id, oid, kind, sent_at, status):
+        world.store.mail_put(MailRecord(mail_id, oid, kind, "s", sent_at, status, None, ""))
+
+    def lines(self, world):
+        return [fields for kind, fields in world.events if kind == "mail.record"]
+
+    def test_once_an_hour_one_line_of_counts_says_what_the_records_are_made_of_and_holds_no_name_and_no_id(self):
+        world = World(managers=False)
+        for n in range(3):
+            self.mail(world, f"a{n}", A, "advice-card", "2026-10-01T08:00:00Z", "held")
+        self.mail(world, "b1", A, "digest", "2026-11-01T08:00:00Z", "sent")
+        self.mail(world, "c1", CONTACT, "approval", "2026-11-01T09:00:00Z", "sent")
+        world.clock.advance(minutes=7)  # 10:07
+        world.tick()
+        (line,) = self.lines(world)
+        self.assertEqual((line["people"], line["rows"], line["unreadable"], line["oldest"]), (len(world.people.persons), 5, 0, "2026-10-01"))
+        self.assertEqual((line["kinds"], line["statuses"]), ({"advice-card": 3, "digest": 1, "approval": 1}, {"held": 3, "sent": 2}))
+        for person in world.people.persons:
+            self.assertNotIn(person.oid, json.dumps(line))
+            self.assertNotIn(person.name, json.dumps(line))
+        world.clock.advance(minutes=1)
+        world.tick()
+        self.assertEqual(len(self.lines(world)), 1, "not in each minute")
+        world.clock.advance(minutes=59)  # 11:07
+        world.tick()
+        self.assertEqual(len(self.lines(world)), 2, "and again in the next hour")
 
 
 class TheHardRuleOfTheWeeklyLetter(unittest.TestCase):
@@ -909,7 +949,7 @@ class TheWorkOfARound(unittest.TestCase):
     def test_an_empty_list_and_a_cursor_whose_request_has_gone_are_handled(self):
         empty = World(plans=0)
         empty.tick(2)
-        self.assertEqual((empty.store.cursor_get(), empty.events), ("", []))
+        self.assertEqual((empty.store.cursor_get(), [event for event in empty.events if event[0] != "mail.record"]), ("", []))
         world = World(plans=60)
         reads = self.counting(world)
         world.store.cursor_put("2026-11-02T10:00:00Z/p30-that-is-gone")  # the request that the last round ended with was answered since
@@ -1271,7 +1311,7 @@ class TheCursorThatCannotBeKept(unittest.TestCase):
             before = len(asked)
             on_round = escalation.hook({}, loop_config.load({**FULL, "MAIL_SENDER": SENDER, "STORE_ACCOUNT_NAME": account}), store, PEOPLE, lambda resource: "token", str, transport=SendMail(),
                                        sleep=lambda s: None, monotonic=lambda: 0.0, clock=clock)
-            on_round(None, lambda kind, **fields: said.append((kind, fields)) if said is not None else None)
+            on_round(None, lambda kind, **fields: said.append((kind, fields)) if said is not None and kind != "mail.record" else None)
             looked.append(set(asked[before:]))
             clock.advance(minutes=1)
         return looked

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
@@ -31,6 +32,8 @@ from .models import ADVISE, EscalationRecord, PlanRecord, Store, StoreError, sta
 from .people import People, Person
 
 EPOCH = "2000-01-01T00:00:00Z"
+TOO_LONG = "the record of messages of a person is longer than the app reads at once: nothing goes to that person until it is shorter"  # a note of the History: no name, no id
+RECORD_MINUTE = 7  # the minute of each hour in which one line of counts of the records of messages is written (`_count_records`)
 MIN_GAP = dt.timedelta(days=1)  # a request that has waited long is caught up one step a day, never in a burst
 GONE_BATCH = 40  # the ids of a Resource Graph query that asks whether resources are still there
 RETRY_MINUTES, FAST_TRIES = 15, 12  # a message that failed is tried again every 15 minutes, 12 times, and after that once a day for as long as it is not delivered
@@ -335,6 +338,7 @@ def deliver(ladder: Ladder, plans: Mapping[str, PlanRecord] | None = None, recor
         try:
             today = [m for m in store.mails_since(oid, stamp(now - dt.timedelta(days=1)), ESCALATION_KINDS) if m.status == "sent"]
         except StoreError:
+            ladder.emit("run.note", note=TOO_LONG)
             continue  # the record of this person's messages cannot be read in full: nothing goes to them on a part of it, and their steps stay due
         if reason or today:
             for plan, record in items:
@@ -394,6 +398,7 @@ def weekly(ladder: Ladder, plans: Iterable[PlanRecord] | None = None, records: M
         try:
             tried = store.mails_since(target.oid, stamp(now - dt.timedelta(days=6)), ESCALATION_KINDS)
         except StoreError:
+            ladder.emit("run.note", note=TOO_LONG)
             continue  # the record of this person's messages cannot be read in full: nothing goes to them on a part of it (it was the oldest thousand rows that let this letter go every minute)
         week = [m for m in tried if m.status == "sent"]
         failed = sum(1 for m in tried if m.kind == "escalation-weekly" and m.status == "failed")
@@ -511,9 +516,34 @@ def tick(ladder: Ladder) -> int:
                 records[plan.plan_id] = ladder.store.escalations_of(plan.plan_id)  # the new step goes out in this round
         deliver(ladder, {plan.plan_id: plan for plan in looked}, records)
         weekly(ladder, plans, records)
+        _count_records(ladder)
     except Exception as error:  # noqa: BLE001 (a round of the ladder never stops the timer; the next minute tries again)
         ladder.emit("run.note", note=f"the ladder could not finish a round: {type(error).__name__}")
     return made
+
+
+def _count_records(ladder: Ladder) -> None:
+    """Once an hour (in the seventh minute of it: no write is needed to know which round that is), one History line of counts: how many records of messages the people of the list have in all, by kind and by
+    status, since when, and for how many of them the record is longer than the app reads at once. Counts and the words of the kinds only: no name and no id. It is how the next person who reads the History
+    learns what a long record is made of, and whether it grows."""
+    store, now = ladder.store, ladder.clock()
+    if now.minute != RECORD_MINUTE:
+        return
+    kinds: Counter[str] = Counter()
+    statuses: Counter[str] = Counter()
+    rows, unreadable, oldest = 0, 0, ""
+    for person in ladder.people.persons:
+        try:
+            found = store.mails_since(person.oid, EPOCH)
+        except StoreError:
+            unreadable += 1
+            continue
+        rows += len(found)
+        kinds.update(m.kind for m in found)
+        statuses.update(m.status for m in found)
+        if found and (not oldest or found[0].sent_at < oldest):
+            oldest = found[0].sent_at
+    ladder.emit("mail.record", people=len(ladder.people.persons), rows=rows, unreadable=unreadable, oldest=oldest[:10], kinds=dict(kinds.most_common(16)), statuses=dict(statuses))
 
 
 def hook(env: Mapping[str, str], settings: LoopSettings, store: Store, people: People, token: Callable[[str], str], redact: Callable[[str], str], *, transport, sleep, monotonic,

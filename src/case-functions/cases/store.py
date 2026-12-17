@@ -25,6 +25,7 @@ VERSION = "2020-12-06"
 MAX_DATA = 30000
 MAX_NONCE_DATA = 4000
 MAX_PAGES = 10
+MAIL_PAGES = 30  # the calls that a read of one person's record of messages may make: the service gives a page for about a thousand rows that it scans, whatever the filter keeps, and the record of the owner is several thousand rows long
 PAGE = 1000
 UPDATE_TRIES = 4  # how often a case is read again when another step changed it between the read and the write (store.case_update)
 
@@ -99,7 +100,7 @@ def _escalation_key(record: EscalationRecord) -> str:
 
 
 class TableStore:
-    def __init__(self, client: Client, token: Callable[[str], str], account: str, *, clock: Callable[[], dt.datetime] = utc_now) -> None:
+    def __init__(self, client: Client, token: Callable[[str], str], account: str, *, clock: Callable[[], dt.datetime] = utc_now, memo_mails: bool = False) -> None:
         if not re.fullmatch(r"[a-z0-9]{3,24}", account):
             raise StoreError("the storage account name is not a storage account name")
         self.client, self.token, self.account, self.clock = client, token, account, clock
@@ -107,6 +108,9 @@ class TableStore:
         self._ready: set[str] = set()
         self.truncated: dict[str, int] = {}  # the lists that the last read cut at the cap (_query): the Watch says so in the History and the start page says so
         self._kept: dict[str, dict[str, PlanRecord]] | None = None  # the lists of plans that `reading()` holds
+        # With `memo_mails` a read of the record of messages (`mails_since`) is kept for the life of this store, and dropped for a person when a record is written for them: the timer builds a store for each minute,
+        # and the many checks of one minute ask the same few questions of a record of several thousand rows, a page of the service at a time. A store that lives longer (the web pages) does not keep them.
+        self._mail_reads: dict[tuple[str, str, tuple[str, ...]], list[MailRecord] | StoreError] | None = {} if memo_mails else None
 
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token(RESOURCE)}", "x-ms-version": VERSION, "x-ms-date": format_datetime(self.clock(), usegmt=True),
@@ -187,13 +191,13 @@ class TableStore:
             raise
         return True
 
-    def _query(self, table: str, filter_text: str = "", limit: int = PAGE, cut: str = "") -> list[dict]:
-        """The rows of a table, in key order, following the continuation of the service up to `limit` rows (and MAX_PAGES calls). A table that is not there yet has no rows: a read never makes one (only the
+    def _query(self, table: str, filter_text: str = "", limit: int = PAGE, cut: str = "", pages: int = MAX_PAGES) -> list[dict]:
+        """The rows of a table, in key order, following the continuation of the service up to `limit` rows (and `pages` calls). A table that is not there yet has no rows: a read never makes one (only the
         first write does). With `cut` the read says in `self.truncated[cut]` how many rows it kept when the service still had more, and clears it when it had not: a list that nothing may silently lose."""
         rows: list[dict] = []
         next_keys: dict[str, str] = {}
         more = False
-        for _ in range(MAX_PAGES):
+        for _ in range(pages):
             parts = [f"$top={min(limit - len(rows), PAGE)}"]
             if filter_text:
                 parts.append("$filter=" + quote(filter_text, safe=""))
@@ -485,14 +489,35 @@ class TableStore:
 
     def mail_put(self, mail: MailRecord) -> None:
         self._upsert(MAILS, mail.oid, f"{compact(mail.sent_at)}_{mail.mail_id}", mail, kind=mail.kind)
+        if self._mail_reads:
+            for key in [key for key in self._mail_reads if key[0] == mail.oid]:
+                del self._mail_reads[key]  # what was read of this person's record is not the record any more
 
     def mails_since(self, oid: str, since: str, kinds: Sequence[str] = ()) -> list[MailRecord]:
         """The records of the messages to one person from `since` on, of the given kinds only when any are given (the service filters on the scalar `kind`, which every row has had since the first). A read
-        that the service could not finish within the cap raises StoreError: the oldest rows are never taken for the whole record, because a check that decides whether to send would not see the newest ones."""
+        that the service could not finish within MAIL_PAGES calls raises StoreError: the oldest rows are never taken for the whole record, because a check that decides whether to send would not see the
+        newest ones. A store made with `memo_mails` answers a question that it was asked already from what it read, and raises again for a read that failed, until a record of this person is written."""
+        key = (oid, since, tuple(kinds))
+        if self._mail_reads is not None and key in self._mail_reads:
+            kept = self._mail_reads[key]
+            if isinstance(kept, StoreError):
+                raise StoreError(str(kept), kept.status)
+            return list(kept)
+        try:
+            found = self._read_mails(oid, since, kinds)
+        except StoreError as error:
+            if self._mail_reads is not None:
+                self._mail_reads[key] = error
+            raise
+        if self._mail_reads is not None:
+            self._mail_reads[key] = found
+        return list(found)
+
+    def _read_mails(self, oid: str, since: str, kinds: Sequence[str]) -> list[MailRecord]:
         flt = f"PartitionKey eq '{self._quoted(oid)}' and RowKey ge '{self._quoted(compact(since))}'"
         if kinds:
             flt += " and (" + " or ".join(f"kind eq '{self._quoted(kind)}'" for kind in kinds) + ")"
-        rows = self._query(MAILS, flt, PAGE * MAX_PAGES, "mails")
+        rows = self._query(MAILS, flt, PAGE * MAIL_PAGES, "mails", MAIL_PAGES)
         if self.truncated.pop("mails", None) is not None:
             raise StoreError("the record of the messages to this person is longer than the app reads at once")
         return sorted(self._records(rows, MailRecord), key=lambda m: (m.sent_at, m.mail_id))

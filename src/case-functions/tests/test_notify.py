@@ -328,14 +328,14 @@ class WhenARecordHoldsMoreThanAThousandRows(unittest.TestCase):
 
     def test_a_letter_that_was_sent_is_not_sent_again_and_other_rows_do_not_make_the_record_too_long_to_read(self):
         f = self.table_fixture()
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the rows of another kind are no part of what a letter is about
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):  # a cap of a thousand rows: the rows of another kind are no part of what a letter is about
             for _ in range(10):
                 f.on_plan(plan(), make_case())
         self.assertEqual(len(f.graph.sent), 2, "the first contact and the approval, once")
 
     def test_a_record_that_cannot_be_read_whole_holds_the_letter_and_writes_nothing(self):
         f = self.table_fixture("approval")
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
             with self.assertLogs("meternaut.notify", level=logging.ERROR):
                 f.on_plan(plan(), make_case())
         self.assertEqual([subject.endswith("will write to you") for subject in f.graph.subjects()], [True], "the introduction has a record of its own that can be read; the approval has not")

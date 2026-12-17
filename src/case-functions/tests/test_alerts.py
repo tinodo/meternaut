@@ -217,6 +217,11 @@ class TheWiring(unittest.TestCase):
         self.assertIs(silent.on_alert, wiring.Extras.on_alert)
         self.assertIsNone(silent.on_alert("tokens", "x"))
 
+    def test_the_store_of_the_timer_keeps_what_it_reads_of_a_record_of_messages_and_a_store_that_lives_longer_does_not(self):
+        self.assertEqual(self.build(ENV).store._mail_reads, {})
+        plain = wiring.build_store(loop_config.load(ENV), lambda resource: "tok", lambda text: text, transport=Graph(), sleep=lambda s: None, monotonic=lambda: 0.0)
+        self.assertIsNone(plain._mail_reads)
+
 
 if __name__ == "__main__":
     unittest.main()

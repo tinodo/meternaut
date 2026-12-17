@@ -49,9 +49,9 @@ def approval_settings(settings: LoopSettings) -> ApprovalSettings:
 
 
 def build_store(settings: LoopSettings, token: Callable[[str], str], redact: Callable[[str], str], *, transport, sleep, monotonic,
-                clock: Callable[[], dt.datetime] = utc_now) -> TableStore:
+                clock: Callable[[], dt.datetime] = utc_now, memo_mails: bool = False) -> TableStore:
     client = Client(table_calls(settings.store_account), redact, transport=transport, sleep=sleep, monotonic=monotonic)
-    return TableStore(client, token, settings.store_account, clock=clock)
+    return TableStore(client, token, settings.store_account, clock=clock, memo_mails=memo_mails)
 
 
 def build_extras(env: Mapping[str, str], token: Callable[[str], str], redact: Callable[[str], str], *, transport, sleep, monotonic,
@@ -61,7 +61,7 @@ def build_extras(env: Mapping[str, str], token: Callable[[str], str], redact: Ca
     if settings is None:
         return None
     people = people_mod.load(env)
-    store = build_store(settings, token, redact, transport=transport, sleep=sleep, monotonic=monotonic, clock=clock)
+    store = build_store(settings, token, redact, transport=transport, sleep=sleep, monotonic=monotonic, clock=clock, memo_mails=True)  # the timer's store lives for one minute: it keeps what it read of a record of messages
     # The reader of the plans: the Watch's own token and a list of calls that holds reads only, and only in the resource groups of the change scopes. A family reads the machine, the sizes
     # or the disk that its plan is about with it, never anything else.
     reader = Azure(Client(read_calls(settings.change_scopes, settings.real_change_scopes), redact, transport=transport, sleep=sleep, monotonic=monotonic), token)
