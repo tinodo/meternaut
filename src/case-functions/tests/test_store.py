@@ -565,11 +565,63 @@ class TableStoreOnItsOwn(unittest.TestCase):
             self.store.mail_put(MailRecord(mail_id=f"j{n:04d}", oid=OID, kind="advice-card", subject="s", sent_at="2026-11-05T08:00:00Z", status="held"))
         self.store.mail_put(MailRecord(mail_id="a1", oid=OID, kind="approval", subject="s", sent_at="2026-11-05T08:30:00Z", status="sent"))
         self.assertEqual(len(self.store.mails_since(OID, "2000-01-01T00:00:00Z")), 1101, "all of the rows, a thousand at a time")
-        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # the cap is a thousand rows: the real one is ten thousand
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1):  # the cap is a thousand rows: the real one is thirty pages
             with self.assertRaises(StoreError):
                 self.store.mails_since(OID, "2000-01-01T00:00:00Z")
             self.assertEqual(self.store.truncated, {}, "a read that failed is not a list that was cut")
             self.assertEqual([m.mail_id for m in self.store.mails_since(OID, "2000-01-01T00:00:00Z", ("approval",))], ["a1"], "the newest row is found by its kind, not by luck")
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 2):
+            self.assertEqual(len(self.store.mails_since(OID, "2000-01-01T00:00:00Z")), 1101, "two pages are enough for 1,101 rows")
+
+    def test_the_service_may_scan_a_long_record_and_keep_little_and_the_read_follows_its_calls_up_to_the_cap_of_mail(self):
+        for n in range(5):
+            self.store.mail_put(MailRecord(mail_id=f"j{n}", oid=OID, kind="approval", subject="s", sent_at="2026-11-05T08:00:00Z", status="sent"))
+        self.service.empty_pages = 12  # twelve calls that scan and keep nothing, which is what a filter over a long record costs
+        self.assertEqual(len(self.store.mails_since(OID, "2000-01-01T00:00:00Z", ("approval",))), 5, "more calls than the ten that a list of plans may take")
+        self.service.empty_pages = 12
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 12), self.assertRaises(StoreError):
+            self.store.mails_since(OID, "2000-01-01T00:00:00Z", ("approval",))
+
+    def mails_and_count_reads(self, memo: bool, count: int = 30):
+        """A store over the fake service, with `count` records of advice cards for OID, and the number of the reads of the table of messages that it makes for the calls that a test makes next."""
+        client = Client(table_calls(ACCOUNT), lambda text: text, transport=self.service.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        store = TableStore(client, lambda r: "token-value", ACCOUNT, clock=self.clock, memo_mails=memo)
+        for n in range(count):
+            store.mail_put(MailRecord(mail_id=f"j{n:04d}", oid=OID, kind="advice-card", subject="s", sent_at="2026-11-05T08:00:00Z", status="held"))
+        self.service.calls.clear()
+        return store, lambda: len([call for call in self.service.calls if "mnmail()" in call[1]])
+
+    def test_a_store_that_keeps_its_reads_of_a_record_reads_it_once_for_the_same_question_and_again_after_a_record_is_written_for_that_person(self):
+        store, reads = self.mails_and_count_reads(memo=True)
+        for _ in range(5):
+            self.assertEqual(len(store.mails_since(OID, "2000-01-01T00:00:00Z", ("advice-card",))), 30)
+        self.assertEqual(reads(), 1, "the same question five times is one read")
+        store.mails_since(OID, "2000-01-01T00:00:00Z", ("approval",))
+        store.mails_since(OID, "2026-11-05T00:00:00Z", ("advice-card",))
+        self.assertEqual(reads(), 3, "another kind and another start are other questions")
+        store.mail_put(MailRecord(mail_id="other", oid=OTHER, kind="advice-card", subject="s", sent_at="2026-11-05T09:00:00Z", status="sent"))
+        store.mails_since(OID, "2000-01-01T00:00:00Z", ("advice-card",))
+        self.assertEqual(reads(), 3, "a record for somebody else changes nothing of this person's")
+        store.mail_put(MailRecord(mail_id="mine", oid=OID, kind="advice-card", subject="s", sent_at="2026-11-05T09:00:00Z", status="sent"))
+        self.assertEqual([m.mail_id for m in store.mails_since(OID, "2000-01-01T00:00:00Z", ("advice-card",))][-1], "mine", "the record that was just written is in the answer")
+        self.assertEqual(reads(), 4)
+
+    def test_the_answer_of_a_store_that_keeps_its_reads_is_a_copy_and_a_read_that_failed_fails_again_without_asking_the_service(self):
+        store, reads = self.mails_and_count_reads(memo=True)
+        store.mails_since(OID, "2000-01-01T00:00:00Z").clear()
+        self.assertEqual(len(store.mails_since(OID, "2000-01-01T00:00:00Z")), 30, "what a caller does to its list is not kept")
+        with unittest.mock.patch.object(store_module, "MAIL_PAGES", 1), unittest.mock.patch.object(store_module, "PAGE", 10):
+            reads_before = reads()
+            for _ in range(3):
+                with self.assertRaises(StoreError):
+                    store.mails_since(OID, "2000-01-01T00:00:00Z", ("advice-card",))
+            self.assertEqual(reads() - reads_before, 1, "a read that failed is not tried again in the same minute")
+
+    def test_a_store_that_does_not_keep_its_reads_asks_the_service_each_time(self):
+        store, reads = self.mails_and_count_reads(memo=False)
+        for _ in range(3):
+            store.mails_since(OID, "2000-01-01T00:00:00Z")
+        self.assertEqual(reads(), 3)
 
     def test_the_index_of_a_person_is_one_small_query_whatever_the_number_of_its_rows(self):
         for n in range(40):
