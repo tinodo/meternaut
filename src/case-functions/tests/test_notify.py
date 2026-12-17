@@ -2,12 +2,15 @@ import datetime as dt
 import json
 import logging
 import unittest
+import unittest.mock
 
-from cases import loop_config, notify, people as people_mod
+from cases import http, loop_config, notify, people as people_mod, store as store_module
 from cases.memory_store import MemoryStore, stamp
-from cases.models import SettingsRecord, SwitchRecord
+from cases.models import MailRecord, SettingsRecord, StoreError, SwitchRecord
+from cases.store import TableStore, table_calls
 
 from test_letters import make_action, make_case, make_plan, make_run
+from test_store import ACCOUNT, FakeTables
 
 TINO = "aaaaaaaa-1111-4222-8333-444444444444"
 OPS = "22222222-3333-4444-5555-666666666666"
@@ -312,9 +315,53 @@ class AboutTheWeeklyDesk(unittest.TestCase):
         self.assertIn("disk-two", self.f.graph.sent[0][1]["body"]["content"])
 
 
+class WhenARecordHoldsMoreThanAThousandRows(unittest.TestCase):
+    """The 16th of December: a count that read the oldest thousand rows of a person's record never saw the rows that were written last, so what was sent was sent again, every minute."""
+
+    def table_fixture(self, kind="alert"):
+        service = FakeTables()  # it answers as the table service does: the first rows in the order of their keys
+        client = http.Client(table_calls(ACCOUNT), str, transport=service.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        f = Fixture(store=TableStore(client, lambda resource: "tok", ACCOUNT, clock=lambda: TUESDAY))
+        for n in range(1100):  # earlier records of the person, whose keys come before the ones that are written now
+            f.store.mail_put(MailRecord(f"j{n:05d}", TINO, kind, "[Meternaut] x", stamp(TUESDAY - dt.timedelta(days=2) + dt.timedelta(seconds=n)), "held", f"old{n}", "old"))
+        return f
+
+    def test_a_letter_that_was_sent_is_not_sent_again_and_other_rows_do_not_make_the_record_too_long_to_read(self):
+        f = self.table_fixture()
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the rows of another kind are no part of what a letter is about
+            for _ in range(10):
+                f.on_plan(plan(), make_case())
+        self.assertEqual(len(f.graph.sent), 2, "the first contact and the approval, once")
+
+    def test_a_record_that_cannot_be_read_whole_holds_the_letter_and_writes_nothing(self):
+        f = self.table_fixture("approval")
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+            with self.assertLogs("meternaut.notify", level=logging.ERROR):
+                f.on_plan(plan(), make_case())
+        self.assertEqual([subject.endswith("will write to you") for subject in f.graph.subjects()], [True], "the introduction has a record of its own that can be read; the approval has not")
+        self.assertEqual(len(f.store.mails_since(TINO, "2000-01-01T00:00:00Z", ("approval",))), 1100, "and nothing was written about it")
+
+    def test_a_person_whose_record_cannot_be_read_does_not_stop_the_letters_of_the_others(self):
+        class OneBroken(MemoryStore):
+            def mails_since(self, oid, since, kinds=()):
+                if oid == TINO:
+                    raise StoreError("longer than the app reads")
+                return super().mails_since(oid, since, kinds)
+        f = Fixture(store=OneBroken(Clock()))
+        with self.assertLogs("meternaut.notify", level=logging.ERROR):
+            f.on_plan(plan(approvers=(TINO, OPS)), make_case())
+        self.assertEqual(sorted(set(f.graph.to())), ["ops@example.com"])
+        self.assertEqual(len(f.graph.sent), 2)
+        done = make_action(state="done", finished_at="2026-11-03T09:00:00Z")
+        before = len(f.graph.sent)
+        with self.assertLogs("meternaut.notify", level=logging.ERROR):
+            f.on_action(done, plan(approvers=(TINO, OPS)), make_case())
+        self.assertEqual(sorted(set(f.graph.to()[before:])), ["ops@example.com"], "the same for the letter about a change")
+
+
 class WhenSomethingFails(unittest.TestCase):
     class Broken(MemoryStore):
-        def mails_since(self, oid, since):
+        def mails_since(self, oid, since, kinds=()):
             raise RuntimeError("the store cannot be read")
 
     def test_no_hook_raises_and_the_failure_is_logged(self):

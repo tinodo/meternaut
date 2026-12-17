@@ -4,7 +4,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import secrets
-from typing import Callable
+from typing import Callable, Sequence
 
 from .models import (ActionRecord, CapabilityRecord, CaseRecord, CheckRecord, ClaimRecord, DecisionRecord, EscalationRecord, InvestigationRecord, KEPT_INVESTIGATIONS, LessonRecord, MailRecord, NoteRecord,
                      ObservationRecord, PatternRecord, PlanRecord, PolicyRecord, RunRecord, SettingsRecord, SwitchRecord, SWITCH_NAMES, TIME_FORMAT, TwoPeopleRule, can_replace)
@@ -44,6 +44,7 @@ class MemoryStore:
         self.profiles: list[CapabilityRecord] = []
         self.investigations: dict[str, InvestigationRecord] = {}
         self.escalations: dict[tuple[str, str, int], EscalationRecord] = {}
+        self.once: set[str] = set()
         self.cursor = ""
         self.told: dict[str, dict[str, str]] = {}
         self.truncated: dict[str, int] = {}  # a list that the store cut at its cap (store.TableStore): this one never does
@@ -201,8 +202,17 @@ class MemoryStore:
     def mail_put(self, mail: MailRecord) -> None:
         self.mails.append(mail)
 
-    def mails_since(self, oid: str, since: str) -> list[MailRecord]:
-        return sorted((m for m in self.mails if m.oid == oid and m.sent_at >= since), key=lambda m: (m.sent_at, m.mail_id))
+    def mails_since(self, oid: str, since: str, kinds: Sequence[str] = ()) -> list[MailRecord]:
+        return sorted((m for m in self.mails if m.oid == oid and m.sent_at >= since and (not kinds or m.kind in kinds)), key=lambda m: (m.sent_at, m.mail_id))
+
+    def once_put(self, name: str) -> bool:
+        if name in self.once:
+            return False
+        self.once.add(name)
+        return True
+
+    def once_has(self, name: str) -> bool:
+        return name in self.once
 
     def escalation_claim(self, record: EscalationRecord) -> bool:
         key = (record.plan_id, record.kind, record.number)

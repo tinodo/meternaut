@@ -5,6 +5,7 @@ on the queue of the cards. The Queue service is a fake and the stores are in mem
 """
 import dataclasses
 import json
+import logging
 import types
 import unittest
 from unittest import mock
@@ -15,7 +16,7 @@ from cases import brief as brief_mod
 from cases import cardcheck, cards, loop, mail, offers, teamsqueue
 from cases.approvals import ApprovalSettings, Approvals
 from cases.brief import LOOK_IN_AZURE
-from cases.models import ActionRecord, DecisionRecord, SwitchRecord
+from cases.models import ActionRecord, DecisionRecord, StoreError, SwitchRecord
 from test_cards import actions_of, brief_of, by_id, ctx_for, make_advice_plan, make_case, make_plan, texts
 
 MESSAGE, CONVERSATION = "1731331200000", "19:abc-def@unq.gbl.spaces"
@@ -248,6 +249,19 @@ class TheCardClosesWhenTheRequestEnds(unittest.TestCase):
         self.assertEqual(self.world.run(), 0)
         self.assertEqual(len(self.fake.calls), 2)
         self.assertEqual([(m.kind, m.status) for m in self.world.tries(cs.MAYA, offers.CLOSED)], [("card-closed", "sent")])
+
+    def test_a_person_whose_record_cannot_be_read_whole_does_not_keep_the_card_of_another_open(self):
+        self.end("declined")
+        real = self.world.store.mails_since
+
+        def broken(oid, since, kinds=()):
+            if oid == cs.MAYA:
+                raise StoreError("longer than the app reads")
+            return real(oid, since, kinds)
+        self.world.store.mails_since = broken
+        with self.assertLogs("meternaut.teams.offers", level=logging.ERROR):
+            self.assertEqual(self.world.run(), 1)
+        self.assertEqual(sorted(self.updates()), ["anna@example.com"])
 
     def test_an_answer_to_advice_a_made_change_and_an_expiry_close_it_too(self):
         made = ActionRecord(cs.PLAN_ID, "c1", "delete-disk", "r1", "done", "2026-11-05T10:30:00Z", finished_at="2026-11-05T10:31:00Z", result="Deleted.")

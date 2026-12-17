@@ -4,17 +4,18 @@ import itertools
 import json
 import re
 import unittest
+import unittest.mock
 from collections import Counter
 from types import SimpleNamespace
 
 import support  # noqa: F401  (puts the app on the path)
-from cases import brief as brief_mod, escalation, events, http, loop_config, mail, people as people_mod, run as run_mod, wiring
+from cases import brief as brief_mod, escalation, events, http, loop_config, mail, people as people_mod, run as run_mod, store as store_module, wiring
 from cases.approvals import ASKED_UNDER, ASKING_RULES, ApprovalSettings, Approvals
 from cases.decide import NO_MEASUREMENT
 from cases.escalation import Ladder
 from cases.families import digest as plan_digest
 from cases.memory_store import MemoryStore, parse, stamp
-from cases.models import DecisionRecord, EscalationRecord, Principal, SettingsRecord, StoreError
+from cases.models import DecisionRecord, EscalationRecord, MailRecord, Principal, SettingsRecord, StoreError
 from cases.people import Person
 from cases.store import TableStore, table_calls
 
@@ -525,6 +526,110 @@ class TheTableStore(unittest.TestCase):
         world.tick()
         self.assertEqual([r.number for r in world.steps()], [1, 2], "the second step is made once: the open request is read for itself")
         self.assertEqual(len(world.mail.sent_to("ada@example.com")), 1)
+
+    def table_world(self, **options):
+        service = FakeTables()
+        client = http.Client(table_calls(ACCOUNT), str, transport=service.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        return World(store=lambda clock: TableStore(client, lambda resource: "token", ACCOUNT, clock=clock), **options)
+
+    def crowd(self, world, oid, count, since, kind="advice-card", status="held"):
+        """Rows of one person's record of messages whose keys come before the ones that a test is about: the service gives the oldest thousand of them."""
+        for n in range(count):
+            world.store.mail_put(MailRecord(f"j{n:05d}", oid, kind, "[Meternaut] x", stamp(since + dt.timedelta(seconds=n)), status, None, "old"))
+
+    def weekly_letters(self, world):
+        return [call for call in world.mail.sent_to("cora@example.com") if "for an answer" in call[2]]
+
+    def test_the_weekly_letter_goes_once_to_a_contact_whose_record_holds_more_than_a_thousand_other_rows(self):
+        """The 16th of December: the weekly letter went every minute for two hours. Its count of the last six days read the oldest thousand rows of the contact's record, never the ones it wrote itself."""
+        world = self.table_world(managers=False)
+        world.clock.advance(days=8)
+        self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5))
+        for _ in range(30):
+            world.tick()
+            world.clock.advance(minutes=1)
+        self.assertEqual(len(self.weekly_letters(world)), 1)
+        self.assertEqual([m.status for m in world.store.mails_since(CONTACT, "2000-01-01T00:00:00Z", ("escalation-weekly",))], ["sent"])
+
+    def test_a_record_too_long_to_read_whole_costs_the_weekly_letter_nothing_but_the_words_of_a_first_letter(self):
+        world = self.table_world(managers=False)
+        world.clock.advance(days=8)
+        self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5))  # rows of another kind: the letter does not read them, only "has anything been sent to this person" does
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):
+            world.tick()
+        self.assertEqual(len(self.weekly_letters(world)), 1)
+
+    def test_a_record_that_the_store_cannot_give_whole_holds_the_weekly_letter_and_the_rest_of_the_round_goes_on(self):
+        world = self.table_world(managers=False)
+        world.clock.advance(days=8)
+        self.crowd(world, CONTACT, 1100, world.clock.now - dt.timedelta(days=5), kind="escalation", status="failed")
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # a cap of a thousand rows: the real one is ten thousand
+            world.tick(3)
+        self.assertEqual(self.weekly_letters(world), [], "nothing goes on a part of the record")
+        self.assertEqual([r.number for r in world.steps()], [1], "the rest of the round went on")
+        world.tick()
+        self.assertEqual(len(self.weekly_letters(world)), 1, "and the letter goes when the record can be read")
+
+    def test_a_step_waits_for_the_person_whose_record_cannot_be_read_whole_and_the_others_are_told(self):
+        world = self.table_world(managers=False)
+        world.add("p2", "c2", approvers=(OWNER,))
+        world.clock.advance(days=3)
+        self.crowd(world, A, 1100, world.clock.now - dt.timedelta(hours=20), kind="escalation", status="failed")
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):
+            world.tick()
+        self.assertEqual((len(world.mail.sent_to("olga@example.com")), world.mail.sent_to("ada@example.com")), (1, []))
+        world.tick()
+        self.assertEqual(len(world.mail.sent_to("ada@example.com")), 1, "Ada is told when her record can be read, and the step was not lost")
+
+
+class TheHardRuleOfTheWeeklyLetter(unittest.TestCase):
+    """The claims that do not read the record of messages: one letter in an ISO week, one try in fifteen minutes."""
+
+    def blind(self):
+        world = World(managers=False)
+        world.store.mails_since = lambda oid, since, kinds=(): []  # as if the record could show nothing
+        world.clock.advance(days=8)  # Tuesday 10 November
+        return world
+
+    def letters(self, world):
+        return [call for call in world.mail.sent_to("cora@example.com") if "for an answer" in call[2]]
+
+    def test_one_letter_in_an_iso_week_whatever_the_record_shows_and_one_in_the_next(self):
+        world = self.blind()
+        for _ in range(45):
+            world.tick()
+            world.clock.advance(minutes=1)
+        self.assertEqual(len(self.letters(world)), 1)
+        for _ in range(5 * 24):  # to Sunday 15 November, hour by hour
+            world.tick()
+            world.clock.advance(hours=1)
+        self.assertEqual(len(self.letters(world)), 1)
+        world.clock.advance(days=1)  # Monday 16 November
+        world.tick()
+        self.assertEqual(len(self.letters(world)), 2)
+
+    def test_a_letter_that_fails_is_tried_once_in_each_fifteen_minutes_whatever_the_record_shows(self):
+        world = self.blind()
+        world.mail.status = 500
+        for _ in range(31):
+            world.tick()
+            world.clock.advance(minutes=1)
+        self.assertEqual(len(self.letters(world)), 3, "at 10:00, 10:15 and 10:30")
+
+    def test_two_rounds_at_the_same_moment_send_one_letter_and_a_store_that_cannot_keep_the_claim_sends_none(self):
+        world = self.blind()
+        world.ladder.directory = directory_of(world.graph, world.people, world.settings.managers)
+        escalation.weekly(world.ladder)
+        escalation.weekly(world.ladder)
+        self.assertEqual(len(self.letters(world)), 1)
+        broken = self.blind()
+
+        def down(name):
+            raise StoreError("the table is down")
+        broken.store.once_put = down
+        broken.tick(3)
+        self.assertEqual(self.letters(broken), [])
+
 
 
 SUB = "11111111-2222-4333-8444-555555555555"

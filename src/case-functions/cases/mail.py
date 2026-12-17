@@ -29,6 +29,9 @@ Before a call the mailer checks, in this order, and the first check that fails e
    approver must always be told), or are the weekly desk itself, which is what a budget of 0 leaves (docs/experience/06 and 08). Every other kind
    counts and can be held. A record of NOT_MESSAGES (`card-closed`, a card that closes itself: cases/offers.py) is no message and is not counted.
 6. held: the person chose the weekly desk (`SettingsRecord.channel == "desk"`) and the kind is not `digest`. The other free kinds are held here too.
+7. held: the person was sent MAX_AN_HOUR messages (letters and cards, every kind) in the last hour. That is more than Meternaut sends on purpose, and the first one to be held also pulls the switch
+   `messages` (by "the message limit", with the reason): no message goes to anybody until a person releases it on the Operations page. It counts the records of the last hour, which are few, and a record
+   of messages that cannot be read in full holds the letter like any other (a count on the oldest thousand rows is what let the weekly letter go every minute: docs/proposals/30-escalation.md).
 Settings or records that cannot be read hold the letter as well. A held letter is not queued here: the caller decides whether to offer it again.
 
 The outcome is written with `Store.mail_put` and nothing else of the letter is kept: no body, no address. Status `failed` is not always "not sent": after a
@@ -48,7 +51,7 @@ from . import quiet
 from .directory import Target
 from .http import Client, HttpError, Refused
 from .letters import Letter
-from .models import TIME_FORMAT, MailRecord, Store
+from .models import TIME_FORMAT, MailRecord, Store, SwitchRecord
 from .people import ADDRESS, GUID, People, Person
 
 GRAPH_RESOURCE = "https://graph.microsoft.com"
@@ -59,6 +62,10 @@ ESCALATION_KINDS = ("escalation", "escalation-weekly")  # the kinds that the one
 NOT_MESSAGES = ("card-closed",)  # a card that closes itself is edited in place (cases/offers.py): no message, so no budget counts it
 DESK_KINDS = ("digest", *ESCALATION_KINDS)  # a person who chose the weekly desk gets an escalation too: it is what keeps a request from fading
 SWITCHES = ("messages", "all")
+MAX_AN_HOUR = 12  # the most messages (letters and cards of every kind) that one person is sent in an hour: far more than a Watch that makes many requests, and far less than a loop
+LIMIT_BY = "the message limit"
+LIMIT_REASON = f"{MAX_AN_HOUR} messages went to one person in an hour, the most that Meternaut allows. Meternaut pulled this switch itself."
+LIMIT_HELD = f'{MAX_AN_HOUR} messages went to this person in the last hour, the most that Meternaut allows. The switch "messages" is pulled.'
 RETRY_ONLY = frozenset({429})
 MAX_DETAIL = 240
 LOG = logging.getLogger("meternaut.mail")
@@ -88,6 +95,19 @@ def _stamp(moment: dt.datetime) -> str:
 def _week_start(now: dt.datetime) -> dt.datetime:
     """Monday 00:00 UTC of the ISO week that holds `now`."""
     return now.replace(hour=0, minute=0, second=0, microsecond=0) - dt.timedelta(days=now.weekday())
+
+
+def hour_hold(store: Store, oid: str, now: dt.datetime) -> str | None:
+    """None while fewer than MAX_AN_HOUR messages went to this person in the last hour (the records with the status sent, of every kind but a card that closes itself). Otherwise the words of the hold,
+    after the switch `messages` was pulled by this limit, once: a person who pulled it first is not overwritten, and a person releases it on the Operations page when the cause is known. It writes nothing
+    else, and a record of the hour that cannot be read raises, so that no message goes on a count that is not whole."""
+    sent = [m for m in store.mails_since(oid, _stamp(now - dt.timedelta(hours=1))) if m.status == "sent" and m.kind not in NOT_MESSAGES]
+    if len(sent) < MAX_AN_HOUR:
+        return None
+    if not store.switch_get("messages").paused:
+        store.switch_put(SwitchRecord(name="messages", paused=True, by=LIMIT_BY, at=_stamp(now), reason=LIMIT_REASON))
+        LOG.warning("mail: %d messages went to one person in an hour, so the switch messages was pulled", len(sent))
+    return LIMIT_HELD
 
 
 def _short(text: object, limit: int = MAX_DETAIL) -> str:
@@ -123,7 +143,8 @@ class Mailer:
         return self._record(person, listed, letter, kind, plan_id, now, result)
 
     def hold_reason(self, oid: str, kind: str) -> str | None:
-        """Why a message of this kind to this person would be held now (a switch, a pause, quiet hours, the weekly desk), in plain words, or None. It writes nothing."""
+        """Why a message of this kind to this person would be held now (a switch, a pause, quiet hours, the weekly desk, the limit of an hour), in plain words, or None. It writes nothing, but for the one
+        write of the limit of an hour: the switch `messages` that `hour_hold` pulls."""
         now = self.clock()
         now = now.replace(tzinfo=dt.timezone.utc) if now.tzinfo is None else now.astimezone(dt.timezone.utc)
         found = self._hold(self.people.by_oid(oid) or Person(oid, "", (), ""), kind, now)
@@ -188,6 +209,9 @@ class Mailer:
                     return MailResult("held", f"The weekly budget of {settings.weekly_budget} messages is reached ({len(sent)} sent since Monday).")
             if settings.channel == "desk" and kind not in DESK_KINDS:
                 return MailResult("held", "This person gets the weekly desk only.")
+            full = hour_hold(self.store, listed.oid, now)
+            if full:
+                return MailResult("held", full)
         except Exception as error:  # noqa: BLE001 (settings that cannot be read hold the letter)
             LOG.error(self.redact(f"mail: the settings or the record of messages could not be read: {type(error).__name__}"))
             return MailResult("held", "The settings or the record of messages could not be read, so no message was sent.")

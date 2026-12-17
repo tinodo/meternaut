@@ -12,7 +12,7 @@ import hashlib
 import re
 import secrets
 from email.utils import format_datetime
-from typing import Callable
+from typing import Callable, Sequence
 from urllib.parse import quote
 
 from .http import Client, HttpError, Refused
@@ -43,6 +43,8 @@ RESEARCH = "mnshadowresearch"
 # request, in the partition TOLD + the object id of the person (Store.told_get).
 ESCALATIONS = "mnescalations"
 TOLD = "told-"
+# The names that a message was claimed by (Store.once_put): a row for each name, in the partition ONCE of the same table. A name is kept once and never changed.
+ONCE = "once"
 # What a complete read of the public price list gave (cases/prices.py): one row for each service, region and product, kept by the Table store only (the tests of the investigation use the memory store, which has no book).
 PRICEBOOK = "mnpricebook"
 # The lists of plans that the ladder, the pages, the letters and the Watch depend on: the filter that reads each, and the states that belong to it. Inside `reading()` each is read once.
@@ -484,9 +486,22 @@ class TableStore:
     def mail_put(self, mail: MailRecord) -> None:
         self._upsert(MAILS, mail.oid, f"{compact(mail.sent_at)}_{mail.mail_id}", mail, kind=mail.kind)
 
-    def mails_since(self, oid: str, since: str) -> list[MailRecord]:
+    def mails_since(self, oid: str, since: str, kinds: Sequence[str] = ()) -> list[MailRecord]:
+        """The records of the messages to one person from `since` on, of the given kinds only when any are given (the service filters on the scalar `kind`, which every row has had since the first). A read
+        that the service could not finish within the cap raises StoreError: the oldest rows are never taken for the whole record, because a check that decides whether to send would not see the newest ones."""
         flt = f"PartitionKey eq '{self._quoted(oid)}' and RowKey ge '{self._quoted(compact(since))}'"
-        return sorted(self._records(self._query(MAILS, flt, PAGE), MailRecord), key=lambda m: (m.sent_at, m.mail_id))
+        if kinds:
+            flt += " and (" + " or ".join(f"kind eq '{self._quoted(kind)}'" for kind in kinds) + ")"
+        rows = self._query(MAILS, flt, PAGE * MAX_PAGES, "mails")
+        if self.truncated.pop("mails", None) is not None:
+            raise StoreError("the record of the messages to this person is longer than the app reads at once")
+        return sorted(self._records(rows, MailRecord), key=lambda m: (m.sent_at, m.mail_id))
+
+    def once_put(self, name: str) -> bool:
+        return self._insert(ESCALATIONS, ONCE, name, None, at=stamp(self.clock()))
+
+    def once_has(self, name: str) -> bool:
+        return self._get(ESCALATIONS, ONCE, name)[0] is not None
 
     def escalation_claim(self, record: EscalationRecord) -> bool:
         return self._insert(ESCALATIONS, record.plan_id, _escalation_key(record), record)

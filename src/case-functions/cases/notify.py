@@ -82,11 +82,12 @@ def hooks(env: Mapping[str, str], settings: LoopSettings, store: Store, people: 
     base = settings.base_url
 
     def already(person: Person, kind: str, plan_id: str | None = None, since: str = EPOCH) -> bool:
-        return any(m.kind == kind and m.status == "sent" and (plan_id is None or m.plan_id == plan_id) for m in store.mails_since(person.oid, since))
+        return any(m.kind == kind and m.status == "sent" and (plan_id is None or m.plan_id == plan_id) for m in store.mails_since(person.oid, since, (kind,)))
 
     def due(person: Person, kind: str, plan_id: str | None = None) -> bool:
-        """True when a letter of this kind is to be tried now: none was sent, the last try is old enough and the tries are not used up."""
-        tries = [m for m in store.mails_since(person.oid, EPOCH) if m.kind == kind and (plan_id is None or m.plan_id == plan_id)]
+        """True when a letter of this kind is to be tried now: none was sent, the last try is old enough and the tries are not used up. The tries are read from the records of this kind, all of them: a record
+        that the store could not give whole raises, and no letter goes (the weekly letter went every minute on the oldest thousand rows of a person's records)."""
+        tries = [m for m in store.mails_since(person.oid, EPOCH, (kind,)) if m.kind == kind and (plan_id is None or m.plan_id == plan_id)]
         if any(m.status == "sent" for m in tries) or len(tries) >= MAX_TRIES:
             return False
         return not tries or clock() - parse(max(m.sent_at for m in tries)) >= dt.timedelta(minutes=RETRY_MINUTES)
@@ -113,7 +114,7 @@ def hooks(env: Mapping[str, str], settings: LoopSettings, store: Store, people: 
             settings_of = store.settings_get(person.oid)
             if settings_of.channel != "teams":
                 return False
-            if any(m.kind == card_kind and m.status == "sent" and (plan_id is None or m.plan_id == plan_id) for m in store.mails_since(person.oid, EPOCH)):
+            if any(m.kind == card_kind and m.status == "sent" and (plan_id is None or m.plan_id == plan_id) for m in store.mails_since(person.oid, EPOCH, (card_kind,))):
                 return True
             begun = parse(since)
             ended = quiet.last_end(settings_of, clock())  # the card could not go while the hours lasted, so its twenty minutes begin when they end
@@ -132,14 +133,17 @@ def hooks(env: Mapping[str, str], settings: LoopSettings, store: Store, people: 
             if plan.family == ADVISE:
                 return  # advice is not urgent: it waits on the page and in the weekly summary, and one letter for each finding would be a flood
             now = clock()
-            for oid in plan.approvers:
+
+            def tell(oid: str) -> None:  # one person at a time: a record of messages that one of them has and the store cannot give whole holds their letters, and the others still go
                 person = people.by_oid(oid)
                 if person is None or not person.mail or quiet_now(person):
-                    continue
+                    return
                 if due(person, "first_contact") and not card_goes_first(person, "first-contact-card", plan.created_at):
                     mailer.send(person, letters.first_contact_letter(person, base, now, contacts(), plan.plan_id), "first_contact")
                 if due(person, "approval", plan.plan_id) and not card_goes_first(person, "approval-card", plan.created_at, plan.plan_id):
                     mailer.send(person, letters.approval_letter(plan, case, person, base, now, contacts()), "approval", plan.plan_id)
+            for oid in plan.approvers:
+                safely("the letter about a plan", lambda oid=oid: tell(oid))
         safely("the letter about a plan", work)
 
     def on_action(action: ActionRecord, plan: PlanRecord | None, case: CaseRecord | None) -> None:
@@ -161,27 +165,32 @@ def hooks(env: Mapping[str, str], settings: LoopSettings, store: Store, people: 
                 except Exception:  # noqa: BLE001 (the letter is worth more than the name of the person who approved)
                     return ()
 
-            for oid in plan.approvers:
+            def tell(oid: str) -> None:
                 person = people.by_oid(oid)
                 if person is None or not person.mail or quiet_now(person):
-                    continue
+                    return
                 for kind in kinds:
                     if due(person, kind, plan.plan_id) and not card_goes_first(person, f"{kind}-card", since, plan.plan_id):
                         mailer.send(person, letters.done_letter(plan, action, case, person, base, now, contacts(), answers()), kind, plan.plan_id)
+            for oid in plan.approvers:
+                safely("the letter about a change", lambda oid=oid: tell(oid))
         safely("the letter about a change", work)
 
     def on_run(run: RunRecord) -> None:
         def work() -> None:
             now = clock()
-            for person in people.persons:
+
+            def tell(person: Person) -> None:
                 if not person.mail or "approver" not in person.roles and "owner" not in person.roles:
-                    continue
+                    return
                 settings_of = store.settings_get(person.oid)
                 if now.isoweekday() != settings_of.desk_day or already(person, "digest", since=(now - dt.timedelta(days=6)).strftime("%Y-%m-%dT%H:%M:%SZ")):
-                    continue
+                    return
                 letter = digest_for(person, store, people, base, now)
                 if letter is not None:  # the summary is sent only when something waits for this person; inside their quiet hours the mailer holds it, and waiting_hook sends it after them
                     mailer.send(person, letter, "digest")
+            for person in people.persons:
+                safely("the weekly desk", lambda person=person: tell(person))
         safely("the weekly desk", work)
 
     return on_plan, on_action, on_run
@@ -197,18 +206,19 @@ def waiting_hook(settings: LoopSettings, store: Store, people: People, token: Ca
 
     def pending(person: Person, kind: str, now: dt.datetime) -> bool:
         since = (now - dt.timedelta(days=WAITING_DAYS)).strftime(TIME_FORMAT)
-        mails = [m for m in store.mails_since(person.oid, since) if m.kind == kind]
+        mails = [m for m in store.mails_since(person.oid, since, (kind,)) if m.kind == kind]
         held = [m.sent_at for m in mails if m.status == "held" and m.detail == quiet.WAITING]
         return bool(held) and not any(m.status == "sent" and m.sent_at >= max(held) for m in mails)
 
     def for_person(person: Person, now: dt.datetime) -> None:
         if quiet.inside(store.settings_get(person.oid), now):
             return
-        if pending(person, "digest", now):
+        # A letter that the mailer would hold again (a pulled switch, a pause, the limit of an hour) is not offered: it would write a record of that hold in every minute until the hold is over.
+        if pending(person, "digest", now) and mailer.hold_reason(person.oid, "digest") is None:
             letter = digest_for(person, store, people, base, now)
             if letter is not None:
                 mailer.send(person, letter, "digest")
-        if "owner" in person.roles and pending(person, "alert", now):
+        if "owner" in person.roles and pending(person, "alert", now) and mailer.hold_reason(person.oid, "alert") is None:
             trip = store.switch_get("investigation")
             code = alerts.code_of(trip.reason) if trip.paused else None
             if code is not None:

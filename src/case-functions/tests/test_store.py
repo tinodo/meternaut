@@ -1,4 +1,5 @@
 import datetime as dt
+import functools
 import json
 import re
 import unittest
@@ -31,8 +32,9 @@ class Clock:
         self.now += dt.timedelta(**kwargs)
 
 
+@functools.lru_cache(maxsize=None)
 def tokens(text: str):
-    return re.findall(r"\(|\)|'(?:[^']|'')*'|[A-Za-z0-9_.-]+", text)
+    return tuple(re.findall(r"\(|\)|'(?:[^']|'')*'|[A-Za-z0-9_.-]+", text))  # the same filter is evaluated for every row of a table: it is split once
 
 
 def evaluate(text: str, row: dict) -> bool:
@@ -505,6 +507,20 @@ class StoreContract:
         self.assertEqual([m.mail_id for m in self.store.mails_since(OID, "2026-11-05T00:00:00Z")], ["m1", "m2"])
         self.assertEqual(len(self.store.mails_since(OID, "2026-11-01T00:00:00Z")), 3)
 
+    def test_mails_since_can_ask_for_some_kinds_only(self):
+        for index, kind in enumerate(("digest", "approval", "notice", "approval")):
+            self.store.mail_put(MailRecord(mail_id=f"k{index}", oid=OID, kind=kind, subject="s", sent_at=f"2026-11-05T09:0{index}:00Z", status="sent"))
+        self.assertEqual([m.mail_id for m in self.store.mails_since(OID, "2026-11-05T00:00:00Z", ("approval",))], ["k1", "k3"])
+        self.assertEqual([m.mail_id for m in self.store.mails_since(OID, "2026-11-05T00:00:00Z", ("notice", "digest"))], ["k0", "k2"])
+        self.assertEqual(len(self.store.mails_since(OID, "2026-11-05T00:00:00Z")), 4, "no kinds asked: every kind")
+
+    def test_a_name_is_kept_once_and_can_be_asked_for(self):
+        self.assertFalse(self.store.once_has("weekly-x-1"))
+        self.assertTrue(self.store.once_put("weekly-x-1"))
+        self.assertFalse(self.store.once_put("weekly-x-1"), "the second call finds it kept")
+        self.assertTrue(self.store.once_has("weekly-x-1"))
+        self.assertFalse(self.store.once_has("weekly-x-2"))
+
 
 class MemoryStoreMeetsTheContract(StoreContract, unittest.TestCase):
     def make(self):
@@ -543,6 +559,17 @@ class TableStoreOnItsOwn(unittest.TestCase):
             self.assertEqual(len(self.store.plans_held()), 0)
         self.assertEqual(len(self.store.plans_open()), 2500)
         self.assertEqual(self.store.truncated, {}, "a list that is whole again is not said to be cut")
+
+    def test_a_record_of_messages_that_the_service_could_not_give_whole_raises_and_the_kind_finds_the_newest_row(self):
+        for n in range(1100):  # a thousand rows is what the service gives at once: the oldest, in the order of their keys
+            self.store.mail_put(MailRecord(mail_id=f"j{n:04d}", oid=OID, kind="advice-card", subject="s", sent_at="2026-11-05T08:00:00Z", status="held"))
+        self.store.mail_put(MailRecord(mail_id="a1", oid=OID, kind="approval", subject="s", sent_at="2026-11-05T08:30:00Z", status="sent"))
+        self.assertEqual(len(self.store.mails_since(OID, "2000-01-01T00:00:00Z")), 1101, "all of the rows, a thousand at a time")
+        with unittest.mock.patch.object(store_module, "MAX_PAGES", 1):  # the cap is a thousand rows: the real one is ten thousand
+            with self.assertRaises(StoreError):
+                self.store.mails_since(OID, "2000-01-01T00:00:00Z")
+            self.assertEqual(self.store.truncated, {}, "a read that failed is not a list that was cut")
+            self.assertEqual([m.mail_id for m in self.store.mails_since(OID, "2000-01-01T00:00:00Z", ("approval",))], ["a1"], "the newest row is found by its kind, not by luck")
 
     def test_the_index_of_a_person_is_one_small_query_whatever_the_number_of_its_rows(self):
         for n in range(40):
