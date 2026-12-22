@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from test_web_pages import INVESTIGATED
-from test_web_support import ACTS_ON, MAYA, NOW, OPS, OWNER, STRANGER, TINO, Console, FailingStore, at, make_case, make_run, snapshot
+from test_web_support import ACTS_ON, MAYA, NOW, OPS, OWNER, STRANGER, TINO, XSS, XSS_ESCAPED, Console, FailingStore, at, make_case, make_run, snapshot
 
 from cases.models import CheckRecord, StoreError, SwitchRecord, TwoPeopleRule
 from cases.people import People, Person
@@ -421,6 +421,75 @@ class WhatThePullDoes(unittest.TestCase):
         console.submit(console.get("/ops/pause").form("/ops/pause", has_button="Resume everything"))
         console.submit(console.get("/ops/pause").form("/ops/pause", has_button="Pause all messages"))
         self.assertTrue(console.get("/ok/plan0001").has_button(APPROVE))
+
+
+class TheStartPageSaysWhatIsPaused(unittest.TestCase):
+    """The platform team sees a paused switch on the start page, where an investigation that nobody resumed had gone unseen for days; nobody else sees it there."""
+
+    NOTICE = "Paused"
+    RESUME = "Resume on the page of the switches"
+    HARNESS = SwitchRecord("investigation", True, "the agent harness", at(days=-5), "A control of the drift check failed.")
+
+    def setUp(self):
+        self.console = Console()
+        self.console.seed()
+
+    def notices(self, reply):
+        return [node for node in reply.root.walk() if node.tag == "div" and "notice" in node.classes()]
+
+    def test_a_person_with_the_role_ops_reads_which_switch_is_pulled_by_whom_since_when_and_why_and_what_it_stops(self):
+        self.console.store.switch_put(self.HARNESS)
+        reply = self.console.get("/")
+        (notice,) = [n for n in self.notices(reply) if self.NOTICE in n.text()]
+        self.assertEqual(notice.text().split(), (
+            "Paused The investigation: paused by the agent harness since 31 October, 10:00 CET. Reason: A control of the drift check failed. "
+            "The AI agents do not run and open no new finding. Waste that Meternaut planted itself, approvals, changes and messages go on. " + self.RESUME).split())
+        self.assertEqual([a.attrs["href"] for a in notice.find_all("a")], ["/ops/pause"])
+        self.assertLess(reply.text.index(self.RESUME), reply.text.index("<h1"))
+
+    def test_nothing_is_said_while_every_switch_runs(self):
+        self.assertNotIn(self.RESUME, self.console.get("/").content)
+        self.console.store.switch_put(SwitchRecord("investigation", False, "Tino", at(minutes=-1), ""))
+        self.assertNotIn(self.RESUME, self.console.get("/").content)
+
+    def test_a_person_without_the_role_ops_is_told_nothing_of_it(self):
+        self.console.store.switch_put(self.HARNESS)
+        for who, oid in (("an approver", MAYA), ("an owner", OWNER)):
+            with self.subTest(who):
+                reply = self.console.get("/", oid=oid)
+                self.assertEqual(reply.status, 200)
+                self.assertNotIn(self.RESUME, reply.content)
+                self.assertNotIn("The AI agents do not run", reply.content)
+
+    def test_each_pulled_switch_has_a_line_and_a_missing_time_or_name_is_left_out(self):
+        self.console.store.switch_put(SwitchRecord("changes", True, "", "", "drill"))
+        self.console.store.switch_put(self.HARNESS)
+        (notice,) = [n for n in self.notices(self.console.get("/")) if self.NOTICE in n.text()]
+        lines = [p.text() for p in notice.find_all("p") if p.text().strip()]
+        self.assertEqual(lines[1:3], ["Changes: paused. Reason: drill No approval is accepted and no change is made in Azure.",
+                                      "The investigation: paused by the agent harness since 31 October, 10:00 CET. Reason: A control of the drift check failed. "
+                                      "The AI agents do not run and open no new finding. Waste that Meternaut planted itself, approvals, changes and messages go on."])
+
+    def test_switches_that_cannot_be_read_count_as_paused_and_are_said_once(self):
+        console = Console(store=FailingStore(fail={"switch_get"}, clock=lambda: NOW))
+        console.seed()
+        reply = console.get("/")
+        self.assertEqual(reply.status, 200)
+        self.assertEqual(reply.content.count("cannot be read, so each counts as paused."), 1)
+        self.assertIn("The state of everything, changes, all messages, the investigation cannot be read, so each counts as paused.", reply.main.text())
+
+    def test_it_stays_when_the_open_requests_cannot_be_read(self):
+        console = Console(store=FailingStore(fail={"plans_open"}, clock=lambda: NOW))
+        console.store.switch_put(self.HARNESS)
+        reply = console.get("/")
+        self.assertIn("The open requests cannot be read now.", reply.content)
+        self.assertIn(self.RESUME, reply.content)
+
+    def test_the_name_and_the_reason_of_a_pull_are_text_and_never_markup(self):
+        self.console.store.switch_put(SwitchRecord("changes", True, XSS, at(minutes=-5), XSS))
+        reply = self.console.get("/")
+        self.assertNotIn("<script>alert(1)</script>", reply.text)
+        self.assertEqual(reply.text.count(XSS_ESCAPED), 2)
 
 
 class TheTwoPeopleRulePage(unittest.TestCase):

@@ -5,7 +5,8 @@ one, a chart of its use). The others follow in two lanes, the changes that are r
 year and a month, its risk and a small chart of its cost.
 Findings of one kind that nobody asked about as a group are one row that opens. Money is what Cost Management reports, in whole US dollars from 100 up, and a year is twelve times a month; no
 sentence of the page says so, except for a cost that is not in dollars. When nothing waits,
-one sentence says so and says when the Watch looks next. The switches, the runs and what Meternaut can change in Azure are on the pages of the platform team (ops.py), not here.
+one sentence says so and says when the Watch looks next. The switches, the runs and what Meternaut can change in Azure are on the pages of the platform team (ops.py), not here; only a switch that is pulled is
+said here, above the heading and to the role ops alone (common.paused_notice).
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from typing import Mapping, Sequence
 from .. import costs as cost_words
 from ..brief import IF_ACTED, NO_FIGURE, NOT_WORKED_OUT, UNCONFIRMED, UNMEASURED, UNPRICED, Brief, ago_text, held_reason, plain, plan_headline, says_nothing, taken_back, things, waiting_short, why_not_ask
 from ..models import ADVICE_QUIET_DAYS, ADVISE, ADVISOR, INVESTIGATION, ActionRecord, CaseRecord, PlanRecord
-from .common import answerable, brief_of, cases_by_id, closed_by_the_bill, counted as _count, cut_notice, decisions_for, measured_tile, off_notice, read, verified_brief
+from .common import answerable, brief_of, cases_by_id, closed_by_the_bill, counted as _count, cut_notice, decisions_for, measured_tile, off_notice, paused_notice, read, verified_brief
 from .core import Ctx, Response, Safe, esc, fmt, join, link_part, stamp
 from .figures import (ADDED, RISKS, Figure, a_year, bar, chart, chip, cost_of, dollars, figure_for, ids_known, reason_of, risk_chip, says, says_many, series_of, short_of, short_title, spark, summed,
                       title_of, under, use_block)
@@ -449,7 +450,7 @@ def home(ctx: Ctx) -> Response:
     actions = {a.plan_id: a for a in read(lambda: ctx.store.actions_recent(RECENT_ACTIONS), [])[0]}
     units = _ranked(_units(rows), sort)
     if not ok or ctx.told_failed:  # the open requests, or the index of the requests that the person was told about, could not be read
-        top = join([Safe("<h1>Decisions</h1>"), notice("error", "The requests cannot be read", "The open requests cannot be read now.")])
+        top = join([paused_notice(ctx), Safe("<h1>Decisions</h1>"), notice("error", "The requests cannot be read", "The open requests cannot be read now.")])
     else:
         ready = [u for u in units if u.first.brief.kind == "change"]
         look = [u for u in units if u.first.brief.kind != "change"]
@@ -458,7 +459,7 @@ def home(ctx: Ctx) -> Response:
         rest = max(0, len(ready) - show) + max(0, len(look) - show)
         order = next(blurb for key, _, blurb in SORTS if key == sort)
         more = paragraph(fmt('{n} more {waits}. <a href="{href}">Show all</a>.', n=rest, waits="decision waits" if rest == 1 else "decisions wait", href=ctx.url(f"/?sort={sort}&all=1"))) if rest else Safe("")
-        top = join([_head(ctx, units, sort), walk_start(ctx, walk_ids(ctx, rows)), _summary(units, _measured(ctx, plans, actions)) if units else Safe(""),
+        top = join([paused_notice(ctx), _head(ctx, units, sort), walk_start(ctx, walk_ids(ctx, rows)), _summary(units, _measured(ctx, plans, actions)) if units else Safe(""),
                     _lane(ctx, "ready", "Ready to decide", f"Changes to Azure that wait for your approval. {order}", ready, largest, show, True),
                     _lane(ctx, "look", "Worth a closer look", "Each asks whether a change is worth making, and you make it yourself in Azure. A saving here is an estimate. A row that shows only a cost has no saving worked out. "
                           f"{order}", look, largest, show, False),

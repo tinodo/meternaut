@@ -11,7 +11,7 @@ from ..models import ADVISE, ADVISOR, SWITCH_NAMES, UNKNOWN, ActionRecord, CaseR
 from . import words
 from .core import Ctx, Safe, esc, fmt, join, link_part, number, parse_time, usd
 from .figures import Figure, a_year, a_year_text, chip, cost_of, dollars, figure_for
-from .layout import code, kpi, nowrap, notice, paragraph, summary
+from .layout import code, kpi, link, nowrap, notice, paragraph, summary
 
 T = TypeVar("T")
 MORE = " Not all of it could be read, so there may be more."  # ends a tile's note when its figure was read in part
@@ -65,6 +65,29 @@ CUT_OPEN = "More requests are open than Meternaut can read at once, so some of t
 def cut_notice(ctx: Ctx) -> Safe:
     """The one sentence that the start page says when the store cut the list of open requests at its cap (store.TableStore.truncated): nothing is lost silently."""
     return notice("warning", "", CUT_OPEN) if getattr(ctx.store, "truncated", {}).get("open") else Safe("")
+
+
+def paused_notice(ctx: Ctx) -> Safe:
+    """The start page's notice for a person who may resume work (the role ops): each switch that is pulled, by whom and since when, why, and what it stops, and the link to the page that resumes it.
+    Nothing for anybody else, and nothing while every switch runs. Switches that cannot be read count as pulled, as they do everywhere, and are said once."""
+    if ctx.principal is None or not ctx.principal.has("ops"):
+        return Safe("")
+    lines: list[Safe] = []
+    unread: list[str] = []
+    for name, record in switch_states(ctx):
+        label, stops, _ = words.SWITCH[name]
+        if record is None:
+            unread.append(label.lower())
+        elif record.paused:
+            who = f" by {record.by}" if record.by else ""
+            since = fmt(" since {when}", when=ctx.moment(record.at)) if record.at else ""
+            reason = f" Reason: {record.reason}" if record.reason else ""
+            lines.append(paragraph(fmt("{label}: paused{who}{since}.{reason} {stops}", label=label, who=who, since=since, reason=reason, stops=stops)))
+    if unread:
+        lines.append(paragraph(f"The state of {', '.join(unread)} cannot be read, so each counts as paused."))
+    if not lines:
+        return Safe("")
+    return notice("warning", "Paused", *lines, paragraph(link(ctx.url("/ops/pause"), "Resume on the page of the switches")))
 
 
 def verified_brief(ctx: Ctx, plan: PlanRecord | None, action: ActionRecord | None) -> Brief | None:
