@@ -1,17 +1,19 @@
 """History, "What happened": a feed of the last 30 days, newest day first, drawn from the style guide.
 
 At the top three tiles count what happened (decisions, changes made, new findings). Under them each day is a list of lines, and a line is a chip that says what kind of thing it was, the title of
-the request as a link (or, for the findings of a day, how many) and one quiet part: who, why, or what came of it. Three kinds of line: what people decided (with their reason, for a decline),
-the changes that were made and checked, and, for each day, how many new findings there were. A person sees the decisions and the changes of the requests that they are named in, and the number
-of findings; the run tables and the cases are on the pages of the platform team (ops.py). The old addresses of "My decisions" and "What I did here" answer with this page.
+the request as a link (or, for the findings of a day, how many) and one quiet part: who, why, or what came of it. Four kinds of line: what people decided (with their reason, for a decline),
+the changes that were made and checked, for each day how many new findings there were, and for each day how many messages were sent to the person (letters and cards, by kind). A person sees the
+decisions and the changes of the requests that they are named in, the number of findings and the messages that were sent to them; the run tables and the cases are on the pages of the platform team
+(ops.py). The old addresses of "My decisions" and "What I did here" answer with this page.
 """
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
 from dataclasses import dataclass
 
 from ..brief import TIMER_CLOSED, because_text, plan_headline, taken_back, taken_back_words
-from ..models import HELD, TWO_PEOPLE_CLASS, ActionRecord, DecisionRecord, PlanRecord
+from ..models import HELD, TWO_PEOPLE_CLASS, ActionRecord, DecisionRecord, MailRecord, PlanRecord
 from .common import answerable, closed_by_the_bill, read
 from .core import Ctx, Response, Safe, fmt, join, link_part, stamp
 from .figures import chip, short_title
@@ -26,8 +28,17 @@ COUNTED = ("proposed", "needs_human", "awaiting_ok", "approved", "running", "don
 KINDS = {"approved": ("Approved", "info", "square"), "confirmed": ("Confirmed", "info", "square"), "worth": ("Worth acting on", "info", "square"),
          "declined": ("Declined", "", "square"), "not-worth": ("Not worth it", "", "square"),
          "not-mine": ("Not theirs", "", "square"), "made": ("Change made", "low", "circle"), "unchanged": ("Nothing to change", "", "square"), "failed": ("Change not made", "high", "diamond"),
-         "checked": ("Checked", "low", "circle"), "expired": ("Taken back", "", "square"), "closed": ("Cost went down", "low", "circle"), "search": ("Search", "info", "square")}
+         "checked": ("Checked", "low", "circle"), "expired": ("Taken back", "", "square"), "closed": ("Cost went down", "low", "circle"), "search": ("Search", "info", "square"),
+         "message": ("Message", "info", "square")}
 DECISIONS = ("approved", "confirmed", "worth", "declined", "not-worth", "not-mine")
+# What each message that Meternaut sends is called, once and many: the letters (cases/mail.py) and the cards (cases/offers.py). A card that closes itself is edited in place and is no message.
+MESSAGES = {"first_contact": ("introduction letter", "introduction letters"), "first-contact-card": ("introduction card", "introduction cards"),
+            "approval": ("letter about a request", "letters about a request"), "approval-card": ("card about a request", "cards about a request"),
+            "advice-card": ("card about a finding", "cards about a finding"), "notice": ("letter about a change", "letters about a change"),
+            "notice-card": ("card about a change", "cards about a change"), "verified": ("letter about a confirmed saving", "letters about a confirmed saving"),
+            "verified-card": ("card about a confirmed saving", "cards about a confirmed saving"), "unsure": ("letter about a finding", "letters about a finding"),
+            "digest": ("letter that lists decisions", "letters that list decisions"), "alert": ("alert letter", "alert letters"), "escalation": ("escalation letter", "escalation letters"),
+            "escalation-weekly": ("weekly letter", "weekly letters")}
 
 
 @dataclass(frozen=True)
@@ -151,7 +162,22 @@ def _events(ctx: Ctx, since: str) -> Feed:
             per_day.setdefault(ctx.day_key(case.first_seen_at), []).append(case.first_seen_at)
     for found in per_day.values():
         events.append(Event(max(found), "search", f"{len(found)} new finding{'' if len(found) == 1 else 's'}", "", len(found)))
+    sent, ok = read(lambda: ctx.store.mails_since(ctx.principal.oid, since, tuple(MESSAGES)), [])  # type: ignore[union-attr]
+    if not ok:
+        failed.add("messages")
+    messages: dict[str, list[MailRecord]] = {}
+    for mail in sent:
+        if mail.status == "sent":
+            messages.setdefault(ctx.day_key(mail.sent_at), []).append(mail)
+    for day in messages.values():
+        events.append(Event(max(m.sent_at for m in day), "message", f"{len(day)} message{'' if len(day) == 1 else 's'} sent to you", _kinds_of(day)))
     return Feed([event for event in events if event.at >= since], frozenset(failed), frozenset(cut))
+
+
+def _kinds_of(day: list[MailRecord]) -> str:
+    """The messages of a day by kind, the most first: "3 weekly letters, 1 card about a finding."."""
+    counted = Counter(m.kind for m in day)
+    return ", ".join(f"{n} {MESSAGES[kind][0 if n == 1 else 1]}" for kind, n in sorted(counted.items(), key=lambda item: (-item[1], item[0]))) + "."
 
 
 def _line(event: Event) -> Safe:
@@ -182,7 +208,7 @@ def _tiles(feed: Feed) -> Safe:
 def history(ctx: Ctx) -> Response:
     since = stamp(ctx.now - dt.timedelta(days=DAYS))
     feed = _events(ctx, since)
-    parts: list[object] = [head("What happened", f"What people decided, what was changed and checked, and how many new findings there were each day in the last {DAYS} days.")]
+    parts: list[object] = [head("What happened", f"What people decided, what was changed and checked, how many new findings there were and what was sent to you, each day in the last {DAYS} days.")]
     if "plans" in feed.failed:
         parts.append(notice("error", "The history cannot be read", "The requests cannot be read now."))
     elif feed.failed:
