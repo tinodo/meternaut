@@ -1,11 +1,14 @@
 import unittest
 
+from test_store import ACCOUNT, FakeTables
 from test_web_pages import spans
 from test_web_support import MAYA, NOW, TINO, Console, FailingStore, at
 
 from cases import offers
+from cases.http import Client
 from cases.mail import BUDGET_FREE_KINDS, ESCALATION_KINDS
 from cases.models import MailRecord
+from cases.store import TableStore, table_calls
 from cases.web import history
 
 
@@ -77,6 +80,24 @@ class TheMessagesSentToAPerson(unittest.TestCase):
         self.assertEqual({offers.CLOSED, offers.POSTED} & set(history.MESSAGES), set())
         for singular, plural in history.MESSAGES.values():
             self.assertNotEqual(singular, plural)
+
+
+class TheMessagesReadThroughTheTableService(unittest.TestCase):
+    """The History reads the messages through the table store. The fake of the service refuses a filter of more than 15 comparisons, as the real one does: the first read of the History named all 14 kinds, was
+    16 comparisons with the person and the time, and the real service would have answered 400 and the page would have said that part of the History cannot be read."""
+
+    def test_the_history_says_the_messages_that_the_service_gave_and_no_notice_that_part_of_it_cannot_be_read(self):
+        service = FakeTables()
+        client = Client(table_calls(ACCOUNT), lambda text: text, transport=service.transport, sleep=lambda s: None, monotonic=lambda: 0.0)
+        store = TableStore(client, lambda resource: "token-value", ACCOUNT, clock=lambda: NOW)
+        console = Console(store=store)
+        for record in (mail(1, "escalation-weekly", at(hours=-3)), mail(2, "advice-card", at(hours=-2)), mail(3, "advice-card", at(hours=-1), "held"), mail(4, offers.CLOSED, at(minutes=-30))):
+            store.mail_put(record)
+        reply = console.get("/history")
+        self.assertEqual(reply.status, 200)
+        self.assertNotIn("Part of the history cannot be read", reply.content)
+        lines = [tuple((spans(li) + ["", ""])[:3]) for li in reply.main.find_all("li")]
+        self.assertIn(("Message", "2 messages sent to you", "1 card about a finding, 1 weekly letter."), lines)
 
 
 if __name__ == "__main__":

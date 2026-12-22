@@ -162,12 +162,12 @@ def _events(ctx: Ctx, since: str) -> Feed:
             per_day.setdefault(ctx.day_key(case.first_seen_at), []).append(case.first_seen_at)
     for found in per_day.values():
         events.append(Event(max(found), "search", f"{len(found)} new finding{'' if len(found) == 1 else 's'}", "", len(found)))
-    sent, ok = read(lambda: ctx.store.mails_since(ctx.principal.oid, since, tuple(MESSAGES)), [])  # type: ignore[union-attr]
+    sent, ok = read(lambda: ctx.store.mails_since(ctx.principal.oid, since), [])  # type: ignore[union-attr]  (every kind: a filter of the table service takes at most 15 comparisons, and these kinds are 14)
     if not ok:
         failed.add("messages")
     messages: dict[str, list[MailRecord]] = {}
     for mail in sent:
-        if mail.status == "sent":
+        if mail.status == "sent" and mail.kind in MESSAGES:
             messages.setdefault(ctx.day_key(mail.sent_at), []).append(mail)
     for day in messages.values():
         events.append(Event(max(m.sent_at for m in day), "message", f"{len(day)} message{'' if len(day) == 1 else 's'} sent to you", _kinds_of(day)))

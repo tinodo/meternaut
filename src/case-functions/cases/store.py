@@ -26,6 +26,7 @@ MAX_DATA = 30000
 MAX_NONCE_DATA = 4000
 MAX_PAGES = 10
 MAIL_PAGES = 30  # the calls that a read of one person's record of messages may make: the service gives a page for about a thousand rows that it scans, whatever the filter keeps, and the record of the owner is several thousand rows long
+MAX_KINDS = 12  # the kinds that a read of messages may name: a filter of the table service takes at most 15 comparisons, and the person and the time are two of them
 PAGE = 1000
 UPDATE_TRIES = 4  # how often a case is read again when another step changed it between the read and the write (store.case_update)
 
@@ -514,6 +515,8 @@ class TableStore:
         return list(found)
 
     def _read_mails(self, oid: str, since: str, kinds: Sequence[str]) -> list[MailRecord]:
+        if len(kinds) > MAX_KINDS:
+            raise ValueError(f"a read of messages names {len(kinds)} kinds, and a filter of the table service takes at most 15 comparisons")
         flt = f"PartitionKey eq '{self._quoted(oid)}' and RowKey ge '{self._quoted(compact(since))}'"
         if kinds:
             flt += " and (" + " or ".join(f"kind eq '{self._quoted(kind)}'" for kind in kinds) + ")"
