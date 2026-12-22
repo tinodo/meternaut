@@ -5,7 +5,7 @@ import re
 import unittest
 import unittest.mock
 from dataclasses import replace
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from support import APP_ROOT  # noqa: F401  (puts the app on the path)
 
@@ -150,6 +150,8 @@ class FakeTables:
             if "NextPartitionKey" in query:  # the continuation that the service gave: the rows from that key on, in key order
                 rows = [(key, row) for key, row in rows if key >= (query["NextPartitionKey"], query.get("NextRowKey", ""))]
             if "$filter" in query:
+                if len(re.findall(r"\b(?:eq|ne|ge|le|gt|lt)\b", re.sub(r"'(?:[^']|'')*'", "", query["$filter"]))) > 15:  # what the service answers to a longer filter
+                    return 400, {}, b'{"odata.error":{"code":"InvalidInput","message":{"value":"No more than 15 discrete comparisons are permitted within a $filter string."}}}'
                 rows = [(key, row) for key, row in rows if evaluate(query["$filter"], row)]
             if self.empty_pages and rows:  # the service may answer a page with no row and a continuation, when the scan of it ran out of time: the read goes on from the key that it gives
                 self.empty_pages -= 1
@@ -559,6 +561,21 @@ class TableStoreOnItsOwn(unittest.TestCase):
             self.assertEqual(len(self.store.plans_held()), 0)
         self.assertEqual(len(self.store.plans_open()), 2500)
         self.assertEqual(self.store.truncated, {}, "a list that is whole again is not said to be cut")
+
+    def test_a_read_of_more_than_twelve_kinds_is_refused_and_the_service_refuses_a_filter_of_more_than_15_comparisons(self):
+        """The service takes at most 15 discrete comparisons in a filter (the person and the time are two of them in a read of messages): a read of 14 kinds, which was sent once, is answered 400 by the service."""
+        self.store.mail_put(MailRecord(mail_id="a1", oid=OID, kind="approval", subject="s", sent_at="2026-11-05T08:30:00Z", status="sent"))
+        since = "2000-01-01T00:00:00Z"
+        self.assertEqual(len(self.store.mails_since(OID, since, tuple(f"kind{n}" for n in range(12)))), 0, "12 kinds are 14 comparisons: the service takes them")
+        with self.assertRaises(ValueError):
+            self.store.mails_since(OID, since, tuple(f"kind{n}" for n in range(13)))
+        url = f"https://{ACCOUNT}.table.core.windows.net/mnmail()?$filter="
+        for count, status in ((15, 200), (16, 400)):
+            with self.subTest(comparisons=count):
+                flt = " and ".join(f"kind eq 'k{n}'" for n in range(count))
+                self.assertEqual(self.service.transport("GET", url + quote(flt), {}, None, 10)[0], status)
+        quoted = " and ".join(f"kind eq 'a eq b ne c ge d le e gt f lt g'" for _ in range(2))
+        self.assertEqual(self.service.transport("GET", url + quote(quoted), {}, None, 10)[0], 200, "words inside a literal are no comparison")
 
     def test_a_record_of_messages_that_the_service_could_not_give_whole_raises_and_the_kind_finds_the_newest_row(self):
         for n in range(1100):  # a thousand rows is what the service gives at once: the oldest, in the order of their keys
