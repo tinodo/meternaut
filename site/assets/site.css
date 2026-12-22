@@ -16,6 +16,13 @@ body{font-size:var(--fontSizeBase400);line-height:var(--lineHeightBase400)}
 .small{font-size:var(--fontSizeBase300);line-height:var(--lineHeightBase300)}
 .diagram{margin:var(--spacingXL) 0}
 .diagram svg{display:block;width:100%;max-width:42rem;height:auto;margin:0 auto}
+.grid.cards{grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));align-items:stretch}
+.shots{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--spacingXL);margin:var(--spacingXL) 0;align-items:start}
+.shots.pair{grid-template-columns:minmax(0,3fr) minmax(0,1fr)}
+.shot{margin:0}
+.shot.narrow{max-width:32rem}
+.shot img{display:block;width:100%;height:auto;border:var(--strokeWidthThin) solid var(--colorNeutralStroke1);border-radius:var(--borderRadiusMedium)}
+.shot figcaption{margin-top:var(--spacingS);color:var(--colorNeutralForeground2);font-size:var(--fontSizeBase300);line-height:var(--lineHeightBase300)}
 .node{fill:var(--colorNeutralBackground2);stroke:var(--colorNeutralStrokeAccessible);stroke-width:1.5}
 .node.person{fill:var(--colorBrandBackground2);stroke:var(--colorBrandStroke1)}
 .node.hub{fill:var(--colorNeutralBackground3);stroke-dasharray:5 4}
@@ -35,6 +42,8 @@ th[scope="row"] code{overflow-wrap:normal;white-space:nowrap}
 @media (max-width:40em){
 .hero h1{font-size:var(--fontSizeHero800);line-height:var(--lineHeightHero800)}
 .mock{padding:var(--spacingM)}
+.shots.pair{grid-template-columns:minmax(0,1fr)}
+.shots.pair .shot:last-child img{max-width:16rem}
 }
 @media (forced-colors:active){
 .node{fill:Canvas;stroke:CanvasText}

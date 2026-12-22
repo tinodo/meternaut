@@ -12,17 +12,59 @@ wide: yes
 </div>
 </section>
 
+<h2>What a person sees</h2>
+<p>A request reaches the approver as a web page, and as a letter by e-mail or a card in Teams, as that person chose. The page ranks what waits by what is at stake and puts one decision in focus. Every name and figure in these pictures is invented.</p>
+<div class="shots pair">
+<figure class="shot">
+<img src="assets/img/app-decisions.png" width="1800" height="1560" alt="The Decisions page. Three tiles show the saving that is ready to approve, the cost under review and the saving measured. Below them one request is in focus: stop a virtual machine, with its saving, its risk, what is checked again and two charts, one of its cost and one of its CPU use.">
+<figcaption>The Decisions page on a desktop screen.</figcaption>
+</figure>
+<figure class="shot">
+<img src="assets/img/app-decisions-phone.png" width="780" height="2000" alt="The same page on a phone. The three tiles and the request in focus are one column.">
+<figcaption>The same page on a phone.</figcaption>
+</figure>
+</div>
+
 <h2>The loop</h2>
+<figure class="diagram">
+<svg viewBox="0 0 640 420" role="img" aria-labelledby="loop-title loop-desc">
+<title id="loop-title">The loop of one case</title>
+<desc id="loop-desc">Six steps in a ring: read, find, ask, approve, change and measure, and then back to read. In the middle is the case record, to which every step writes.</desc>
+<defs><marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path class="arrowhead" d="M0 0 10 5 0 10z"/></marker></defs>
+<path class="arrow" d="M397 60 Q 528 60 528 105" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M528 165 L 528 255" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M528 315 Q 528 360 399 360" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M243 360 Q 112 360 112 317" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M112 255 L 112 165" marker-end="url(#arrowhead)"/>
+<path class="arrow" d="M112 105 Q 112 60 243 60" marker-end="url(#arrowhead)"/>
+<rect class="node hub" x="225" y="185" width="190" height="50" rx="8"/>
+<text class="nt" x="320" y="207">Case record</text><text class="ns" x="320" y="224">evidence, answers, History</text>
+<rect class="node" x="245" y="32" width="150" height="56" rx="8"/>
+<text class="nt" x="320" y="55">Read</text><text class="ns" x="320" y="73">the estate, daily</text>
+<rect class="node" x="453" y="107" width="150" height="56" rx="8"/>
+<text class="nt" x="528" y="130">Find</text><text class="ns" x="528" y="148">agents and code</text>
+<rect class="node" x="453" y="257" width="150" height="56" rx="8"/>
+<text class="nt" x="528" y="280">Ask</text><text class="ns" x="528" y="298">page, e-mail, card</text>
+<rect class="node person" x="245" y="332" width="150" height="56" rx="8"/>
+<text class="nt" x="320" y="355">Approve</text><text class="ns" x="320" y="373">a person decides</text>
+<rect class="node" x="37" y="257" width="150" height="56" rx="8"/>
+<text class="nt" x="112" y="280">Change</text><text class="ns" x="112" y="298">as the approver</text>
+<rect class="node" x="37" y="107" width="150" height="56" rx="8"/>
+<text class="nt" x="112" y="130">Measure</text><text class="ns" x="112" y="148">the bill confirms</text>
+</svg>
+<figcaption class="small muted">A case is one finding and all that followed from it. Every step writes to its record, which also holds the answers of people.</figcaption>
+</figure>
 <ol class="steps">
-<li><strong>Read</strong><p>The Watch reads every subscription that its identity can read: resources, bills, metrics, locks and the cost recommendations of Azure Advisor.</p></li>
-<li><strong>Find</strong><p>Two agents, an Investigator and a Skeptic, look for waste with read-only tools. Nobody tells them what to look for. Code checks every number that they cite.</p></li>
-<li><strong>Ask</strong><p>The person who owns the resource gets one request as a web page, an e-mail and a Teams card. It states the change, the saving, the evidence, what could go wrong and how to undo it.</p></li>
-<li><strong>Change</strong><p>After the person approves, the change is made with that person's own Azure rights. Meternaut's own roles on the estate are read roles.</p></li>
+<li><strong>Read</strong><p>The Watch, the daily read of the app, covers the subscriptions that the app's own identity can read: resources, bills, metrics, locks and the cost recommendations of Azure Advisor.</p></li>
+<li><strong>Find</strong><p>Two AI agents, an Investigator and a Skeptic, look for waste with read-only tools. Nobody tells them what to look for, and code checks every number that they cite. A third, the Scholar, reads Microsoft's documentation on how a kind of resource is billed, and code keeps a claim only when its quote is on the page.</p></li>
+<li><strong>Ask</strong><p>The person who owns the resource, read from its tags and the Activity Log, gets one request: a web page, and a letter by e-mail or a card in Teams as that person chose. It states the change, the saving, the evidence, what could go wrong and how to undo it.</p></li>
+<li><strong>Approve</strong><p>The person approves or declines. No change is made without an approval, and for a larger change the owner can require two people.</p></li>
+<li><strong>Change</strong><p>The change is made with the approver's own Azure rights. The app holds no standing permission to change Azure, and its own roles on the estate are read roles.</p></li>
 <li><strong>Measure</strong><p>Code checks that the change took effect and reads the saving back from the bill.</p></li>
 </ol>
 
 <h2>What sets it apart</h2>
-<div class="grid">
+<div class="grid cards">
 <div class="panel"><h3>No list of what to find</h3><p>The agents have generic read-only tools: list resources, measure a metric, read cost lines. No instruction, tool or test names a kind of resource or a threshold, and a test scans the agents' definitions for such words.</p></div>
 <div class="panel"><h3>Figures come from the bill</h3><p>Code works out each saving from the bill lines that a finding names. A number that an agent cites has to equal a number that a tool returned in the same run, or it is dropped.</p></div>
 <div class="panel"><h3>A person approves every change</h3><p>The change runs with the approver's own Azure rights, so Azure checks them. If the approver may not make the change, Azure refuses.</p></div>
@@ -32,8 +74,12 @@ wide: yes
 <h2>Where it stands</h2>
 <div class="notice info">
 <p class="notice-title">Status on 7 December 2026</p>
-<p>Meternaut runs against one real Azure estate of 10 subscriptions. The agents found waste there on their own, among it six disconnected private endpoints. The owner approved the delete of one on 3 December, and the bill confirmed a saving of $7.20 a month ($86 a year). Five requests to delete a disconnected private endpoint wait for a decision. Every other change so far was made on waste that Meternaut planted in its own resource group.</p>
+<p>Meternaut runs against one real Azure estate of 10 subscriptions. The agents found waste there on their own, among it six disconnected private endpoints. The owner approved the delete of one on 3 December, and the bill confirmed a saving of $7.20 a month ($86 a year). Five requests to delete a disconnected private endpoint wait for a decision. Every other change so far was made on test waste that the Hub plants in the project's own resource group (<a href="features.html#changes">what planted means</a>).</p>
 <p><a href="status.html">The status page</a> lists each part as runs in Azure, built and not run, or not built, and says what is not proved.</p>
+</div>
+<div class="notice warning">
+<p class="notice-title">Since 16 December 2026</p>
+<p>On 16 December the weekly letter reached the owner about 108 times in two hours. The fix was deployed on 17 December, and a person now reads in the History how many messages were sent to them each day. Since then a switch has paused the agents' search until a person releases it, and on 22 December it was still paused. <a href="https://github.com/tinodo/meternaut/blob/main/docs/history/2026-12-16-the-weekly-letter-that-repeated.md">The incident review</a> says what happened.</p>
 </div>
 
 <h2>Go on</h2>
