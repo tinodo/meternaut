@@ -2,6 +2,18 @@
 
 The index of the documents in this repository. [The status page](https://tinodo.github.io/meternaut/status.html) says what runs today. The idea, the design, the experience design and the build plan describe the target system. The decision records say what was decided and built, and what was checked.
 
+## Start here
+
+| If you want to | Start with |
+|---|---|
+| Understand the idea | [01 The north star](01-north-star.md), then [how it works](https://tinodo.github.io/meternaut/how-it-works.html) |
+| Decide on a request, as an approver | [An example request](https://tinodo.github.io/meternaut/example.html) and the [UI style guide](ui/style-guide.html) |
+| Run Meternaut | [Operate](https://tinodo.github.io/meternaut/operate.html): the four switches and what to do when something goes wrong |
+| Install it | [Install](https://tinodo.github.io/meternaut/install.html), [Access and onboarding](proposals/03-access-and-onboarding.md) and [the bootstrap page](../environment/BOOTSTRAP.md) |
+| Check what is proved | [The status page](https://tinodo.github.io/meternaut/status.html) and [the changelog](../CHANGELOG.md) |
+| Change the code or the documents | [The README](../README.md), [the rules of the repository](../AGENTS.md) and [the design](design/README.md) |
+| Learn from an incident | [The weekly letter that repeated](history/2026-12-16-the-weekly-letter-that-repeated.md) |
+
 ## The idea
 
 | Document | What it covers |
@@ -77,3 +89,4 @@ Each record states one decision, what it changed and what is not proved.
 | [The cost-trap bank](research/cost-trap-bank.md) | 145 sourced cost traps |
 | [The review record](reviews/README.md) | What independent reviewers said about each version, verbatim, and what was done about it |
 | [Commit ids before 2026-11-10](history/commit-ids-before-2026-11-10.md) | The documents and the changelog quote commits by the short ids of the private history before the repository went public. This table gives the new ids |
+| [The weekly letter that repeated](history/2026-12-16-the-weekly-letter-that-repeated.md) | One incident, 16 to 22 December 2026: what happened, the cause, what was changed, what was measured and what is open |

@@ -1,17 +1,17 @@
 title: Operate
-description: Who can do what in the console, when the Watch runs, the settings that change its behaviour, the kill switch and what Meternaut costs to run.
+description: Who can do what in the console, when the Watch runs, the settings that change its behaviour, the four switches, what to do when something goes wrong and what Meternaut costs to run.
 ---
 <h1>Operate</h1>
-<p class="lead">Day-to-day use: who can do what, when the Watch runs, the settings that change its behaviour, the kill switch and what Meternaut costs to run.</p>
+<p class="lead">Day-to-day use: who can do what, when the Watch runs, the settings that change its behaviour, the four switches, what to do when something goes wrong and what Meternaut costs to run.</p>
 
 <h2 id="people">People and roles</h2>
-<p>The people who may use the console are one list in the settings of the app, <code class="secret">CONSOLE_PEOPLE</code>: object id, name, roles and the address that letters go to. A person who is not on the list sees nothing, and no letter goes to an address that is not on it. The platform's sign-in tells the app who someone is. A form field, a link or a cookie never does.</p>
+<p>The people who may use the console are one list in the settings of the app, <code class="secret">CONSOLE_PEOPLE</code>: object id, name, roles and the e-mail address. A person who is not on the list sees nothing, and no letter (an e-mail from Meternaut) goes to an address that is not on it. The platform's sign-in tells the app who someone is. A form field, a link or a cookie never does.</p>
 <div class="table-wrap"><table>
 <caption>The roles</caption>
 <thead><tr><th scope="col">Role</th><th scope="col">What it allows</th></tr></thead>
 <tbody>
-<tr><th scope="row">approver</th><td>Approves a change. The approval records the person, and the change runs with that person's own Azure rights. Answers advice, as the owner does.</td></tr>
-<tr><th scope="row">owner</th><td>Answers advice. Reads Savings found, What the AI looked at, What Meternaut has learned and the standing permissions. Uses, stops or deletes a pattern. The only role that changes the rule that makes a larger change need two people.</td></tr>
+<tr><th scope="row">approver</th><td>Approves a change. The approval records the person, and the change runs with that person's own Azure rights. Answers advice, as the owner does. Advice is a request about a change that a person makes in Azure, and the answer says whether it is worth acting on.</td></tr>
+<tr><th scope="row">owner</th><td>Answers advice. Reads Savings found, What the AI looked at, What Meternaut has learned and the page of the standing permissions, which says that the app holds none to change Azure. Uses, stops or deletes a pattern, which is a set of conditions that an AI stated and that code checked on resources of one kind. The only role that changes when a change needs two people: it is off until the owner turns it on, and then a saving of at least an amount, or a kind of change, needs a second person.</td></tr>
 <tr><th scope="row">ops</th><td>The platform team. Reads the runs, Savings found, What the AI looked at and What Meternaut has learned, and pulls the switches of the kill switch.</td></tr>
 </tbody></table></div>
 <p>Everyone on the list reads the History and manages their own settings, notes and decisions. A person cannot approve for somebody else, and cannot approve a request that is not open or has changed since it was made.</p>
@@ -20,7 +20,7 @@ description: Who can do what in the console, when the Watch runs, the settings t
 <ul>
 <li><strong>When it runs.</strong> On a daily timer, and when a message is put in the control queue. The Hub action <code class="action">cases-run</code> puts one there. A redelivery of the message never runs a Watch again.</li>
 <li><strong>The investigation.</strong> The agents investigate every seven days, counted from the last run that investigated (<code class="setting">INVESTIGATE_EVERY_DAYS</code>). A run that a person starts always investigates.</li>
-<li><strong>A large estate.</strong> The Watch reads the subscription of the approval loop first, then the others in the order of their ids, and stops starting new subscriptions when 60 percent of the run's time for reading is used. The History says which subscriptions were not read. The run does not fail.</li>
+<li><strong>A large estate.</strong> The Watch reads the subscription of the approval loop first, then the others in the order of their ids, and stops starting new subscriptions when 60 percent of the run's time for reading is used. The notes of the run, in the list that Operations links as Every run and every finding, say which subscriptions were not read. The run does not fail.</li>
 <li><strong>Where to look.</strong> The Operations page lists every run of the search and every case that the runs looked at, newest first. The History workbook in Azure Monitor has the lines of each run.</li>
 </ul>
 
@@ -39,7 +39,41 @@ description: Who can do what in the console, when the Watch runs, the settings t
 </tbody></table></div>
 
 <h2 id="switch">The kill switch</h2>
-<p>The page of the kill switch has three switches: <code>all</code>, <code>changes</code> and <code>messages</code>. Pulling one stops the work that is written under its name. Pulling <code>changes</code> stops an approval at the press, at the return from the sign-in and right before the delete, so an approval that is in the middle of its sign-in stops. A change that was already sent to Azure is not recalled. A switch that cannot be read counts as pulled. Only the last change of each switch is kept, with the person, the time and the reason.</p>
+<p>Operations links the page Pause or resume work, which has four switches. Pulling one stops the work that is written under its name.</p>
+<div class="table-wrap"><table>
+<caption>The four switches</caption>
+<thead><tr><th scope="col">Switch</th><th scope="col">What it stops</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>all</code></th><td>No approval is accepted, no change is made in Azure and no message is sent.</td></tr>
+<tr><th scope="row"><code>changes</code></th><td>No approval is accepted and no change is made in Azure.</td></tr>
+<tr><th scope="row"><code>messages</code></th><td>No message is sent to anybody.</td></tr>
+<tr><th scope="row"><code>investigation</code></th><td>The AI agents do not run and open no new finding. Waste that Meternaut planted itself, approvals, changes and messages go on.</td></tr>
+</tbody></table></div>
+<p>Pulling <code>changes</code> stops an approval at the press, at the return from the sign-in and right before the delete, so an approval that is in the middle of its sign-in stops. A change that was already sent to Azure is not recalled. A switch that cannot be read counts as pulled. Only the last change of each switch is kept, with the person, the time and the reason.</p>
+
+<h3 id="pulled-by-itself">A switch that pulls itself</h3>
+<p>Two controls pull a switch without a person. Only a person releases it.</p>
+<ul>
+<li><strong>The message limit.</strong> When 12 messages with the status sent went to one person in the last hour, the next one is held and the switch <code>messages</code> is pulled, by "the message limit". Letters, cards and escalation letters count. A card that closes itself does not.</li>
+<li><strong>The drift check.</strong> It runs every day, and a person may start it on Operations. When a control that guards the AI agents fails, it pulls the switch <code>investigation</code>, by "the agent harness".</li>
+</ul>
+<p>A person with the role ops reads at the top of the start page which switch is pulled, by whom, since when and why, with a link to the page where it is released.</p>
+<figure class="shot">
+<img src="assets/img/app-paused.png" width="1520" height="284" alt="A notice titled Paused at the top of the start page. It says that the investigation was paused by the agent harness, gives the reason, says what the pause stops and ends with the link Resume on the page of the switches.">
+<figcaption>The notice on the start page while the investigation is paused. The date is invented.</figcaption>
+</figure>
+
+<h2 id="wrong">When something goes wrong</h2>
+<div class="table-wrap"><table>
+<caption>What is seen and what to do</caption>
+<thead><tr><th scope="col">What is seen</th><th scope="col">What to do</th></tr></thead>
+<tbody>
+<tr><th scope="row">The same letter or card arrives again and again</th><td>Pull the switch <code>messages</code> on the page Pause or resume work. If that page does not open, stop the function app in the Azure portal. The limit of 12 messages an hour pulls the switch by itself at the thirteenth. Once an hour, in the seventh minute, the log of the app (Application Insights, table <code>traces</code>) has one event, <code>mail.record</code>: how many records of messages each person has, by kind and by status. The page History of each person says how many messages were sent to them each day, by kind.</td></tr>
+<tr><th scope="row">The start page says that a switch is paused</th><td>The notice names the switch, who pulled it and why. Open Operations and follow Pause or resume work. For <code>investigation</code>, Operations lists the controls of the drift check and the one that failed. Resume the switch when the cause is known. The app never releases a switch.</td></tr>
+<tr><th scope="row">The function app was stopped and is started again</th><td>Run the Hub action <code class="action">cases</code> and leave the app running. A drift check that runs while the files of the app and the release that was recorded differ fails the control <code>A-RELEASE</code> and pulls the switch <code>investigation</code>. A template run of the Hub leaves a stopped app stopped. A deployment to a stopped Flex Consumption app is reported as a success but never activates the package, and the app then starts with no functions (<a href="https://github.com/Azure/Azure-Functions/issues/2670">Azure Functions issue 2670</a>), so the app has to run for the publish.</td></tr>
+<tr><th scope="row">The start page says that the open requests cannot be read</th><td>The page could not reach its tables. A letter or a card that needs the record of messages is not sent while that record cannot be read in full, and the timer tries again a minute later. A short network error clears at the next round: 13 rounds logged one in the five days after 17 December. If the notice is still there ten minutes later, read the telemetry of the app in Application Insights.</td></tr>
+<tr><th scope="row">A request waits and nobody has answered</th><td>It is passed on to the next people, one step a day at most and one escalation letter a day for each person, and a weekly letter goes to the escalation contacts while any request has waited more than a week. The page of the request says where it is.</td></tr>
+</tbody></table></div>
 
 <h2 id="people-asked">What people can set for themselves</h2>
 <ul>
